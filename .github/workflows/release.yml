@@ -83,7 +83,7 @@ jobs:
           Remove-Item -Recurse -Force $dir
 
       - name: Upload release asset
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: rustywallet-${{ matrix.asset_target }}
           path: dist/rustywallet-*.${{ matrix.archive }}
