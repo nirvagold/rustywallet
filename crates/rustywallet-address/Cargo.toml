@@ -1,7 +1,7 @@
 [package]
 name = "rustywallet-address"
 description = "Cryptocurrency address generation and validation for Bitcoin and Ethereum"
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

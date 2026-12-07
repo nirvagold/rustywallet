@@ -1,0 +1,118 @@
+name: Regtest Consensus & Parser Stress
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  BITCOIN_CORE_VERSION: "28.0"
+  BITCOIN_CORE_SHA256: "7fe294b02b25b51acb8e8e0a0eb5af6bbafa7cd0c5b0e5fcbb61263104a82fbc"
+
+permissions:
+  contents: read
+
+jobs:
+  regtest:
+    name: Bitcoin Core Regtest Consensus & Parser Stress
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache Bitcoin Core ${{ env.BITCOIN_CORE_VERSION }}
+        id: cache-bitcoind
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/bitcoin-core-${{ env.BITCOIN_CORE_VERSION }}
+          key: bitcoind-linux-x86_64-${{ env.BITCOIN_CORE_VERSION }}-${{ env.BITCOIN_CORE_SHA256 }}
+
+      - name: Download & verify Bitcoin Core ${{ env.BITCOIN_CORE_VERSION }}
+        if: steps.cache-bitcoind.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          BITCOIN_CORE_DIR="${RUNNER_TEMP}/bitcoin-core-${BITCOIN_CORE_VERSION}"
+          TARBALL="bitcoin-${BITCOIN_CORE_VERSION}-x86_64-linux-gnu.tar.gz"
+          URL="https://bitcoincore.org/bin/bitcoin-core-${BITCOIN_CORE_VERSION}/${TARBALL}"
+          TMPDIR="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR"' EXIT
+
+          curl -fsSL --retry 3 --retry-delay 5 -o "${TMPDIR}/${TARBALL}" "${URL}"
+          echo "${BITCOIN_CORE_SHA256}  ${TMPDIR}/${TARBALL}" | sha256sum --check -
+
+          mkdir -p "${BITCOIN_CORE_DIR}"
+          tar -xzf "${TMPDIR}/${TARBALL}" -C "${BITCOIN_CORE_DIR}" --strip-components=1
+
+      - name: Add Bitcoin Core to PATH
+        run: |
+          BITCOIN_CORE_DIR="${RUNNER_TEMP}/bitcoin-core-${BITCOIN_CORE_VERSION}"
+          echo "${BITCOIN_CORE_DIR}/bin" >> "${GITHUB_PATH}"
+          "${BITCOIN_CORE_DIR}/bin/bitcoind" --version
+
+      - name: Start bitcoind (-regtest)
+        run: |
+          set -euo pipefail
+          BITCOIND_DATADIR="${RUNNER_TEMP}/bitcoind-regtest"
+          mkdir -p "${BITCOIND_DATADIR}"
+          bitcoind -regtest -daemon \
+            -datadir="${BITCOIND_DATADIR}" \
+            -rpcbind=127.0.0.1 \
+            -rpcallowip=127.0.0.1 \
+            -rpcport=18443 \
+            -rpcuser=rustywallet \
+            -rpcpassword=rustywallet \
+            -fallbackfee=0.0002 \
+            -txindex=1 \
+            -listen=0
+
+          for i in $(seq 1 30); do
+            if bitcoin-cli -regtest \
+              -datadir="${BITCOIND_DATADIR}" \
+              -rpcport=18443 \
+              -rpcuser=rustywallet \
+              -rpcpassword=rustywallet \
+              getblockchaininfo >/dev/null 2>&1; then
+              echo "bitcoind -regtest RPC ready after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "::error::bitcoind -regtest failed to become ready within 30s"
+          tail -n 100 "${BITCOIND_DATADIR}/regtest/debug.log" || true
+          exit 1
+
+      - name: Clippy check (rustywallet-regtest-suite)
+        run: cargo clippy -p rustywallet-regtest-suite --all-targets -- -D warnings
+
+      - name: Run Bitcoin Core regtest consensus & adversarial parser stress suite
+        env:
+          REQUIRE_BITCOIND: "1"
+          BITCOIND_RPC_URL: "http://127.0.0.1:18443"
+          BITCOIND_RPC_USER: "rustywallet"
+          BITCOIND_RPC_PASS: "rustywallet"
+        run: |
+          cargo test -p rustywallet-regtest-suite -- --nocapture --test-threads=1
+
+      - name: Stop bitcoind (-regtest)
+        if: always()
+        run: |
+          BITCOIND_DATADIR="${RUNNER_TEMP}/bitcoind-regtest"
+          bitcoin-cli -regtest \
+            -datadir="${BITCOIND_DATADIR}" \
+            -rpcport=18443 \
+            -rpcuser=rustywallet \
+            -rpcpassword=rustywallet \
+            stop || true
+          sleep 2
+          if [ "${{ job.status }}" != "success" ] && [ -f "${BITCOIND_DATADIR}/regtest/debug.log" ]; then
+            echo "--- bitcoind debug.log (tail) ---"
+            tail -n 100 "${BITCOIND_DATADIR}/regtest/debug.log" || true
+          fi
