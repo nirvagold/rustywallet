@@ -4,10 +4,9 @@
 
 use std::sync::Arc;
 
-use rustls::{
-    client::{ServerCertVerified, ServerCertVerifier},
-    Certificate, ClientConfig as RustlsConfig, OwnedTrustAnchor, RootCertStore, ServerName,
-};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig as RustlsConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -19,19 +18,43 @@ use crate::error::{ElectrumError, Result};
 use crate::types::ClientConfig;
 
 /// Dummy certificate verifier that accepts any certificate (INSECURE).
+#[derive(Debug)]
 struct NoVerifier;
 
 impl ServerCertVerifier for NoVerifier {
     fn verify_server_cert(
         &self,
-        _end_entity: &Certificate,
-        _intermediates: &[Certificate],
-        _server_name: &ServerName,
-        _scts: &mut dyn Iterator<Item = &[u8]>,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
         _ocsp_response: &[u8],
-        _now: std::time::SystemTime,
+        _now: UnixTime,
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
         Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 
@@ -133,26 +156,24 @@ impl Transport {
 
         stream.set_nodelay(true)?;
 
+        // Deterministic provider selection: ring, regardless of what other
+        // crates in the user's tree enabled on rustls (aws-lc-rs default, etc.)
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
         // Setup TLS config
         let tls_config = if config.skip_tls_verify {
             // INSECURE: Skip certificate validation
             RustlsConfig::builder()
-                .with_safe_defaults()
+                .dangerous()
                 .with_custom_certificate_verifier(Arc::new(NoVerifier))
                 .with_no_client_auth()
         } else {
-            // Normal: Use webpki roots for validation
-            let mut root_store = RootCertStore::empty();
-            root_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.iter().map(|ta| {
-                OwnedTrustAnchor::from_subject_spki_name_constraints(
-                    ta.subject,
-                    ta.spki,
-                    ta.name_constraints,
-                )
-            }));
+            // Normal: Use webpki roots for validation (webpki-roots 1.0.x —
+            // eMudhra leaked CA certificates excluded)
+            let root_store =
+                RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
             RustlsConfig::builder()
-                .with_safe_defaults()
                 .with_root_certificates(root_store)
                 .with_no_client_auth()
         };
@@ -160,7 +181,8 @@ impl Transport {
         let connector = TlsConnector::from(Arc::new(tls_config));
 
         let server_name = ServerName::try_from(config.server.as_str())
-            .map_err(|e| ElectrumError::TlsError(format!("Invalid server name: {}", e)))?;
+            .map_err(|e| ElectrumError::TlsError(format!("Invalid server name: {}", e)))?
+            .to_owned();
 
         let tls_stream =
             tokio::time::timeout(config.timeout, connector.connect(server_name, stream))

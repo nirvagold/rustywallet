@@ -15,9 +15,9 @@ readme = "README.md"
 # Async runtime
 tokio = { version = "1.0", features = ["net", "io-util", "time", "sync", "rt-multi-thread"] }
 
-# TLS support (using older versions that use ring only)
-tokio-rustls = "0.24"
-rustls = { version = "0.21", features = ["dangerous_configuration"] }
+# TLS (rustls 0.23 + webpki-roots 1.0.x — eMudhra leaked CA certificates excluded)
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "log", "logging", "ring"] }
 webpki-roots = "1.0.12"
 
 # Serialization

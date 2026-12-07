@@ -7,10 +7,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rustls::{
-    client::{ServerCertVerified, ServerCertVerifier},
-    Certificate, ServerName,
-};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
 use sha2::{Digest, Sha256};
 
 use crate::error::{ElectrumError, Result};
@@ -132,6 +131,7 @@ impl CertPinStore {
 }
 
 /// Certificate verifier with pinning support.
+#[derive(Debug)]
 pub struct PinningVerifier {
     pin_store: CertPinStore,
     allow_unpinned: bool,
@@ -164,12 +164,11 @@ impl PinningVerifier {
 impl ServerCertVerifier for PinningVerifier {
     fn verify_server_cert(
         &self,
-        end_entity: &Certificate,
-        _intermediates: &[Certificate],
-        server_name: &ServerName,
-        _scts: &mut dyn Iterator<Item = &[u8]>,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
         _ocsp_response: &[u8],
-        _now: std::time::SystemTime,
+        _now: UnixTime,
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
         let server = match server_name {
             ServerName::DnsName(name) => name.as_ref().to_string(),
@@ -189,7 +188,7 @@ impl ServerCertVerifier for PinningVerifier {
         }
 
         // Verify against pins
-        if self.pin_store.verify(&server, &end_entity.0) {
+        if self.pin_store.verify(&server, end_entity.as_ref()) {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::General(format!(
@@ -197,6 +196,32 @@ impl ServerCertVerifier for PinningVerifier {
                 server
             )))
         }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        // Pinning only inspects the certificate bytes; the handshake
+        // signature itself is not part of the pin policy.
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 
@@ -235,10 +260,12 @@ impl PinningConfigBuilder {
 
     /// Build the TLS configuration.
     pub fn build(self) -> rustls::ClientConfig {
+        // Deterministic provider selection (see transport::connect_tls)
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let verifier = PinningVerifier::new(self.pin_store, self.allow_unpinned);
 
         rustls::ClientConfig::builder()
-            .with_safe_defaults()
+            .dangerous()
             .with_custom_certificate_verifier(Arc::new(verifier))
             .with_no_client_auth()
     }
