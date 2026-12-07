@@ -1,0 +1,56 @@
+[package]
+name = "rustywallet-mcp"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+license = "MIT"
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+documentation = "https://docs.rs/rustywallet-mcp"
+description = "Non-custodial, policy-guarded Bitcoin Model Context Protocol (MCP) server for AI agents"
+keywords = ["bitcoin", "mcp", "ai-agent", "psbt", "wallet"]
+categories = ["cryptography::cryptocurrencies", "command-line-utilities"]
+readme = "README.md"
+
+[[bin]]
+name = "rustywallet-mcp"
+path = "src/main.rs"
+doc = false
+
+[features]
+default = ["network"]
+network = ["dep:rustywallet-electrum", "dep:rustywallet-mempool"]
+
+[dependencies]
+rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
+rustywallet-address = { version = "0.4", path = "../rustywallet-address" }
+rustywallet-hd = { version = "0.4", path = "../rustywallet-hd" }
+rustywallet-signer = { version = "0.3", path = "../rustywallet-signer" }
+rustywallet-descriptor = { version = "0.3", path = "../rustywallet-descriptor" }
+rustywallet-tx = { version = "0.5", path = "../rustywallet-tx" }
+rustywallet-psbt = { version = "0.3", path = "../rustywallet-psbt" }
+rustywallet-taproot = { version = "0.2", path = "../rustywallet-taproot" }
+rustywallet-musig = { version = "0.2", path = "../rustywallet-musig" }
+rustywallet-frost = { version = "0.2", path = "../rustywallet-frost" }
+rustywallet-multisig = { version = "0.4", path = "../rustywallet-multisig" }
+rustywallet-silent = { version = "0.2", path = "../rustywallet-silent" }
+rustywallet-lightning = { version = "0.3", path = "../rustywallet-lightning" }
+rustywallet-electrum = { version = "0.4", path = "../rustywallet-electrum", optional = true }
+rustywallet-mempool = { version = "0.3", path = "../rustywallet-mempool", optional = true }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = { workspace = true }
+hex = "0.4"
+base64 = "0.22"
+bech32 = "0.11"
+bs58 = { workspace = true }
+sha2 = { workspace = true }
+ripemd = "0.1"
+zeroize = { workspace = true }
+secp256k1 = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync"] }
+
+[dev-dependencies]
+rustywallet-mnemonic = { version = "0.3", path = "../rustywallet-mnemonic" }
