@@ -18,7 +18,7 @@ sha2 = "0.10"
 ripemd = "0.1"
 bs58 = { version = "0.5", features = ["check"] }
 secp256k1 = { version = "0.29", features = ["rand"] }
-zeroize = { version = "1.8", features = ["derive"] }
+zeroize = { version = "1.9", features = ["derive"] }
 thiserror = "2.0"
 getrandom = "0.2"
 hex = "0.4"

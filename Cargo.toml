@@ -19,8 +19,8 @@ sha2 = "0.10"
 
 # Utils
 rand = "0.8"
-zeroize = { version = "1.8", features = ["derive"] }
-thiserror = "1.0"
+zeroize = { version = "1.9", features = ["derive"] }
+thiserror = "2"
 
 # Dev dependencies
 proptest = "1.5"

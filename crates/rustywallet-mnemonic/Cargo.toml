@@ -17,7 +17,7 @@ sha2 = "0.10"
 pbkdf2 = "0.12"
 hmac = "0.12"
 rand = "0.8"
-zeroize = { version = "1.8", features = ["derive"] }
+zeroize = { version = "1.9", features = ["derive"] }
 thiserror = "2.0"
 
 [dev-dependencies]

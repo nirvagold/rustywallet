@@ -29,7 +29,7 @@ bech32 = "0.11"
 thiserror = "2.0"
 
 # Security
-zeroize = { version = "1.8", features = ["derive"] }
+zeroize = { version = "1.9", features = ["derive"] }
 
 [dev-dependencies]
 proptest = "1.0"
