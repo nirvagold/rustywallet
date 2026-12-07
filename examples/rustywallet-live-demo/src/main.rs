@@ -19,7 +19,9 @@ const DEST_PLACEHOLDER: &[u8] = &[0x00, 0x14, 0x01];
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let addr = std::env::args().nth(1).unwrap_or_else(|| DEFAULT_ADDRESS.to_string());
+    let addr = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| DEFAULT_ADDRESS.to_string());
 
     println!("=== rustywallet LIVE TESTBED (real data, no mocks) ===\n");
     println!("[1/5] Connecting to electrum.blockstream.info:50002 (TLS)...");
@@ -53,7 +55,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    let client = client.ok_or_else(|| format!("semua server Electrum tidak terjangkau: {last_err}"))?;
+    let client =
+        client.ok_or_else(|| format!("semua server Electrum tidak terjangkau: {last_err}"))?;
     let height = client.get_block_height().await?;
     println!("      Connected. Block height: {height}");
 
@@ -83,7 +86,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (i, u) in utxos.iter().enumerate().take(10) {
         let mut d = u.txid.to_vec();
         d.reverse(); // internal -> display order
-        println!("      #{} {}:{} = {} sats", i, hex::encode(d), u.vout, u.value);
+        println!(
+            "      #{} {}:{} = {} sats",
+            i,
+            hex::encode(d),
+            u.vout,
+            u.value
+        );
     }
     if utxos.len() > 10 {
         println!("      ... and {} more", utxos.len() - 10);
@@ -97,25 +106,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("      estimatefee(6) = {fee_raw} -> ~{live_rate} sat/vB");
 
     println!("\n[4/5] REAL UTXOs through coin selection (greedy vs B&B vs random)...");
-    println!("      {:<14} {:>6} {:>8} | {:>6} {:>12} {:>10}", "target", "rate", "algo", "#sel", "total", "waste");
+    println!(
+        "      {:<14} {:>6} {:>8} | {:>6} {:>12} {:>10}",
+        "target", "rate", "algo", "#sel", "total", "waste"
+    );
     let rates: Vec<u64> = [live_rate, 20u64, 50].to_vec();
     for frac in [25u64, 50, 75] {
         let target = total * frac / 100;
         for &rate in &rates {
-            let mut rows: Vec<(&str, Result<(Vec<TxUtxo>, u64), rustywallet_tx::TxError>)> = vec![
+            let rows = [
                 ("greedy", select_coins(&utxos, target, rate)),
                 ("B&B", select_coins_bnb(&utxos, target, rate)),
                 ("random", select_coins_random(&utxos, target, rate)),
             ];
-            for (name, res) in rows.drain(..) {
+            for (name, res) in rows {
                 match res {
                     Ok((sel, tot)) => {
                         let fee = estimate_fee(sel.len(), 2, rate);
                         let waste = tot.saturating_sub(target.min(tot)).saturating_sub(fee);
-                        println!("      {:<14} {:>6} {:>8} | {:>6} {:>12} {:>10}", format!("{}% ({target} sats)", frac), rate, name, sel.len(), tot, waste);
+                        println!(
+                            "      {:<14} {:>6} {:>8} | {:>6} {:>12} {:>10}",
+                            format!("{}% ({target} sats)", frac),
+                            rate,
+                            name,
+                            sel.len(),
+                            tot,
+                            waste
+                        );
                     }
                     Err(_) => {
-                        println!("      {:<14} {:>6} {:>8} | {:>6} {:>12} {:>10}", format!("{}%", frac), rate, name, "-", "insufficient", "-");
+                        println!(
+                            "      {:<14} {:>6} {:>8} | {:>6} {:>12} {:>10}",
+                            format!("{}%", frac),
+                            rate,
+                            name,
+                            "-",
+                            "insufficient",
+                            "-"
+                        );
                     }
                 }
             }
@@ -141,18 +169,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let our_txid_hex = hex::encode(tx.txid());
     let btx: bitcoin::Transaction = bitcoin::consensus::deserialize(&our_bytes)
         .map_err(|e| format!("bitcoin crate FAILED to parse our bytes: {e}"))?;
-    println!("      consolidate(): {} inputs, {} output, fee {} sats", tx.inputs.len(), tx.outputs.len(), total - tx.outputs[0].value);
+    println!(
+        "      consolidate(): {} inputs, {} output, fee {} sats",
+        tx.inputs.len(),
+        tx.outputs.len(),
+        total - tx.outputs[0].value
+    );
     let inputs_ok = btx.input.len() == tx.inputs.len();
     let outputs_ok = btx.output.len() == tx.outputs.len();
     let values_ok = btx.output.first().map(|o| o.value.to_sat()) == Some(tx.outputs[0].value);
     let btc_txid = btx.compute_txid().to_string();
-    println!("      bitcoin-crate parse: inputs={inputs_ok} outputs={outputs_ok} values={values_ok}");
+    println!(
+        "      bitcoin-crate parse: inputs={inputs_ok} outputs={outputs_ok} values={values_ok}"
+    );
     println!("      our txid:     {our_txid_hex}");
     println!("      bitcoin txid: {btc_txid}");
     let txid_ok = our_txid_hex == btc_txid;
     println!("      txid equal: {txid_ok}");
     if inputs_ok && outputs_ok && values_ok && txid_ok {
-        println!("\n=== SERIALIZATION CROSS-VALIDATED against the reference bitcoin crate: MATCH ===");
+        println!(
+            "\n=== SERIALIZATION CROSS-VALIDATED against the reference bitcoin crate: MATCH ==="
+        );
     } else {
         println!("\n!!! MISMATCH — investigate");
     }

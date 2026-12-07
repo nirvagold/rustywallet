@@ -45,14 +45,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (funding_key, dest_key): (Option<PrivateKey>, Option<PrivateKey>);
     if std::path::Path::new(WALLET_FILE).exists() {
         let lines: Vec<String> = std::fs::read_to_string(WALLET_FILE)?
-            .lines().map(str::to_string).collect();
+            .lines()
+            .map(str::to_string)
+            .collect();
         funding_key = Some(PrivateKey::from_hex(&lines[0])?);
         dest_key = Some(PrivateKey::from_hex(&lines[1])?);
         println!("[wallet] dimuat dari {WALLET_FILE}");
     } else {
         let k1 = PrivateKey::random();
         let k2 = PrivateKey::random();
-        std::fs::write(WALLET_FILE, format!("{}\n{}\n", hex::encode(k1.to_bytes()), hex::encode(k2.to_bytes())))?;
+        std::fs::write(
+            WALLET_FILE,
+            format!(
+                "{}\n{}\n",
+                hex::encode(k1.to_bytes()),
+                hex::encode(k2.to_bytes())
+            ),
+        )?;
         println!("[wallet] BARU dibuat + disimpan (gitignored)");
         println!();
         println!("  Alamat pendanaan (klaim faucet ke sini):");
@@ -82,7 +91,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         skip_tls_verify: false,
     };
     let client = ElectrumClient::with_config(config).await?;
-    println!("      block height testnet4: {}", client.get_block_height().await?);
+    println!(
+        "      block height testnet4: {}",
+        client.get_block_height().await?
+    );
 
     println!("[2/4] UTXO pendanaan...");
     let utxos = client.list_unspent(&funding_addr.to_string()).await?;
@@ -91,7 +103,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let u = &utxos[0];
-    println!("      {} UTXO; pakai #0: {} sats (height {})", utxos.len(), u.value, u.height);
+    println!(
+        "      {} UTXO; pakai #0: {} sats (height {})",
+        utxos.len(),
+        u.value,
+        u.height
+    );
 
     println!("[3/4] Bangun + TANDATANGANI sweep tx...");
     let rate = {
@@ -111,10 +128,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         txid.copy_from_slice(&b);
         tx.inputs.push(TxInput::new(txid, u.vout));
     }
-    tx.outputs.push(TxOutput::new(value_out, dest_script(&dest_addr)));
+    tx.outputs
+        .push(TxOutput::new(value_out, dest_script(&dest_addr)));
 
     sign_p2wpkh(&mut tx, 0, u.value, &funding_key)?;
-    println!("      ditandatangani (BIP143 sighash + secp256k1), {} byte tx", tx_hex_len(&tx));
+    println!(
+        "      ditandatangani (BIP143 sighash + secp256k1), {} byte tx",
+        tx_hex_len(&tx)
+    );
 
     println!("[4/4] BROADCAST...");
     let tx_hex = tx.to_hex();
@@ -141,9 +162,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(h) => {
             println!();
             println!("=== KONFIRMASI NYATA: blok testnet4 height {h} ===");
-            println!("    transaksi kita SENDIRI: dibangun rustywallet, ditandatangani rustywallet,");
+            println!(
+                "    transaksi kita SENDIRI: dibangun rustywallet, ditandatangani rustywallet,"
+            );
             println!("    disiarkan lewat rustywallet-electrum, dan terkunci di blok PoW nyata.");
-            println!("    {}", format!("{EXPLORER}/tx/{txid}"));
+            println!("    {EXPLORER}/tx/{txid}");
             println!("\n=== END-TO-END PROVEN: keys -> address -> tx -> sign -> broadcast -> confirmed ===");
         }
         None => println!("\n  belum konfirmasi dalam window demo (testnet4 kadang lambat);"),

@@ -1826,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-coinjoin"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hex",
  "proptest",
@@ -2003,6 +2003,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustywallet-live-demo"
+version = "0.1.0"
+dependencies = [
+ "bitcoin",
+ "hex",
+ "rustywallet-electrum",
+ "rustywallet-tx",
+ "tokio",
+]
+
+[[package]]
 name = "rustywallet-mempool"
 version = "0.2.1"
 dependencies = [
@@ -2054,7 +2065,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-musig"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "proptest",
@@ -2162,6 +2173,18 @@ dependencies = [
  "secp256k1",
  "sha2",
  "thiserror",
+]
+
+[[package]]
+name = "rustywallet-testnet-demo"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "rustywallet-address",
+ "rustywallet-electrum",
+ "rustywallet-keys",
+ "rustywallet-tx",
+ "tokio",
 ]
 
 [[package]]
