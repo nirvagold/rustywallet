@@ -85,14 +85,14 @@ impl MempoolClient {
     /// Make a GET request to the API.
     async fn get<T: serde::de::DeserializeOwned>(&self, endpoint: &str) -> Result<T> {
         let url = format!("{}{}", self.base_url, endpoint);
-        
+
         let response = self.client.get(&url).send().await?;
-        
+
         let status = response.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(MempoolError::RateLimited);
         }
-        
+
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
             return Err(MempoolError::ApiError {
@@ -110,19 +110,20 @@ impl MempoolClient {
     /// Make a POST request to the API.
     async fn post(&self, endpoint: &str, body: &str) -> Result<String> {
         let url = format!("{}{}", self.base_url, endpoint);
-        
-        let response = self.client
+
+        let response = self
+            .client
             .post(&url)
             .header("Content-Type", "text/plain")
             .body(body.to_string())
             .send()
             .await?;
-        
+
         let status = response.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(MempoolError::RateLimited);
         }
-        
+
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
             return Err(MempoolError::ApiError {
@@ -175,9 +176,9 @@ impl MempoolClient {
     /// Get raw transaction hex by txid.
     pub async fn get_tx_hex(&self, txid: &str) -> Result<String> {
         let url = format!("{}/tx/{}/hex", self.base_url, txid);
-        
+
         let response = self.client.get(&url).send().await?;
-        
+
         let status = response.status();
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
@@ -209,9 +210,9 @@ impl MempoolClient {
     /// Get current block height.
     pub async fn get_block_height(&self) -> Result<u64> {
         let url = format!("{}/blocks/tip/height", self.base_url);
-        
+
         let response = self.client.get(&url).send().await?;
-        
+
         let status = response.status();
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
@@ -230,9 +231,9 @@ impl MempoolClient {
     /// Get block hash by height.
     pub async fn get_block_hash(&self, height: u64) -> Result<String> {
         let url = format!("{}/block-height/{}", self.base_url, height);
-        
+
         let response = self.client.get(&url).send().await?;
-        
+
         let status = response.status();
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();

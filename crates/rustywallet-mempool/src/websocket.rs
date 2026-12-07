@@ -152,8 +152,12 @@ impl WsSubscription {
     }
 
     /// Track multiple addresses.
-    pub fn track_addresses(mut self, addresses: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.addresses.extend(addresses.into_iter().map(|a| a.into()));
+    pub fn track_addresses(
+        mut self,
+        addresses: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.addresses
+            .extend(addresses.into_iter().map(|a| a.into()));
         self
     }
 
@@ -165,8 +169,11 @@ impl WsSubscription {
 
     /// Check if any subscriptions are active.
     pub fn has_subscriptions(&self) -> bool {
-        self.blocks || self.mempool_info || self.fees || 
-        !self.addresses.is_empty() || !self.transactions.is_empty()
+        self.blocks
+            || self.mempool_info
+            || self.fees
+            || !self.addresses.is_empty()
+            || !self.transactions.is_empty()
     }
 }
 
@@ -378,7 +385,7 @@ mod tests {
             .with_blocks()
             .with_fees()
             .track_address("addr1");
-        
+
         assert!(sub.blocks);
         assert!(sub.fees);
         assert!(!sub.mempool_info);
@@ -394,7 +401,7 @@ mod tests {
             .address("addr1")
             .transaction("txid1")
             .build();
-        
+
         assert!(sub.blocks);
         assert!(sub.fees);
         assert!(sub.addresses.contains("addr1"));
@@ -404,7 +411,10 @@ mod tests {
     #[test]
     fn test_ws_connection_status() {
         assert_eq!(WsConnectionStatus::Connected, WsConnectionStatus::Connected);
-        assert_ne!(WsConnectionStatus::Connected, WsConnectionStatus::Disconnected);
+        assert_ne!(
+            WsConnectionStatus::Connected,
+            WsConnectionStatus::Disconnected
+        );
     }
 
     #[test]
@@ -419,7 +429,7 @@ mod tests {
             total_fees: 50000000,
             median_fee: 10.5,
         };
-        
+
         assert_eq!(event.height, 800000);
         assert_eq!(event.tx_count, 1000);
     }

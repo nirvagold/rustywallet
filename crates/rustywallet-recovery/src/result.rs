@@ -82,26 +82,43 @@ impl RecoveryResult {
     pub fn summary(&self) -> String {
         let mut report = String::new();
         report.push_str("=== Wallet Recovery Summary ===\n\n");
-        
-        report.push_str(&format!("Total Balance: {} satoshis ({:.8} BTC)\n", 
-            self.total_balance, 
-            self.total_balance as f64 / 100_000_000.0));
+
+        report.push_str(&format!(
+            "Total Balance: {} satoshis ({:.8} BTC)\n",
+            self.total_balance,
+            self.total_balance as f64 / 100_000_000.0
+        ));
         report.push_str(&format!("Addresses Found: {}\n", self.addresses.len()));
         report.push_str(&format!("UTXOs Found: {}\n", self.utxos.len()));
-        report.push_str(&format!("Addresses Scanned: {}\n\n", self.stats.addresses_scanned));
+        report.push_str(&format!(
+            "Addresses Scanned: {}\n\n",
+            self.stats.addresses_scanned
+        ));
 
         report.push_str("By Address Type:\n");
-        for path in &[ScanPath::Bip44, ScanPath::Bip49, ScanPath::Bip84, ScanPath::Bip86] {
+        for path in &[
+            ScanPath::Bip44,
+            ScanPath::Bip49,
+            ScanPath::Bip84,
+            ScanPath::Bip86,
+        ] {
             let balance = self.balance_by_type(*path);
             let count = self.addresses_by_type(*path).len();
             if count > 0 {
-                report.push_str(&format!("  {}: {} addresses, {} sats\n", 
-                    path.address_type(), count, balance));
+                report.push_str(&format!(
+                    "  {}: {} addresses, {} sats\n",
+                    path.address_type(),
+                    count,
+                    balance
+                ));
             }
         }
 
-        report.push_str(&format!("\nScan Duration: {} ms\n", self.stats.scan_duration_ms));
-        
+        report.push_str(&format!(
+            "\nScan Duration: {} ms\n",
+            self.stats.scan_duration_ms
+        ));
+
         report
     }
 }
@@ -224,7 +241,7 @@ mod tests {
     #[test]
     fn test_add_address() {
         let mut result = RecoveryResult::new();
-        
+
         let addr = FoundAddress {
             address: "bc1q...".into(),
             path: "m/84'/0'/0'/0/0".into(),
@@ -235,9 +252,9 @@ mod tests {
             balance: 100000,
             tx_count: 5,
         };
-        
+
         result.add_address(addr);
-        
+
         assert_eq!(result.total_balance, 100000);
         assert_eq!(result.addresses.len(), 1);
         assert_eq!(result.stats.addresses_with_balance, 1);
@@ -246,23 +263,29 @@ mod tests {
     #[test]
     fn test_balance_by_type() {
         let mut result = RecoveryResult::new();
-        
+
         result.add_address(FoundAddress {
             address: "bc1q...".into(),
             path: "m/84'/0'/0'/0/0".into(),
             scan_path: ScanPath::Bip84,
-            account: 0, change: 0, index: 0,
-            balance: 50000, tx_count: 1,
+            account: 0,
+            change: 0,
+            index: 0,
+            balance: 50000,
+            tx_count: 1,
         });
-        
+
         result.add_address(FoundAddress {
             address: "1...".into(),
             path: "m/44'/0'/0'/0/0".into(),
             scan_path: ScanPath::Bip44,
-            account: 0, change: 0, index: 0,
-            balance: 30000, tx_count: 1,
+            account: 0,
+            change: 0,
+            index: 0,
+            balance: 30000,
+            tx_count: 1,
         });
-        
+
         assert_eq!(result.balance_by_type(ScanPath::Bip84), 50000);
         assert_eq!(result.balance_by_type(ScanPath::Bip44), 30000);
         assert_eq!(result.balance_by_type(ScanPath::Bip49), 0);
@@ -275,8 +298,11 @@ mod tests {
             address: "bc1q...".into(),
             path: "m/84'/0'/0'/0/0".into(),
             scan_path: ScanPath::Bip84,
-            account: 0, change: 0, index: 0,
-            balance: 50000, tx_count: 1,
+            account: 0,
+            change: 0,
+            index: 0,
+            balance: 50000,
+            tx_count: 1,
         });
         result1.stats.addresses_scanned = 100;
 
@@ -285,8 +311,11 @@ mod tests {
             address: "1...".into(),
             path: "m/44'/0'/0'/0/0".into(),
             scan_path: ScanPath::Bip44,
-            account: 0, change: 0, index: 0,
-            balance: 30000, tx_count: 1,
+            account: 0,
+            change: 0,
+            index: 0,
+            balance: 30000,
+            tx_count: 1,
         });
         result2.stats.addresses_scanned = 50;
 

@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-mempool"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 authors = ["NirvaGold"]
 description = "Mempool.space API client for fee estimation, address info, and transaction tracking"
@@ -13,7 +13,7 @@ readme = "README.md"
 
 [dependencies]
 # HTTP client
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }

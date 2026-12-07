@@ -79,13 +79,15 @@ pub struct HashrateDistribution {
 impl HashrateDistribution {
     /// Get pool by name.
     pub fn get_pool(&self, name: &str) -> Option<&MiningPoolStats> {
-        self.pools.iter().find(|p| p.pool.name.eq_ignore_ascii_case(name))
+        self.pools
+            .iter()
+            .find(|p| p.pool.name.eq_ignore_ascii_case(name))
     }
 
     /// Get top N pools by block count.
     pub fn top_pools(&self, n: usize) -> Vec<&MiningPoolStats> {
         let mut sorted: Vec<_> = self.pools.iter().collect();
-        sorted.sort_by(|a, b| b.block_count.cmp(&a.block_count));
+        sorted.sort_by_key(|p| std::cmp::Reverse(p.block_count));
         sorted.into_iter().take(n).collect()
     }
 
@@ -238,7 +240,8 @@ impl MempoolClient {
     /// # Arguments
     /// * `period` - Time period: "24h", "3d", "1w", "1m", "3m", "6m", "1y", "2y", "3y", "all"
     pub async fn get_hashrate_distribution(&self, period: &str) -> Result<HashrateDistribution> {
-        self.get_mining(&format!("/v1/mining/hashrate/pools/{}", period)).await
+        self.get_mining(&format!("/v1/mining/hashrate/pools/{}", period))
+            .await
     }
 
     /// Get difficulty adjustment information.
@@ -256,7 +259,11 @@ impl MempoolClient {
     /// # Arguments
     /// * `slug` - Pool slug (e.g., "foundryusa", "antpool")
     /// * `block_height` - Optional starting block height
-    pub async fn get_pool_blocks(&self, slug: &str, block_height: Option<u64>) -> Result<Vec<PoolBlock>> {
+    pub async fn get_pool_blocks(
+        &self,
+        slug: &str,
+        block_height: Option<u64>,
+    ) -> Result<Vec<PoolBlock>> {
         let endpoint = match block_height {
             Some(h) => format!("/v1/mining/pool/{}/blocks/{}", slug, h),
             None => format!("/v1/mining/pool/{}/blocks", slug),
@@ -269,20 +276,21 @@ impl MempoolClient {
     /// # Arguments
     /// * `period` - Time period: "24h", "3d", "1w", "1m", "3m", "6m", "1y", "2y", "3y", "all"
     pub async fn get_block_rewards(&self, period: &str) -> Result<BlockRewardStats> {
-        self.get_mining(&format!("/v1/mining/reward-stats/{}", period)).await
+        self.get_mining(&format!("/v1/mining/reward-stats/{}", period))
+            .await
     }
 
     /// Internal GET method for mining endpoints.
     async fn get_mining<T: serde::de::DeserializeOwned>(&self, endpoint: &str) -> Result<T> {
         let url = format!("{}{}", self.base_url(), endpoint);
-        
+
         let response = self.http_client().get(&url).send().await?;
-        
+
         let status = response.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(crate::error::MempoolError::RateLimited);
         }
-        
+
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
             return Err(crate::error::MempoolError::ApiError {
@@ -318,7 +326,7 @@ mod tests {
             avg_block_size: 1500000,
             total_reward: 625_000_000_000, // 6250 BTC
         };
-        
+
         assert_eq!(stats.share_percent(), 30.0);
         assert_eq!(stats.total_reward_btc(), 6250.0);
     }
@@ -336,7 +344,7 @@ mod tests {
             time_avg: 600,
             time_offset: -30,
         };
-        
+
         assert_eq!(adj.difficulty_change_percent(), 5.5);
         assert!(adj.will_increase());
         assert_eq!(adj.remaining_days(), 3.0);
@@ -345,14 +353,14 @@ mod tests {
     #[test]
     fn test_block_reward_stats() {
         let stats = BlockRewardStats {
-            avg_reward: 650_000_000, // 6.5 BTC
-            avg_fees: 25_000_000, // 0.25 BTC
+            avg_reward: 650_000_000,  // 6.5 BTC
+            avg_fees: 25_000_000,     // 0.25 BTC
             avg_subsidy: 625_000_000, // 6.25 BTC
             total_reward: 65_000_000_000,
             total_fees: 2_500_000_000,
             block_count: 100,
         };
-        
+
         assert_eq!(stats.avg_reward_btc(), 6.5);
         assert_eq!(stats.avg_fees_btc(), 0.25);
         // Fee percentage: 0.25 / 6.5 * 100 ≈ 3.85%
@@ -370,7 +378,7 @@ mod tests {
             total_fees: 25_000_000,
             reward: 650_000_000,
         };
-        
+
         assert_eq!(block.reward_btc(), 6.5);
         assert_eq!(block.fees_btc(), 0.25);
     }

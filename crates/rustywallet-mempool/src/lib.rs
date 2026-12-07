@@ -139,13 +139,19 @@ pub mod websocket;
 // Re-exports
 pub use client::{MempoolClient, MAINNET_URL, SIGNET_URL, TESTNET_URL};
 pub use error::{MempoolError, Result};
-pub use types::{AddressInfo, BlockInfo, ChainStats, FeeEstimates, MempoolStats, Transaction, TxStatus, Utxo, UtxoStatus};
+pub use types::{
+    AddressInfo, BlockInfo, ChainStats, FeeEstimates, MempoolStats, Transaction, TxStatus, Utxo,
+    UtxoStatus,
+};
 
 // v0.2 re-exports
-pub use lightning::{LightningChannel, LightningNode, LightningNetworkStats, LightningStats};
-pub use mining::{BlockRewardStats, DifficultyAdjustment, HashrateDistribution, MiningPoolStats, PoolBlock, PoolInfo};
+pub use lightning::{LightningChannel, LightningNetworkStats, LightningNode, LightningStats};
+pub use mining::{
+    BlockRewardStats, DifficultyAdjustment, HashrateDistribution, MiningPoolStats, PoolBlock,
+    PoolInfo,
+};
 pub use websocket::{
     AddressTxEvent, BlockEvent, MempoolInfoEvent, MempoolWsClient, TxConfirmedEvent,
-    WsConnectionStatus, WsEvent, WsSubscription, WsSubscriptionBuilder,
-    MAINNET_WS_URL, TESTNET_WS_URL, SIGNET_WS_URL,
+    WsConnectionStatus, WsEvent, WsSubscription, WsSubscriptionBuilder, MAINNET_WS_URL,
+    SIGNET_WS_URL, TESTNET_WS_URL,
 };

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [0.2.0] - 2026-01-03
 
+### Fixed
+- Adapted to `rustywallet-electrum` 0.3 `Utxo` field rename (`txid`/`vout`, `height: u64`) — restores compilation of this crate
+
 ### Added
 - **Parallel Scanning**: New `ParallelRecoveryScanner` for high-performance recovery
   - Multiple backend support for parallel queries

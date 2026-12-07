@@ -13,7 +13,7 @@ use tokio::sync::Mutex;
 use crate::backend::Backend;
 use crate::config::ScanPath;
 use crate::error::RecoveryError;
-use crate::result::{FoundAddress, FoundUtxo, RecoveryResult, ScanStats};
+use crate::result::{FoundAddress, FoundUtxo, RecoveryResult};
 
 use rustywallet_address::Network;
 use rustywallet_descriptor::{derive_address as descriptor_derive_address, Descriptor};
@@ -139,7 +139,10 @@ impl PooledBackend {
 
 #[async_trait::async_trait]
 impl Backend for PooledBackend {
-    async fn get_balance(&self, address: &str) -> Result<crate::backend::AddressBalance, RecoveryError> {
+    async fn get_balance(
+        &self,
+        address: &str,
+    ) -> Result<crate::backend::AddressBalance, RecoveryError> {
         let client = self.pool.acquire().await?;
         let balance = client.get_balance(address).await?;
         Ok(crate::backend::AddressBalance {
@@ -156,17 +159,17 @@ impl Backend for PooledBackend {
         Ok(utxos
             .into_iter()
             .map(|u| FoundUtxo {
-                txid: u.tx_hash,
-                vout: u.tx_pos,
+                txid: u.txid,
+                vout: u.vout,
                 amount: u.value,
                 address: address.to_string(),
                 path: String::new(),
                 confirmations: if u.height > 0 {
-                    height.saturating_sub(u.height) + 1
+                    height.saturating_sub(u32::try_from(u.height).unwrap_or(u32::MAX)) + 1
                 } else {
                     0
                 },
-                height: u.height,
+                height: u32::try_from(u.height).unwrap_or(u32::MAX),
             })
             .collect())
     }
@@ -412,6 +415,7 @@ impl ParallelRecoveryScanner {
     }
 
     /// Scan a single descriptor
+    #[allow(clippy::too_many_arguments)]
     async fn scan_descriptor<F>(
         backend: Arc<dyn Backend>,
         descriptor: &Descriptor,
@@ -459,7 +463,7 @@ impl ParallelRecoveryScanner {
             let balances = backend.batch_get_balances(&addresses).await?;
 
             // Process results
-            for ((address, idx), balance) in address_info.into_iter().zip(balances.into_iter()) {
+            for ((address, idx), balance) in address_info.into_iter().zip(balances) {
                 total_scanned.fetch_add(1, Ordering::SeqCst);
 
                 if balance.has_activity() {
@@ -595,7 +599,7 @@ impl ParallelRecoveryScanner {
         let progress_callback = Arc::new(progress_callback);
 
         // Standard paths to scan
-        let scan_paths = vec![
+        let scan_paths = [
             ScanPath::Bip44,
             ScanPath::Bip49,
             ScanPath::Bip84,
@@ -721,9 +725,7 @@ impl ParallelRecoveryScanner {
             let balances = backend.batch_get_balances(&addresses).await?;
 
             // Process results
-            for ((address, path_str, idx), balance) in
-                address_info.into_iter().zip(balances.into_iter())
-            {
+            for ((address, path_str, idx), balance) in address_info.into_iter().zip(balances) {
                 total_scanned.fetch_add(1, Ordering::SeqCst);
 
                 if balance.has_activity() {

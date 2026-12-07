@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.1] - 2026-12-07
+
+### Changed
+- Switched reqwest to `rustls-tls` (default features off) — the native-tls/openssl dependency tree is gone and builds no longer depend on the system OpenSSL version
+
+### Fixed
+- `clippy::unnecessary_sort_by` in `top_pools`
+
 ## [0.2.0] - 2026-01-03
 
 ### Added

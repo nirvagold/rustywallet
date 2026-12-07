@@ -201,38 +201,48 @@ impl MempoolClient {
     }
 
     /// Get top Lightning nodes by capacity.
-    pub async fn get_top_nodes_by_capacity(&self, limit: Option<u32>) -> Result<Vec<LightningNode>> {
+    pub async fn get_top_nodes_by_capacity(
+        &self,
+        limit: Option<u32>,
+    ) -> Result<Vec<LightningNode>> {
         let limit = limit.unwrap_or(100);
-        self.get_internal(&format!("/v1/lightning/nodes/rankings/connectivity?limit={}", limit)).await
+        self.get_internal(&format!(
+            "/v1/lightning/nodes/rankings/connectivity?limit={}",
+            limit
+        ))
+        .await
     }
 
     /// Get Lightning node by public key.
     pub async fn get_lightning_node(&self, pubkey: &str) -> Result<LightningNode> {
-        self.get_internal(&format!("/v1/lightning/nodes/{}", pubkey)).await
+        self.get_internal(&format!("/v1/lightning/nodes/{}", pubkey))
+            .await
     }
 
     /// Get channels for a Lightning node.
     pub async fn get_node_channels(&self, pubkey: &str) -> Result<Vec<LightningChannel>> {
-        self.get_internal(&format!("/v1/lightning/nodes/{}/channels", pubkey)).await
+        self.get_internal(&format!("/v1/lightning/nodes/{}/channels", pubkey))
+            .await
     }
 
     /// Get Lightning channel by ID.
     pub async fn get_lightning_channel(&self, channel_id: &str) -> Result<LightningChannel> {
-        self.get_internal(&format!("/v1/lightning/channels/{}", channel_id)).await
+        self.get_internal(&format!("/v1/lightning/channels/{}", channel_id))
+            .await
     }
 
     /// Internal GET method (to avoid duplicate code).
     async fn get_internal<T: serde::de::DeserializeOwned>(&self, endpoint: &str) -> Result<T> {
         // Use the existing get method from client
         let url = format!("{}{}", self.base_url(), endpoint);
-        
+
         let response = self.http_client().get(&url).send().await?;
-        
+
         let status = response.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(crate::error::MempoolError::RateLimited);
         }
-        
+
         if !status.is_success() {
             let message = response.text().await.unwrap_or_default();
             return Err(crate::error::MempoolError::ApiError {
@@ -262,13 +272,13 @@ mod tests {
             clearnet_nodes: 8000,
             unannounced_nodes: 2000,
             avg_capacity: 6_250_000, // 0.0625 BTC
-            avg_fee_rate: 500, // 0.05%
+            avg_fee_rate: 500,       // 0.05%
             avg_base_fee_mtokens: 1000,
             med_capacity: 5_000_000,
             med_fee_rate: 300,
             med_base_fee_mtokens: 500,
         };
-        
+
         assert_eq!(stats.capacity_btc(), 5000.0);
         assert_eq!(stats.avg_capacity_btc(), 0.0625);
         assert_eq!(stats.avg_fee_rate_percent(), 0.05);
@@ -283,10 +293,15 @@ mod tests {
             capacity: 100_000_000, // 1 BTC
             first_seen: 1234567890,
             updated_at: 1234567900,
-            city: Some(LightningNodeCity { en: "New York".to_string() }),
-            country: Some(LightningNodeCountry { en: "United States".to_string(), code: "US".to_string() }),
+            city: Some(LightningNodeCity {
+                en: "New York".to_string(),
+            }),
+            country: Some(LightningNodeCountry {
+                en: "United States".to_string(),
+                code: "US".to_string(),
+            }),
         };
-        
+
         assert_eq!(node.capacity_btc(), 1.0);
         assert_eq!(node.location(), Some("New York, United States".to_string()));
     }
@@ -302,7 +317,7 @@ mod tests {
             closing_transaction_id: None,
             status: 1,
         };
-        
+
         assert_eq!(channel.capacity_btc(), 0.1);
         assert!(channel.is_open());
         assert!(!channel.is_closed());

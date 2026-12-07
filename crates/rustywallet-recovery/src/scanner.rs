@@ -60,7 +60,7 @@ impl RecoveryScanner {
             rustywallet_hd::Network::Mainnet
         };
         let master = ExtendedPrivateKey::from_seed(seed.as_bytes(), network)?;
-        
+
         Ok(Self {
             backend: Arc::new(backend),
             config,
@@ -78,7 +78,7 @@ impl RecoveryScanner {
     ) -> Result<Self, RecoveryError> {
         let xpub = ExtendedPublicKey::from_xpub(xpub)
             .map_err(|e| RecoveryError::InvalidXpub(e.to_string()))?;
-        
+
         Ok(Self {
             backend: Arc::new(backend),
             config,
@@ -96,7 +96,7 @@ impl RecoveryScanner {
     ) -> Result<Self, RecoveryError> {
         let xprv = ExtendedPrivateKey::from_xprv(xprv)
             .map_err(|e| RecoveryError::InvalidXprv(e.to_string()))?;
-        
+
         Ok(Self {
             backend: Arc::new(backend),
             config,
@@ -116,7 +116,7 @@ impl RecoveryScanner {
     pub async fn scan(&self) -> Result<RecoveryResult, RecoveryError> {
         let start = Instant::now();
         let mut result = RecoveryResult::new();
-        
+
         let network = if self.config.testnet {
             Network::BitcoinTestnet
         } else {
@@ -129,10 +129,10 @@ impl RecoveryScanner {
         }
 
         result.stats.scan_duration_ms = start.elapsed().as_millis() as u64;
-        
+
         // Collect UTXOs for addresses with balance
         self.collect_utxos(&mut result).await?;
-        
+
         Ok(result)
     }
 
@@ -147,14 +147,16 @@ impl RecoveryScanner {
         let mut consecutive_empty_accounts = 0u32;
 
         while consecutive_empty_accounts < self.config.account_gap_limit {
-            let found_in_account = self.scan_account(scan_path, account, network, result).await?;
-            
+            let found_in_account = self
+                .scan_account(scan_path, account, network, result)
+                .await?;
+
             if found_in_account {
                 consecutive_empty_accounts = 0;
             } else {
                 consecutive_empty_accounts += 1;
             }
-            
+
             result.stats.accounts_scanned += 1;
             account += 1;
         }
@@ -173,13 +175,18 @@ impl RecoveryScanner {
         let mut found_any = false;
 
         // Scan external chain (change = 0)
-        if self.scan_chain(scan_path, account, 0, network, result).await? {
+        if self
+            .scan_chain(scan_path, account, 0, network, result)
+            .await?
+        {
             found_any = true;
         }
 
         // Scan internal chain (change = 1) if configured
         if self.config.scan_change
-            && self.scan_chain(scan_path, account, 1, network, result).await?
+            && self
+                .scan_chain(scan_path, account, 1, network, result)
+                .await?
         {
             found_any = true;
         }
@@ -207,7 +214,8 @@ impl RecoveryScanner {
             let mut address_info = Vec::new();
 
             for i in index..batch_end {
-                let (address, path) = self.derive_address(scan_path, account, change, i, network)?;
+                let (address, path) =
+                    self.derive_address(scan_path, account, change, i, network)?;
                 addresses.push(address.clone());
                 address_info.push((address, path, i));
             }
@@ -216,9 +224,9 @@ impl RecoveryScanner {
             let balances: Vec<AddressBalance> = self.backend.batch_get_balances(&addresses).await?;
 
             // Process results
-            for ((address, path, idx), balance) in address_info.into_iter().zip(balances.into_iter()) {
+            for ((address, path, idx), balance) in address_info.into_iter().zip(balances) {
                 result.stats.addresses_scanned += 1;
-                
+
                 if balance.has_activity() {
                     let found = FoundAddress {
                         address,
@@ -240,10 +248,14 @@ impl RecoveryScanner {
                 // Report progress
                 if let Some(ref callback) = self.progress_callback {
                     callback.on_progress(ScanProgress {
-                        current_path: format!("m/{}'/{}'/{}'/{}/{}", 
-                            scan_path.purpose(), 
+                        current_path: format!(
+                            "m/{}'/{}'/{}'/{}/{}",
+                            scan_path.purpose(),
                             if self.config.testnet { 1 } else { 0 },
-                            account, change, idx),
+                            account,
+                            change,
+                            idx
+                        ),
                         addresses_scanned: result.stats.addresses_scanned,
                         addresses_found: result.addresses.len() as u32,
                         current_balance: result.total_balance,
@@ -271,10 +283,17 @@ impl RecoveryScanner {
         index: u32,
         network: Network,
     ) -> Result<(String, String), RecoveryError> {
-        let coin_type = if network == Network::BitcoinTestnet { 1 } else { 0 };
+        let coin_type = if network == Network::BitcoinTestnet {
+            1
+        } else {
+            0
+        };
         let purpose = scan_path.purpose();
-        
-        let path_str = format!("m/{}'/{}'/{}'/{}/{}", purpose, coin_type, account, change, index);
+
+        let path_str = format!(
+            "m/{}'/{}'/{}'/{}/{}",
+            purpose, coin_type, account, change, index
+        );
         let path = DerivationPath::parse(&path_str)
             .map_err(|e| RecoveryError::InvalidPath(e.to_string()))?;
 
@@ -302,14 +321,12 @@ impl RecoveryScanner {
         scan_path: ScanPath,
         network: Network,
     ) -> Result<String, RecoveryError> {
-        use rustywallet_address::{P2PKHAddress, P2WPKHAddress, P2TRAddress};
+        use rustywallet_address::{P2PKHAddress, P2TRAddress, P2WPKHAddress};
 
         let address = match scan_path {
-            ScanPath::Bip44 => {
-                P2PKHAddress::from_public_key(pubkey, network)
-                    .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
-                    .to_string()
-            }
+            ScanPath::Bip44 => P2PKHAddress::from_public_key(pubkey, network)
+                .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
+                .to_string(),
             ScanPath::Bip49 => {
                 // P2SH-P2WPKH: for now return native segwit
                 // TODO: implement proper P2SH-P2WPKH
@@ -317,16 +334,12 @@ impl RecoveryScanner {
                     .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
                     .to_string()
             }
-            ScanPath::Bip84 => {
-                P2WPKHAddress::from_public_key(pubkey, network)
-                    .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
-                    .to_string()
-            }
-            ScanPath::Bip86 => {
-                P2TRAddress::from_public_key(pubkey, network)
-                    .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
-                    .to_string()
-            }
+            ScanPath::Bip84 => P2WPKHAddress::from_public_key(pubkey, network)
+                .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
+                .to_string(),
+            ScanPath::Bip86 => P2TRAddress::from_public_key(pubkey, network)
+                .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
+                .to_string(),
         };
 
         Ok(address)
@@ -345,31 +358,32 @@ impl RecoveryScanner {
 
     /// Collect UTXOs for all found addresses
     async fn collect_utxos(&self, result: &mut RecoveryResult) -> Result<(), RecoveryError> {
-        let addresses_with_balance: Vec<_> = result.addresses
+        let addresses_with_balance: Vec<_> = result
+            .addresses
             .iter()
             .filter(|a| a.balance > 0)
             .map(|a| (a.address.clone(), a.path.clone()))
             .collect();
-        
+
         for (address, path) in addresses_with_balance {
             let mut utxos: Vec<FoundUtxo> = self.backend.get_utxos(&address).await?;
-            
+
             // Fill in the derivation path
             for utxo in &mut utxos {
                 utxo.path = path.clone();
             }
-            
+
             // Filter by min confirmations
             let filtered: Vec<FoundUtxo> = utxos
                 .into_iter()
                 .filter(|u| u.confirmations >= self.config.min_confirmations)
                 .collect();
-            
+
             for utxo in filtered {
                 result.add_utxo(utxo);
             }
         }
-        
+
         Ok(())
     }
 }
@@ -387,7 +401,7 @@ mod tests {
             current_balance: 50000,
             percent_complete: 25.0,
         };
-        
+
         assert_eq!(progress.addresses_scanned, 100);
     }
 }

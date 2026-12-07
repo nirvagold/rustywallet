@@ -21,17 +21,17 @@ fn arb_scan_path() -> impl Strategy<Value = ScanPath> {
 /// Generate an arbitrary FoundAddress
 fn arb_found_address() -> impl Strategy<Value = FoundAddress> {
     (
-        "[a-zA-Z0-9]{10,50}",  // address
-        "m/[0-9'/]+",          // path
+        "[a-zA-Z0-9]{10,50}", // address
+        "m/[0-9'/]+",         // path
         arb_scan_path(),
-        0u32..10,              // account
-        0u32..2,               // change
-        0u32..1000,            // index
-        0u64..1_000_000_000,   // balance
-        0u32..1000,            // tx_count
+        0u32..10,            // account
+        0u32..2,             // change
+        0u32..1000,          // index
+        0u64..1_000_000_000, // balance
+        0u32..1000,          // tx_count
     )
-        .prop_map(|(address, path, scan_path, account, change, index, balance, tx_count)| {
-            FoundAddress {
+        .prop_map(
+            |(address, path, scan_path, account, change, index, balance, tx_count)| FoundAddress {
                 address,
                 path,
                 scan_path,
@@ -40,23 +40,23 @@ fn arb_found_address() -> impl Strategy<Value = FoundAddress> {
                 index,
                 balance,
                 tx_count,
-            }
-        })
+            },
+        )
 }
 
 /// Generate an arbitrary FoundUtxo
 fn arb_found_utxo() -> impl Strategy<Value = FoundUtxo> {
     (
-        "[a-f0-9]{64}",        // txid
-        0u32..10,              // vout
-        1u64..1_000_000_000,   // amount
-        "[a-zA-Z0-9]{10,50}",  // address
-        "m/[0-9'/]+",          // path
-        0u32..1000,            // confirmations
-        0u32..1_000_000,       // height
+        "[a-f0-9]{64}",       // txid
+        0u32..10,             // vout
+        1u64..1_000_000_000,  // amount
+        "[a-zA-Z0-9]{10,50}", // address
+        "m/[0-9'/]+",         // path
+        0u32..1000,           // confirmations
+        0u32..1_000_000,      // height
     )
-        .prop_map(|(txid, vout, amount, address, path, confirmations, height)| {
-            FoundUtxo {
+        .prop_map(
+            |(txid, vout, amount, address, path, confirmations, height)| FoundUtxo {
                 txid,
                 vout,
                 amount,
@@ -64,8 +64,8 @@ fn arb_found_utxo() -> impl Strategy<Value = FoundUtxo> {
                 path,
                 confirmations,
                 height,
-            }
-        })
+            },
+        )
 }
 
 /// Generate an arbitrary RecoveryResult with addresses and UTXOs

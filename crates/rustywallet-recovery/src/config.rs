@@ -40,7 +40,12 @@ impl ScanPath {
 
     /// Get all standard scan paths
     pub fn all() -> Vec<ScanPath> {
-        vec![ScanPath::Bip44, ScanPath::Bip49, ScanPath::Bip84, ScanPath::Bip86]
+        vec![
+            ScanPath::Bip44,
+            ScanPath::Bip49,
+            ScanPath::Bip84,
+            ScanPath::Bip86,
+        ]
     }
 }
 
@@ -127,9 +132,7 @@ impl RecoveryConfig {
 
     /// Create config for quick scan (smaller gap limit)
     pub fn quick() -> Self {
-        Self::default()
-            .with_gap_limit(5)
-            .with_account_gap_limit(1)
+        Self::default().with_gap_limit(5).with_account_gap_limit(1)
     }
 
     /// Create config for thorough scan (larger gap limit)
@@ -154,10 +157,8 @@ mod tests {
 
     #[test]
     fn test_builder_pattern() {
-        let config = RecoveryConfig::new()
-            .with_gap_limit(50)
-            .with_testnet(true);
-        
+        let config = RecoveryConfig::new().with_gap_limit(50).with_testnet(true);
+
         assert_eq!(config.gap_limit, 50);
         assert!(config.testnet);
     }

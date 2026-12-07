@@ -39,7 +39,10 @@ pub trait Backend: Send + Sync {
     /// Get UTXOs for an address
     async fn get_utxos(&self, address: &str) -> Result<Vec<FoundUtxo>, RecoveryError>;
     /// Get balances for multiple addresses
-    async fn batch_get_balances(&self, addresses: &[String]) -> Result<Vec<AddressBalance>, RecoveryError>;
+    async fn batch_get_balances(
+        &self,
+        addresses: &[String],
+    ) -> Result<Vec<AddressBalance>, RecoveryError>;
     /// Get current block height
     async fn get_block_height(&self) -> Result<u32, RecoveryError>;
 }
@@ -81,25 +84,38 @@ impl Backend for ElectrumBackend {
     async fn get_utxos(&self, address: &str) -> Result<Vec<FoundUtxo>, RecoveryError> {
         let utxos = self.client.list_unspent(address).await?;
         let height = self.get_block_height().await.unwrap_or(0);
-        Ok(utxos.into_iter().map(|u| FoundUtxo {
-            txid: u.tx_hash,
-            vout: u.tx_pos,
-            amount: u.value,
-            address: address.to_string(),
-            path: String::new(),
-            confirmations: if u.height > 0 { height.saturating_sub(u.height) + 1 } else { 0 },
-            height: u.height,
-        }).collect())
+        Ok(utxos
+            .into_iter()
+            .map(|u| FoundUtxo {
+                txid: u.txid,
+                vout: u.vout,
+                amount: u.value,
+                address: address.to_string(),
+                path: String::new(),
+                confirmations: if u.height > 0 {
+                    height.saturating_sub(u32::try_from(u.height).unwrap_or(u32::MAX)) + 1
+                } else {
+                    0
+                },
+                height: u32::try_from(u.height).unwrap_or(u32::MAX),
+            })
+            .collect())
     }
 
-    async fn batch_get_balances(&self, addresses: &[String]) -> Result<Vec<AddressBalance>, RecoveryError> {
+    async fn batch_get_balances(
+        &self,
+        addresses: &[String],
+    ) -> Result<Vec<AddressBalance>, RecoveryError> {
         let refs: Vec<&str> = addresses.iter().map(|s| s.as_str()).collect();
         let balances = self.client.get_balances(&refs).await?;
-        Ok(balances.into_iter().map(|b| AddressBalance {
-            confirmed: b.confirmed,
-            unconfirmed: b.unconfirmed,
-            tx_count: 0,
-        }).collect())
+        Ok(balances
+            .into_iter()
+            .map(|b| AddressBalance {
+                confirmed: b.confirmed,
+                unconfirmed: b.unconfirmed,
+                tx_count: 0,
+            })
+            .collect())
     }
 
     async fn get_block_height(&self) -> Result<u32, RecoveryError> {
