@@ -7,10 +7,15 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "UTC"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 3
     labels:
       - "dependencies"
       - "rust"
+    ignore:
+      # Breaking major (and 0.x) upgrades are handled manually to protect MSRV 1.85 & API stability
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       rust-minor-and-patch:
         update-types:
@@ -24,7 +29,14 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "UTC"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     labels:
       - "dependencies"
       - "ci"
+    ignore:
+      # dtolnay/rust-toolchain@1.85 is intentionally pinned as our MSRV
+      - dependency-name: "dtolnay/rust-toolchain"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
