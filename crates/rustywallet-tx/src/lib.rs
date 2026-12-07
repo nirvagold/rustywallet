@@ -99,8 +99,10 @@
 //! )?;
 //! ```
 
+pub mod batch;
 pub mod builder;
 pub mod coin_selection;
+pub mod cpfp;
 pub mod error;
 pub mod fee;
 pub mod frost;
@@ -113,8 +115,11 @@ pub mod silent_payment;
 pub mod taproot;
 pub mod types;
 
+pub use batch::{consolidate, BatchBuilder};
 pub use builder::{InputInfo, TxBuilder, UnsignedTx};
 pub use coin_selection::select_coins;
+pub use coin_selection::{select_coins_bnb, select_coins_random};
+pub use cpfp::{effective_fee_rate, required_child_fee, CpfpBuilder};
 pub use error::{Result, TxError};
 pub use fee::{calculate_fee, estimate_fee, estimate_vsize, is_dust};
 pub use frost::{finalize_frost, get_frost_sighash, sign_frost};
@@ -139,10 +144,10 @@ pub use types::{Transaction, TxInput, TxOutput, Utxo};
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
-        bump_fee, calculate_fee, create_musig2_session, create_silent_payment_outputs, disable_rbf,
-        enable_rbf, estimate_fee, finalize_frost, finalize_musig2, get_frost_sighash, is_dust,
-        is_rbf_enabled, select_coins, sign_all, sign_all_p2tr, sign_frost, sign_musig2, sign_p2pkh,
-        sign_p2tr_key_path, sign_p2wpkh, RbfBuilder, Result, Transaction, TxBuilder, TxError,
-        TxInput, TxOutput, UnsignedTx, Utxo,
+        bump_fee, calculate_fee, consolidate, create_musig2_session, create_silent_payment_outputs,
+        disable_rbf, enable_rbf, estimate_fee, finalize_frost, finalize_musig2, get_frost_sighash,
+        is_dust, is_rbf_enabled, select_coins, sign_all, sign_all_p2tr, sign_frost, sign_musig2,
+        sign_p2pkh, sign_p2tr_key_path, sign_p2wpkh, BatchBuilder, CpfpBuilder, RbfBuilder, Result,
+        Transaction, TxBuilder, TxError, TxInput, TxOutput, UnsignedTx, Utxo,
     };
 }

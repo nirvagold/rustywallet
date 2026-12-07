@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.1] - 2026-12-07
+
+### Changed
+- Dependency manifest cleanup
+
+
 ## [0.2.0] - 2026-01-04
 
 ### Added

@@ -238,9 +238,9 @@ Wallet recovery tools
 ### rustywallet-tx v0.2 ✔️ Done
 - [x] RBF (Replace-By-Fee) - fee bumping
 - [x] Taproot signing (P2TR key path)
-- [ ] CPFP (Child-Pays-For-Parent)
+- [x] CPFP (Child-Pays-For-Parent)
 - [x] Additional coin selection: Branch & Bound, Random  (select_coins_bnb — brute-force-verified optimal, node-budget fallback; select_coins_random)
-- [ ] Transaction batching utilities
+- [x] Transaction batching utilities
 
 ### rustywallet-electrum v0.2 ✔️ Done
 - [x] SSL certificate pinning

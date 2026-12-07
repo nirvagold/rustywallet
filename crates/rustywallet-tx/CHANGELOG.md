@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-07
+
+### Added
+- `select_coins_bnb`: Branch-and-Bound coin selection (Erhardt) — brute-force ground-truth verified, node-budget fallback to greedy
+- `select_coins_random`: random-order accumulation selection
+- CPFP fee-bumping: `CpfpBuilder`, `effective_fee_rate`, `required_child_fee` (complements RBF)
+- Transaction batching: `BatchBuilder` (many recipients in one tx) and `consolidate()` (many UTXOs into one output)
+
 ## [0.3.0] - 2026-01-03
 
 ### Added

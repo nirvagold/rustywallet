@@ -1832,7 +1832,6 @@ dependencies = [
  "proptest",
  "rustywallet-keys",
  "rustywallet-psbt",
- "rustywallet-tx",
  "secp256k1",
  "serde",
  "sha2",
@@ -2167,7 +2166,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-tx"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bs58",
  "proptest",

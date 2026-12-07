@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-tx"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["NirvaGold"]
 description = "Bitcoin transaction building, signing, and serialization with RBF, Taproot, MuSig2, FROST, and Silent Payment support"
