@@ -21,7 +21,7 @@ bs58 = { version = "0.5", features = ["check"] }
 secp256k1 = { workspace = true }
 zeroize = { version = "1.9", features = ["derive"] }
 thiserror = "2.0"
-getrandom = "0.2"
+getrandom = "0.4"
 hex = "0.4"
 
 [dev-dependencies]
