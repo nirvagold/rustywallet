@@ -8,7 +8,7 @@ license = "MIT"
 repository = "https://github.com/nirvagold/rustywallet"
 documentation = "https://docs.rs/rustywallet-hd"
 readme = "README.md"
-keywords = ["bitcoin", "bip32", "bip44", "bip85", "slip39", "hd-wallet"]
+keywords = ["bitcoin", "bip32", "bip44", "bip85", "slip39"]
 categories = ["cryptography", "authentication"]
 
 [dependencies]
