@@ -7,7 +7,6 @@ description = "Bitcoin Puzzle Solver using TRUE BSGS with public key (supports >
 [dependencies]
 k256 = { version = "0.13", features = ["arithmetic"] }
 sha2 = "0.10"
-ripemd = "0.1"
 hex = "0.4"
 bs58 = "0.5"
 num_cpus = "1.16"
