@@ -1,0 +1,12 @@
+# cargo-audit configuration
+# https://github.com/rustsec/rustsec/tree/main/cargo-audit
+
+[advisories]
+ignore = [
+    # crypto-bigint 0.5.5 is pulled in transitively by k256 0.13 (used solely for
+    # projective public-key P += G batch addition, vanity scanning, and standalone
+    # experimental demos). All secret-key signing and key derivation uses
+    # libsecp256k1 (`secp256k1` crate), not k256/crypto-bigint.
+    # Remove this ignore once k256 0.14+ (MSRV-compatible) is adopted.
+    "RUSTSEC-2026-0387",
+]

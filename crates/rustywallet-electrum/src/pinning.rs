@@ -134,9 +134,19 @@ impl CertPinStore {
 
 /// Build the default WebPKI server verifier backed by `webpki_roots::TLS_SERVER_ROOTS`
 /// and the `ring` crypto provider.
+/// Return the `ring` TLS crypto provider.
+///
+/// `rustls 0.23.48` deprecated `ring::default_provider` because `ring` does not
+/// implement post-quantum key exchange; `rustywallet-electrum` intentionally
+/// uses `ring` to keep builds portable without requiring CMake/NASM (`aws-lc-rs`).
+#[allow(deprecated)]
+pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 fn build_webpki_verifier() -> Arc<dyn ServerCertVerifier> {
     let root_store = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(ring_provider());
     WebPkiServerVerifier::builder_with_provider(Arc::new(root_store), provider)
         .build()
         .expect("Failed to construct WebPkiServerVerifier from webpki-roots")
@@ -239,7 +249,7 @@ impl ServerCertVerifier for PinningVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &ring_provider().signature_verification_algorithms,
         )
     }
 
@@ -253,12 +263,12 @@ impl ServerCertVerifier for PinningVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &ring_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        ring_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -299,7 +309,7 @@ impl PinningConfigBuilder {
 
     /// Build the TLS configuration.
     pub fn build(self) -> rustls::ClientConfig {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(ring_provider());
         let verifier = PinningVerifier::new(self.pin_store, self.allow_unpinned);
 
         rustls::ClientConfig::builder_with_provider(provider)
@@ -440,7 +450,7 @@ mod tests {
         version: &'static rustls::SupportedProtocolVersion,
         bogus_signature: bool,
     ) -> Arc<ServerConfig> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(ring_provider());
         let cert = CertificateDer::from(TEST_SELF_SIGNED_CERT_DER.to_vec());
         let signing_key: Arc<dyn SigningKey> = if bogus_signature {
             Arc::new(BogusSigningKey)

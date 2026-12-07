@@ -58,7 +58,7 @@ impl ServerCertVerifier for NoVerifier {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        crate::pinning::ring_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -221,7 +221,7 @@ impl Transport {
             ));
         }
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(crate::pinning::ring_provider());
         let verifier = PinningVerifier::new(pin_store, allow_unpinned);
         let tls_config = RustlsConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -283,7 +283,7 @@ impl Transport {
         let tls_config = if let Some(custom) = custom_tls_config {
             custom
         } else {
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let provider = Arc::new(crate::pinning::ring_provider());
             let builder = RustlsConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
                 .map_err(|e| ElectrumError::TlsError(e.to_string()))?;
