@@ -14,7 +14,3 @@ ctrlc = "3.4"
 num-bigint = "0.4"
 num-traits = "0.2"
 
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
