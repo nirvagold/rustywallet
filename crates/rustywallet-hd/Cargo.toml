@@ -25,4 +25,4 @@ hex = "0.4"
 
 [dev-dependencies]
 proptest = "1.4"
-rustywallet-mnemonic = { path = "../rustywallet-mnemonic" }
+rustywallet-mnemonic = { version = "0.2", path = "../rustywallet-mnemonic" }

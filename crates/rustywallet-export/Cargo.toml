@@ -32,7 +32,7 @@ serde_json = "1.0"
 thiserror = "2.0"
 
 [dev-dependencies]
-rustywallet-import = { path = "../rustywallet-import" }
+rustywallet-import = { version = "0.2", path = "../rustywallet-import" }
 proptest = "1.0"
 
 [features]
