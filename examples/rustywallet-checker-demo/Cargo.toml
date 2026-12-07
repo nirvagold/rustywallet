@@ -19,7 +19,6 @@ sha2 = "0.10"
 ripemd = "0.1"
 bs58 = "0.5"
 crossbeam-channel = "0.5"
-parking_lot = "0.12"
 rand = "0.8"
 # Memory alignment
 hex = "0.4"
