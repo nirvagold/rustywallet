@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build rustywallet-cli (${{ matrix.asset_target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset_target: linux-x86_64
+            bin_name: rustywallet
+            archive: tar.gz
+          - os: macos-15
+            target: aarch64-apple-darwin
+            asset_target: macos-aarch64
+            bin_name: rustywallet
+            archive: tar.gz
+          - os: macos-15
+            target: x86_64-apple-darwin
+            asset_target: macos-x86_64
+            bin_name: rustywallet
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset_target: windows-x86_64
+            bin_name: rustywallet.exe
+            archive: zip
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --locked -p rustywallet-cli --target ${{ matrix.target }}
+
+      - name: Package Unix archive
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          PKG="rustywallet-${TAG}-${{ matrix.asset_target }}"
+          mkdir -p "dist/${PKG}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "dist/${PKG}/"
+          cp LICENSE README.md "dist/${PKG}/"
+          tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
+          rm -rf "dist/${PKG}"
+
+      - name: Package Windows archive
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          $pkg = "rustywallet-$tag-${{ matrix.asset_target }}"
+          $dir = "dist/$pkg"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "$dir/"
+          Copy-Item "LICENSE", "README.md" "$dir/"
+          Compress-Archive -Path $dir -DestinationPath "dist/$pkg.zip" -Force
+          Remove-Item -Recurse -Force $dir
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v6
+        with:
+          name: rustywallet-${{ matrix.asset_target }}
+          path: dist/rustywallet-*.${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rustywallet-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum rustywallet-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: dist/*

@@ -1,233 +1,102 @@
 # Key Management Guide
 
-This guide covers everything about private and public key handling.
+This guide covers private and public key management in `rustywallet-keys`.
 
 ## Private Keys
 
-### Generation
+### Generation & Parsing
 
 ```rust
 use rustywallet_keys::prelude::*;
 
-// Random key (cryptographically secure)
+// Cryptographically secure random key (OS CSPRNG, direct CT rejection sampling)
 let key = PrivateKey::random();
 
-// From 32 bytes
-let bytes = [0u8; 32];  // Your bytes
-let key = PrivateKey::from_bytes(&bytes)?;
+// From 32 raw bytes (by value)
+let bytes = [0x11u8; 32];
+let key = PrivateKey::from_bytes(bytes)?;
 
-// From hex string
+// From 64-char hex string
 let key = PrivateKey::from_hex("0c28fca386c7a227600b2fe50b7cae11ec86d3bf1fbe471be89827e19d72aa1d")?;
 
-// From WIF
+// From WIF (compressed or uncompressed, mainnet or testnet)
 let key = PrivateKey::from_wif("5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ")?;
-
-// From decimal string
-let key = PrivateKey::from_decimal("12345678901234567890")?;
 ```
 
-### Export Formats
+### Serialization Formats
 
 ```rust
-// To bytes (32 bytes)
+use rustywallet_keys::prelude::*;
+
+let key = PrivateKey::random();
+
 let bytes: [u8; 32] = key.to_bytes();
-
-// To hex (64 characters)
-let hex: String = key.to_hex();
-
-// To WIF (Wallet Import Format)
-let wif = key.to_wif(Network::Mainnet);  // Compressed
-let wif_uncompressed = key.to_wif_uncompressed(Network::Mainnet);
-
-// To decimal
-let decimal = key.to_decimal();
+let hex: String = key.to_hex();                    // 64 lowercase hex chars
+let wif: String = key.to_wif(Network::Mainnet);    // Compressed WIF (K/L...)
+let wif_test: String = key.to_wif(Network::Testnet); // Compressed testnet WIF (c...)
+let decimal: String = key.to_decimal();
 ```
 
-### WIF Format Explained
+For uncompressed WIF export, use `rustywallet_export::export_wif(&key, Network::Mainnet, false)`.
 
-WIF (Wallet Import Format) is the standard way to represent private keys:
+### WIF Prefix Reference
 
 | Network | Compressed | Prefix | Example |
-|---------|------------|--------|---------|
-| Mainnet | Yes | K or L | `KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn` |
-| Mainnet | No | 5 | `5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ` |
-| Testnet | Yes | c | `cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA` |
-| Testnet | No | 9 | `91avARGdfge8E4tZfYLoxeJ5sGBdNJQH4kvjJoQFacbgwmaKkrx` |
-
-```rust
-// Detect network and compression from WIF
-let key = PrivateKey::from_wif("KwDiBf89...")?;
-// This is mainnet, compressed
-```
+| --- | --- | --- | --- |
+| Mainnet | Yes | `K` or `L` | `KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn` |
+| Mainnet | No | `5` | `5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ` |
+| Testnet | Yes | `c` | `cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA` |
+| Testnet | No | `9` | `91avARGdfge8E4tZfYLoxeJ5sGBdNJQH4kvjJoQFacbgwmaKkrx` |
 
 ## Public Keys
 
-### Derivation
-
 ```rust
+use rustywallet_keys::prelude::*;
+
 let private_key = PrivateKey::random();
 let public_key = private_key.public_key();
-```
 
-### Formats
-
-```rust
-// Compressed (33 bytes) - recommended
+// Compressed (33 bytes, 02/03 prefix — standard for modern Bitcoin)
 let compressed: [u8; 33] = public_key.to_compressed();
+let hex_compressed = public_key.to_hex(PublicKeyFormat::Compressed);
 
-// Uncompressed (65 bytes) - legacy
+// Uncompressed (65 bytes, 04 prefix — legacy / Ethereum)
 let uncompressed: [u8; 65] = public_key.to_uncompressed();
+let hex_uncompressed = public_key.to_hex(PublicKeyFormat::Uncompressed);
 
-// Hex strings
-let hex_compressed = public_key.to_hex_compressed();    // 66 chars
-let hex_uncompressed = public_key.to_hex_uncompressed(); // 130 chars
+// Parse back from hex or bytes
+let parsed = PublicKey::from_compressed(&compressed)?;
+let from_hex = PublicKey::from_hex(&hex_compressed)?;
+assert_eq!(parsed, from_hex);
 ```
 
-### Compressed vs Uncompressed
+## Validation & Security Guarantees
 
-| Type | Size | Prefix | Use Case |
-|------|------|--------|----------|
-| Compressed | 33 bytes | 02 or 03 | Modern wallets, SegWit |
-| Uncompressed | 65 bytes | 04 | Legacy compatibility |
+- **Zeroized on Drop:** `PrivateKey` stores secret scalar bytes inside `Zeroizing<[u8; 32]>` and wipes intermediate buffers in `from_hex`, `from_wif`, and `to_decimal`.
+- **Redacted `Debug`:** `format!("{:?}", key)` prints `PrivateKey(****)` — it never exposes secret bytes.
+- **Constant-Time Equality:** `key1 == key2` uses `subtle::ConstantTimeEq`.
+- **Range Validation:** `PrivateKey::is_valid(&bytes)` performs a branchless 4-limb constant-time check verifying `1 <= k < n` (secp256k1 curve order).
 
 ```rust
-// Compressed starts with 02 or 03
-// 02 = y-coordinate is even
-// 03 = y-coordinate is odd
-let compressed = public_key.to_compressed();
-assert!(compressed[0] == 0x02 || compressed[0] == 0x03);
+use rustywallet_keys::prelude::PrivateKey;
 
-// Uncompressed starts with 04
-let uncompressed = public_key.to_uncompressed();
-assert_eq!(uncompressed[0], 0x04);
+assert!(!PrivateKey::is_valid(&[0x00; 32]));
+assert!(!PrivateKey::is_valid(&[0xff; 32]));
+assert_eq!(format!("{:?}", PrivateKey::random()), "PrivateKey(****)");
 ```
 
-## Security Best Practices
+## High-Speed Batch Key Generation
 
-### 1. Zeroize Sensitive Data
-
-rustywallet automatically zeroizes private keys when dropped:
+For generating millions of CSPRNG private keys or EC keypairs, use [`rustywallet-batch`](../advanced/batch-generation.md):
 
 ```rust
-{
-    let key = PrivateKey::random();
-    // Use key...
-} // key is zeroized here
-```
+use rustywallet_batch::fast_gen::{BatchKeypairGenerator, FastKeyGenerator};
 
-### 2. Never Log Private Keys
+// Independent CSPRNG private keys (15.39M keys/s on 16T)
+let keys = FastKeyGenerator::new(100_000).parallel(true).generate();
 
-```rust
-// BAD - Don't do this!
-println!("Key: {}", key.to_hex());
-
-// GOOD - Log only public info
-println!("Address: {}", address);
-```
-
-### 3. Use Secure Random Generation
-
-```rust
-// GOOD - Uses OS CSPRNG
-let key = PrivateKey::random();
-
-// BAD - Don't use predictable sources
-let bad_key = PrivateKey::from_bytes(&[1u8; 32])?;  // Predictable!
-```
-
-### 4. Validate Imported Keys
-
-```rust
-use rustywallet_import::import_any;
-
-match import_any(user_input) {
-    Ok(key) => {
-        // Valid key
-    }
-    Err(e) => {
-        // Invalid input - handle error
-        eprintln!("Invalid key: {}", e);
-    }
-}
-```
-
-### 5. Use Strong Passphrases for BIP38
-
-```rust
-use rustywallet_export::export_bip38;
-
-// GOOD - Strong passphrase
-let encrypted = export_bip38(&key, "correct-horse-battery-staple", Network::Mainnet)?;
-
-// BAD - Weak passphrase
-let encrypted = export_bip38(&key, "password123", Network::Mainnet)?;
-```
-
-## Key Validation
-
-### Check if Key is Valid
-
-```rust
-// Private key must be in range [1, n-1] where n is the curve order
-let result = PrivateKey::from_hex("0000...0000");  // Zero - invalid
-assert!(result.is_err());
-
-let result = PrivateKey::from_hex("FFFF...FFFF");  // Too large - invalid
-assert!(result.is_err());
-```
-
-### Verify Public Key Derivation
-
-```rust
-let private_key = PrivateKey::from_hex("...")?;
-let public_key = private_key.public_key();
-
-// Verify the public key is on the curve
-let compressed = public_key.to_compressed();
-assert!(compressed[0] == 0x02 || compressed[0] == 0x03);
-```
-
-## Common Patterns
-
-### Generate Multiple Keys
-
-```rust
-let keys: Vec<PrivateKey> = (0..10)
-    .map(|_| PrivateKey::random())
-    .collect();
-```
-
-### Key Pair Struct
-
-```rust
-struct KeyPair {
-    private_key: PrivateKey,
-    public_key: PublicKey,
-    address: String,
-}
-
-impl KeyPair {
-    fn new(network: Network) -> Result<Self, Error> {
-        let private_key = PrivateKey::random();
-        let public_key = private_key.public_key();
-        let address = Address::p2wpkh(&public_key, network)?.to_string();
-        
-        Ok(Self { private_key, public_key, address })
-    }
-}
-```
-
-### Batch Key Generation
-
-For generating millions of keys, use `rustywallet-batch`:
-
-```rust
-use rustywallet_batch::FastKeyGenerator;
-
-let generator = FastKeyGenerator::new();
-for key in generator.take(1_000_000) {
-    // Process at 7M+ keys/sec
-}
+// Real secp256k1 compressed pubkeys via EC P += G + Montgomery batch inversion
+let keypairs = BatchKeypairGenerator::new(100_000).parallel(true).generate_compressed();
 ```
 
 ## Next Steps

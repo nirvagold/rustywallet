@@ -1,252 +1,99 @@
 # Address Generation Guide
 
-This guide covers all Bitcoin address types and how to generate them.
+This guide covers generating and validating Bitcoin and Ethereum addresses with `rustywallet-address` (and via the `rustywallet::Wallet` facade).
 
-## Address Types Overview
+## Supported Address Formats
 
-| Type | Prefix | BIP | Description |
-|------|--------|-----|-------------|
-| P2PKH | 1... | - | Legacy, pay to public key hash |
-| P2SH | 3... | 16 | Pay to script hash |
-| P2WPKH | bc1q... | 141 | Native SegWit |
-| P2WSH | bc1q... (longer) | 141 | SegWit script hash |
-| P2TR | bc1p... | 341 | Taproot |
+| Type | Mainnet Prefix | Testnet Prefix | Encoding | Standard |
+| --- | --- | --- | --- | --- |
+| `P2PKHAddress` | `1...` | `m...` / `n...` | Base58Check | Legacy |
+| `P2WPKHAddress` | `bc1q...` | `tb1q...` | Bech32 | BIP141 / BIP173 |
+| `P2TRAddress` | `bc1p...` | `tb1p...` | Bech32m | BIP341 / BIP350 / BIP86 |
+| `SilentPaymentAddress` | `sp1qq...` | `tsp1qq...` | Bech32m | BIP352 |
+| `EthereumAddress` | `0x...` | `0x...` | Keccak-256 / EIP-55 | EIP-55 |
 
-## Basic Usage
+> For script-hash multisig addresses (`P2SH` `3...` / `P2WSH` `bc1q...` 62-char), see [`rustywallet-multisig`](./multisig.md) or [`rustywallet-descriptor`](../advanced/descriptors.md).
+
+## Generating Addresses from a Public Key
 
 ```rust
-use rustywallet_keys::prelude::PrivateKey;
 use rustywallet_address::prelude::*;
+use rustywallet_keys::prelude::PrivateKey;
 
 let private_key = PrivateKey::random();
 let public_key = private_key.public_key();
 
-// Generate all address types
-let p2pkh = Address::p2pkh(&public_key, Network::Mainnet)?;
-let p2wpkh = Address::p2wpkh(&public_key, Network::Mainnet)?;
-let p2tr = Address::p2tr(&public_key, Network::Mainnet)?;
+// Legacy P2PKH (1...)
+let p2pkh = P2PKHAddress::from_public_key(&public_key, Network::BitcoinMainnet)?;
 
-println!("P2PKH:  {}", p2pkh);   // 1...
-println!("P2WPKH: {}", p2wpkh);  // bc1q...
-println!("P2TR:   {}", p2tr);    // bc1p...
+// Native SegWit P2WPKH (bc1q...)
+let p2wpkh = P2WPKHAddress::from_public_key(&public_key, Network::BitcoinMainnet)?;
+
+// Taproot P2TR (bc1p...) — applies BIP341 key-path TapTweak (BIP86 compliant)
+let p2tr = P2TRAddress::from_public_key(&public_key, Network::BitcoinMainnet)?;
+
+// Ethereum with EIP-55 checksum (0x...)
+let eth = EthereumAddress::from_public_key(&public_key)?;
+
+println!("P2PKH : {}", p2pkh);
+println!("P2WPKH: {}", p2wpkh);
+println!("P2TR  : {}", p2tr);
+println!("ETH   : {}", eth.to_checksum_string());
 ```
 
-## P2PKH (Legacy)
+## Pre-Tweaked Taproot Output Keys
 
-The original Bitcoin address format.
+When you already computed a tweaked 32-byte x-only output key (e.g., from a MAST script tree in `rustywallet-taproot` or a tweaked MuSig2/FROST aggregate key), encode it directly without double-tweaking:
 
 ```rust
-let address = Address::p2pkh(&public_key, Network::Mainnet)?;
-// Example: 1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2
+use rustywallet_address::{Network, P2TRAddress};
+
+let output_key_xonly = [0x01u8; 32];
+let addr = P2TRAddress::from_output_key(&output_key_xonly, Network::BitcoinMainnet)?;
 ```
 
-**Characteristics:**
-- Starts with `1` (mainnet) or `m`/`n` (testnet)
-- 25-34 characters
-- Base58Check encoded
-- Highest transaction fees
-
-**When to use:**
-- Maximum compatibility with old wallets
-- Not recommended for new applications
-
-## P2SH (Script Hash)
-
-Used for complex scripts like multisig.
+## Parsing & Validation
 
 ```rust
-// For multisig, use rustywallet-multisig
-use rustywallet_multisig::MultisigWallet;
+use rustywallet_address::prelude::*;
 
-let wallet = MultisigWallet::from_pubkeys(2, pubkeys, Network::Mainnet)?;
-println!("P2SH: {}", wallet.address_p2sh);  // 3...
+// Auto-detect & validate Bitcoin (P2PKH, P2WPKH, P2TR) or Ethereum
+Address::validate("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")?;
+Address::validate("bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr")?;
+Address::validate("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")?;
+
+let parsed = Address::parse("BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4")?; // Uppercase BIP173 supported
+assert!(parsed.is_bitcoin());
+assert_eq!(parsed.network(), Network::BitcoinMainnet);
+
+// Format-specific validation
+P2PKHAddress::validate("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2")?;
+P2WPKHAddress::validate("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")?;
+P2TRAddress::validate("bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr")?;
+EthereumAddress::validate_checksum("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")?;
 ```
 
-**Characteristics:**
-- Starts with `3` (mainnet) or `2` (testnet)
-- Used for multisig, time-locks, etc.
-- Medium transaction fees
+## Standard HD Paths by Address Type
 
-## P2WPKH (Native SegWit)
+| Address Type | Path | Standard | Input Size (approx) |
+| --- | --- | --- | --- |
+| P2PKH | `m/44'/0'/0'/0/0` | BIP44 | ~148 vB |
+| P2SH-P2WPKH | `m/49'/0'/0'/0/0` | BIP49 | ~91 vB |
+| P2WPKH | `m/84'/0'/0'/0/0` | BIP84 | ~68 vB |
+| P2TR | `m/86'/0'/0'/0/0` | BIP86 | ~57.5 vB |
 
-The recommended address type for most use cases.
-
-```rust
-let address = Address::p2wpkh(&public_key, Network::Mainnet)?;
-// Example: bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq
-```
-
-**Characteristics:**
-- Starts with `bc1q` (mainnet) or `tb1q` (testnet)
-- Bech32 encoded (lowercase, no ambiguous characters)
-- ~30% lower fees than P2PKH
-- Better error detection
-
-**When to use:**
-- Default choice for new wallets
-- Best balance of compatibility and efficiency
-
-## P2WSH (SegWit Script Hash)
-
-SegWit version of P2SH.
+Using the `rustywallet::Wallet` facade selects the canonical BIP path automatically:
 
 ```rust
-use rustywallet_multisig::MultisigWallet;
+use rustywallet::prelude::*;
 
-let wallet = MultisigWallet::from_pubkeys(2, pubkeys, Network::Mainnet)?;
-println!("P2WSH: {}", wallet.address_p2wsh);  // bc1q... (longer)
-```
-
-**Characteristics:**
-- Starts with `bc1q` (mainnet)
-- Longer than P2WPKH (62 characters)
-- Used for SegWit multisig
-
-## P2TR (Taproot)
-
-The newest and most advanced address type.
-
-```rust
-let address = Address::p2tr(&public_key, Network::Mainnet)?;
-// Example: bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297
-```
-
-**Characteristics:**
-- Starts with `bc1p` (mainnet) or `tb1p` (testnet)
-- Bech32m encoded
-- Best privacy (single-sig looks like multisig)
-- Lowest fees for complex scripts
-- Schnorr signatures
-
-**When to use:**
-- Privacy-focused applications
-- Complex scripts (multisig, time-locks)
-- Future-proof wallets
-
-## Network Selection
-
-```rust
-// Mainnet
-let addr = Address::p2wpkh(&public_key, Network::Mainnet)?;
-// bc1q...
-
-// Testnet
-let addr = Address::p2wpkh(&public_key, Network::Testnet)?;
-// tb1q...
-```
-
-## Address Validation
-
-```rust
-use rustywallet_address::validate_address;
-
-// Check if address is valid
-let is_valid = validate_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq");
-assert!(is_valid);
-
-// Invalid address
-let is_valid = validate_address("bc1invalid");
-assert!(!is_valid);
-```
-
-## Ethereum Addresses
-
-rustywallet also supports Ethereum addresses:
-
-```rust
-let eth_address = Address::ethereum(&public_key)?;
-// Example: 0x71C7656EC7ab88b098defB751B7401B5f6d8976F
-```
-
-**Characteristics:**
-- Starts with `0x`
-- 40 hex characters (20 bytes)
-- Keccak-256 hash of public key
-- Optional EIP-55 checksum (mixed case)
-
-## Derivation Paths for HD Wallets
-
-Different address types use different BIP44 derivation paths:
-
-| Type | Path | BIP |
-|------|------|-----|
-| P2PKH | m/44'/0'/0'/0/0 | BIP44 |
-| P2SH-P2WPKH | m/49'/0'/0'/0/0 | BIP49 |
-| P2WPKH | m/84'/0'/0'/0/0 | BIP84 |
-| P2TR | m/86'/0'/0'/0/0 | BIP86 |
-
-```rust
-use rustywallet_hd::ExtendedPrivateKey;
-
-let master = ExtendedPrivateKey::from_seed(&seed)?;
-
-// BIP84 for P2WPKH
-let child = master.derive_path("m/84'/0'/0'/0/0")?;
-let address = Address::p2wpkh(&child.public_key(), Network::Mainnet)?;
-
-// BIP86 for P2TR
-let child = master.derive_path("m/86'/0'/0'/0/0")?;
-let address = Address::p2tr(&child.public_key(), Network::Mainnet)?;
-```
-
-## Fee Comparison
-
-Approximate transaction sizes and fees:
-
-| Type | Input Size | Relative Fee |
-|------|------------|--------------|
-| P2PKH | 148 vB | 100% |
-| P2SH-P2WPKH | 91 vB | 61% |
-| P2WPKH | 68 vB | 46% |
-| P2TR | 58 vB | 39% |
-
-## Best Practices
-
-1. **Use P2WPKH for most cases** - Good balance of compatibility and fees
-2. **Use P2TR for privacy** - All scripts look the same
-3. **Avoid P2PKH for new wallets** - Higher fees, no benefits
-4. **Always validate addresses** - Before sending funds
-5. **Use correct network** - Don't mix mainnet/testnet
-
-## Common Patterns
-
-### Generate Multiple Addresses
-
-```rust
-fn generate_addresses(count: usize, network: Network) -> Vec<String> {
-    (0..count)
-        .map(|_| {
-            let key = PrivateKey::random();
-            Address::p2wpkh(&key.public_key(), network)
-                .unwrap()
-                .to_string()
-        })
-        .collect()
-}
-```
-
-### Address with Metadata
-
-```rust
-struct AddressInfo {
-    address: String,
-    address_type: String,
-    network: Network,
-    public_key: String,
-}
-
-fn create_address_info(public_key: &PublicKey, network: Network) -> AddressInfo {
-    AddressInfo {
-        address: Address::p2wpkh(public_key, network).unwrap().to_string(),
-        address_type: "P2WPKH".to_string(),
-        network,
-        public_key: public_key.to_hex_compressed(),
-    }
-}
+let wallet = Wallet::generate(WordCount::Words12, WalletNetwork::Mainnet)?;
+let segwit = wallet.address(AddressKind::SegWit, 0)?;   // m/84'/0'/0'/0/0 -> bc1q...
+let taproot = wallet.address(AddressKind::Taproot, 0)?; // m/86'/0'/0'/0/0 -> bc1p...
 ```
 
 ## Next Steps
 
 - [HD Wallets Guide](./hd-wallets.md)
-- [Transaction Building](./transactions.md)
-- [Multi-Signature Wallets](./multisig.md)
+- [Output Descriptors](../advanced/descriptors.md)
+- [Privacy Guide (Silent Payments)](./privacy.md)

@@ -1,191 +1,177 @@
 # Quick Start Guide
 
-This guide will walk you through the most common wallet operations.
+This guide walks through the core `rustywallet` workflows using verified, compiling APIs.
 
-## 1. Generate a New Wallet
+## 1. Create & Restore an HD Wallet (`Wallet` Facade)
+
+The fastest way to work with Bitcoin and Ethereum HD wallets is the `Wallet` facade in the `rustywallet` umbrella crate (default `core` feature):
 
 ```rust
 use rustywallet::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Generate 12-word mnemonic
-    let mnemonic = Mnemonic::generate(12)?;
-    println!("🔐 Save these words securely!");
-    println!("Mnemonic: {}", mnemonic.phrase());
-    
-    // Convert to seed (with optional passphrase)
-    let seed = mnemonic.to_seed("optional-passphrase");
-    
-    // Create HD wallet
-    let master = ExtendedPrivateKey::from_seed(&seed)?;
-    
-    // Derive first receiving address (BIP84 - Native SegWit)
-    let account = master.derive_path("m/84'/0'/0'/0/0")?;
-    let address = Address::p2wpkh(&account.public_key(), Network::Mainnet)?;
-    
-    println!("Address: {}", address);
-    
+    // Generate a new 12-word mainnet wallet
+    let wallet = Wallet::generate(WordCount::Words12, WalletNetwork::Mainnet)?;
+    println!("Mnemonic: {}", wallet.mnemonic_phrase().unwrap());
+
+    // Derive standard addresses (BIP44 / BIP84 / BIP86 / Ethereum)
+    let legacy = wallet.address(AddressKind::Legacy, 0)?;
+    let segwit = wallet.address(AddressKind::SegWit, 0)?;
+    let taproot = wallet.address(AddressKind::Taproot, 0)?;
+    let eth = wallet.address(AddressKind::Ethereum, 0)?;
+
+    println!("Legacy  (BIP44): {}", legacy.address);
+    println!("SegWit  (BIP84): {}", segwit.address);
+    println!("Taproot (BIP86): {}", taproot.address);
+    println!("Ethereum       : {}", eth.address);
+
+    // Export watch-only account xpub and recreate a watch-only wallet
+    let xpub = wallet.account_xpub(AddressKind::Taproot)?;
+    let watch = Wallet::from_xpub(&xpub)?;
+    assert!(watch.is_watch_only());
+    assert_eq!(watch.address(AddressKind::Taproot, 0)?.address, taproot.address);
+
+    // Restore from an existing mnemonic + optional passphrase
+    let restored = Wallet::from_mnemonic(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        "",
+        WalletNetwork::Mainnet,
+    )?;
+    assert_eq!(
+        restored.address(AddressKind::Taproot, 0)?.address,
+        "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
+    );
+
     Ok(())
 }
 ```
 
-## 2. Import Existing Wallet
+## 2. Low-Level Keys, Mnemonics & Addresses
 
-### From Mnemonic
-```rust
-let mnemonic = Mnemonic::from_phrase("abandon abandon abandon ... about")?;
-let seed = mnemonic.to_seed("");
-let master = ExtendedPrivateKey::from_seed(&seed)?;
-```
-
-### From WIF (Wallet Import Format)
-```rust
-use rustywallet_import::import_wif;
-
-let key = import_wif("5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ")?;
-println!("Imported key: {}", key.to_hex());
-```
-
-### Auto-detect Format
-```rust
-use rustywallet_import::import_any;
-
-// Works with WIF, hex, or mnemonic
-let key = import_any("5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ")?;
-```
-
-## 3. Generate Addresses
+If you prefer calling individual crates directly:
 
 ```rust
-use rustywallet_keys::prelude::PrivateKey;
 use rustywallet_address::prelude::*;
+use rustywallet_hd::{DerivationPath, ExtendedPrivateKey, Network as HdNetwork};
+use rustywallet_keys::prelude::{Network as KeyNetwork, PrivateKey};
+use rustywallet_mnemonic::{Mnemonic, WordCount};
 
-let private_key = PrivateKey::random();
-let public_key = private_key.public_key();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Generate a BIP39 mnemonic (infallible)
+    let mnemonic = Mnemonic::generate(WordCount::Words12);
+    let seed = mnemonic.to_seed("optional-passphrase");
 
-// Legacy (starts with 1)
-let p2pkh = Address::p2pkh(&public_key, Network::Mainnet)?;
-println!("P2PKH: {}", p2pkh);  // 1...
+    // Derive BIP84 child key
+    let master = ExtendedPrivateKey::from_seed(seed.as_bytes(), HdNetwork::Mainnet)?;
+    let path = DerivationPath::parse("m/84'/0'/0'/0/0")?;
+    let child = master.derive_path(&path)?;
+    let key: PrivateKey = child.private_key()?;
+    let pubkey = key.public_key();
 
-// SegWit (starts with bc1q)
-let p2wpkh = Address::p2wpkh(&public_key, Network::Mainnet)?;
-println!("P2WPKH: {}", p2wpkh);  // bc1q...
+    // Generate Bitcoin & Ethereum addresses
+    let p2pkh = P2PKHAddress::from_public_key(&pubkey, Network::BitcoinMainnet)?;
+    let p2wpkh = P2WPKHAddress::from_public_key(&pubkey, Network::BitcoinMainnet)?;
+    let p2tr = P2TRAddress::from_public_key(&pubkey, Network::BitcoinMainnet)?;
+    let eth = EthereumAddress::from_public_key(&pubkey)?;
 
-// Taproot (starts with bc1p)
-let p2tr = Address::p2tr(&public_key, Network::Mainnet)?;
-println!("P2TR: {}", p2tr);  // bc1p...
-```
-
-## 4. Check Balance
-
-### Using Electrum (No Rate Limits!)
-```rust
-use rustywallet_electrum::{ElectrumClient, Network};
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Connect to Electrum server
-    let client = ElectrumClient::connect(
-        "electrum.blockstream.info:50002",
-        Network::Mainnet
-    ).await?;
-    
-    // Check single address
-    let balance = client.get_balance("bc1q...").await?;
-    println!("Confirmed: {} sats", balance.confirmed);
-    println!("Unconfirmed: {} sats", balance.unconfirmed);
-    
-    // Batch check (efficient!)
-    let addresses = vec!["bc1q...", "bc1q...", "bc1q..."];
-    let balances = client.get_balances(&addresses).await?;
-    
-    for (addr, bal) in addresses.iter().zip(balances.iter()) {
-        println!("{}: {} sats", addr, bal.confirmed);
-    }
-    
+    println!("WIF   : {}", key.to_wif(KeyNetwork::Mainnet));
+    println!("P2PKH : {}", p2pkh);
+    println!("P2WPKH: {}", p2wpkh);
+    println!("P2TR  : {}", p2tr);
+    println!("ETH   : {}", eth.to_checksum_string());
     Ok(())
 }
 ```
 
-### Using Mempool.space API
+## 3. Import & Export Keys
+
 ```rust
+use rustywallet_export::prelude::*;
+use rustywallet_import::{import_any, import_wif};
+use rustywallet_keys::prelude::PrivateKey;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Import WIF directly -> returns (PrivateKey, Network, compressed)
+    let (key, _network, _compressed) =
+        import_wif("5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ")?;
+
+    // Auto-detect WIF, hex, mini-key, or mnemonic -> returns ImportResult
+    let imported = import_any("5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ")?;
+    assert_eq!(imported.private_key, key);
+
+    // Export WIF (compressed = true), JSON, and BIP38 encrypted
+    let wif = export_wif(&key, Network::Mainnet, true);
+    let json = export_json(&key, Network::Mainnet)?;
+    let bip38 = export_bip38(&key, "strong-passphrase", true)?;
+
+    println!("WIF  : {}", wif);
+    println!("BIP38: {}", bip38);
+    println!("JSON : {}", json);
+    Ok(())
+}
+```
+
+## 4. Query Live Balances & Fees (Electrum & Mempool.space)
+
+```rust
+use rustywallet_electrum::ElectrumClient;
 use rustywallet_mempool::MempoolClient;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = MempoolClient::new();
-    
-    // Get address info
-    let info = client.get_address("bc1q...").await?;
-    println!("Total received: {} sats", info.chain_stats.funded_txo_sum);
-    
-    // Get fee estimates
-    let fees = client.get_fee_estimates().await?;
-    println!("Fast (1 block): {} sat/vB", fees.fastest_fee);
-    println!("Medium (3 blocks): {} sat/vB", fees.half_hour_fee);
-    println!("Slow (6 blocks): {} sat/vB", fees.hour_fee);
-    
+    // Electrum over TLS (port 50002, rustls + webpki-roots, no API rate limits)
+    let electrum = ElectrumClient::new("electrum.blockstream.info").await?;
+    let addr = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+    let balance = electrum.get_balance(addr).await?;
+    let utxos = electrum.list_unspent(addr).await?;
+    println!("Confirmed: {} sats ({} UTXOs)", balance.confirmed, utxos.len());
+
+    // Mempool.space fee estimates (also supports MempoolClient::testnet4())
+    let mempool = MempoolClient::new();
+    let fees = mempool.get_fees().await?;
+    println!(
+        "Fees (sat/vB): fastest={}, 30m={}, 1h={}",
+        fees.fastest_fee, fees.half_hour_fee, fees.hour_fee
+    );
     Ok(())
 }
 ```
 
-## 5. Build a Transaction
+## 5. Build & Sign a P2WPKH Transaction
 
 ```rust
-use rustywallet_tx::prelude::*;
 use rustywallet_keys::prelude::PrivateKey;
+use rustywallet_tx::prelude::*;
 
-// Your UTXO (unspent output)
-let utxo = Utxo {
-    txid: [/* 32 bytes */],
-    vout: 0,
-    value: 100_000,  // satoshis
-    script_pubkey: vec![/* ... */],
-    address: "bc1q...".to_string(),
-};
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let key = PrivateKey::random();
+    let pubkey_hash = hash160(&key.public_key().to_compressed());
+    let script_pubkey = build_p2wpkh_script(&pubkey_hash);
 
-// Build transaction
-let unsigned = TxBuilder::new()
-    .add_input(utxo.clone())
-    .add_output(50_000, recipient_script)  // Send 50k sats
-    .set_fee_rate(10)  // 10 sat/vB
-    .set_change_address("bc1q...")  // Your change address
-    .build()?;
+    let utxo = Utxo {
+        txid: [0x11; 32],
+        vout: 0,
+        value: 100_000,
+        script_pubkey: script_pubkey.clone(),
+        address: "bc1q...".to_string(),
+    };
 
-println!("Fee: {} sats", unsigned.fee());
+    let unsigned = TxBuilder::new()
+        .add_input(utxo.clone())
+        .add_output(50_000, script_pubkey)
+        .set_fee_rate(10)
+        .build()?;
 
-// Sign the transaction
-let private_key = PrivateKey::from_wif("...")?;
-let mut tx = unsigned.tx;
-sign_p2wpkh(&mut tx, 0, utxo.value, &private_key)?;
-
-// Get hex for broadcasting
-let hex = tx.to_hex();
-println!("Broadcast this: {}", hex);
-```
-
-## 6. Export Wallet
-
-```rust
-use rustywallet_export::*;
-
-let private_key = PrivateKey::random();
-
-// Export as WIF
-let wif = export_wif(&private_key, Network::Mainnet, true)?;
-println!("WIF: {}", wif);
-
-// Export as JSON
-let json = export_json(&private_key, Network::Mainnet)?;
-println!("JSON: {}", json);
-
-// Export as encrypted BIP38
-let encrypted = export_bip38(&private_key, "my-password", Network::Mainnet)?;
-println!("BIP38: {}", encrypted);
+    let mut tx = unsigned.tx;
+    sign_p2wpkh(&mut tx, 0, utxo.value, &key)?;
+    println!("Signed TX ({} bytes): {}", tx.serialize().len(), tx.to_hex());
+    Ok(())
+}
 ```
 
 ## Next Steps
 
 - [Key Management Guide](../guides/key-management.md)
-- [HD Wallets Guide](../guides/hd-wallets.md)
+- [Taproot, MuSig2 & FROST Guide](../guides/taproot-musig-frost.md)
 - [Transaction Building Guide](../guides/transactions.md)
+- [CLI Guide](../guides/cli.md)

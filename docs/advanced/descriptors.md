@@ -1,223 +1,111 @@
-# Output Descriptors Guide
+# Output Descriptors Guide (BIP380–386)
 
-Output descriptors (BIP380-386) provide a standardized way to describe how to derive addresses and scripts.
+`rustywallet-descriptor` parses, validates, checksums, and derives Bitcoin addresses and `scriptPubKey`s from BIP380–386 output descriptors — including full Taproot (`tr(KEY)` and `tr(KEY,{TREE})`) support and exact Bitcoin Core `INPUT_CHARSET` checksums cross-validated against `bitcoin 0.32`.
 
-## Supported Descriptor Types
+## Supported Descriptor Expressions
 
-| Type | Description | Example |
-|------|-------------|---------|
-| `pk()` | Pay to pubkey | `pk(KEY)` |
-| `pkh()` | Pay to pubkey hash (P2PKH) | `pkh(KEY)` |
-| `wpkh()` | Pay to witness pubkey hash (P2WPKH) | `wpkh(KEY)` |
-| `sh()` | Pay to script hash (P2SH) | `sh(wpkh(KEY))` |
-| `wsh()` | Pay to witness script hash (P2WSH) | `wsh(multi(2,KEY,KEY))` |
-| `tr()` | Pay to Taproot (P2TR) | `tr(KEY)` |
-| `multi()` | k-of-n multisig | `multi(2,KEY,KEY,KEY)` |
-| `sortedmulti()` | Sorted k-of-n multisig | `sortedmulti(2,KEY,KEY,KEY)` |
+| Expression | Meaning | Example |
+| --- | --- | --- |
+| `pk(KEY)` | Pay to pubkey | `pk(02c604...)` |
+| `pkh(KEY)` | Pay to pubkey hash (`P2PKH`) | `pkh(xpub.../0/*)` |
+| `wpkh(KEY)` | Pay to witness pubkey hash (`P2WPKH`) | `wpkh(xpub.../0/*)` |
+| `sh(SCRIPT)` | Pay to script hash (`P2SH` / nested SegWit) | `sh(wpkh(KEY))` |
+| `wsh(SCRIPT)` | Pay to witness script hash (`P2WSH`) | `wsh(sortedmulti(2,K1,K2,K3))` |
+| `tr(KEY)` / `tr(KEY,{TREE})` | Pay to Taproot (`P2TR`, BIP386) | `tr(xpub.../0/*)` |
+| `multi(k,K1,...)` / `sortedmulti(k,K1,...)` | M-of-N multisig | `sortedmulti(2,K1,K2,K3)` |
 
-## Basic Usage
-
-### Parsing Descriptors
+## 1. Parse & Derive Addresses
 
 ```rust
-use rustywallet_descriptor::{Descriptor, derive_address};
 use rustywallet_address::Network;
+use rustywallet_descriptor::{derive_address, derive_addresses, Descriptor};
 
-// Parse a descriptor
-let desc = Descriptor::parse("wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)")?;
-
-// Derive an address
-let address = derive_address(&desc, Network::BitcoinMainnet, 0)?;
-println!("Address: {}", address);  // bc1q...
-```
-
-### Address Derivation from Descriptors
-
-```rust
-use rustywallet_address::prelude::*;
-
-// Using the Address trait
-let addr = Address::from_descriptor(
+// Single-key descriptor
+let desc = Descriptor::parse(
     "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
-    0,
-    Network::BitcoinMainnet,
 )?;
+let addr = derive_address(&desc, Network::BitcoinMainnet, 0)?;
+assert!(addr.starts_with("bc1q"));
 
-// Derive multiple addresses
-let addrs = Address::from_descriptor_range(
-    "wpkh(xpub.../0/*)",
-    0,    // start index
-    100,  // count
-    Network::BitcoinMainnet,
+// Ranged wildcard descriptor (xpub with /0/*)
+let ranged = Descriptor::parse(
+    "wpkh(xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8/0/*)",
 )?;
-```
+assert!(ranged.has_wildcard());
 
-## Taproot Descriptors (BIP386)
-
-### Key-Path Only
-
-```rust
-use rustywallet_descriptor::taproot::TaprootDescriptor;
-
-// Simple key-path spending
-let desc = TaprootDescriptor::parse(
-    "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)"
-)?;
-
-let address = desc.derive_address(0, Network::BitcoinMainnet)?;
-println!("Taproot: {}", address);  // bc1p...
-```
-
-### Script-Path with Tree
-
-```rust
-// Key-path with script tree
-let desc = TaprootDescriptor::parse(
-    "tr(KEY,{pk(KEY2),pk(KEY3)})"
-)?;
-
-// Access script tree
-if let Some(tree) = desc.script_tree() {
-    println!("Leaves: {}", tree.leaves().len());
+let addrs = derive_addresses(&ranged, Network::BitcoinMainnet, 0, 10)?;
+for (i, a) in addrs.iter().enumerate() {
+    println!("Index {}: {}", i, a);
 }
 ```
 
-### Building Taproot Descriptors
+## 2. Taproot Descriptors (BIP386)
+
+Both `Descriptor::parse("tr(...)")` and `TaprootDescriptor::parse("tr(...)")` apply proper BIP341 `TapTweak` and support 33-byte compressed pubkeys, 32-byte x-only hex pubkeys, `xpub`s, and nested script trees:
 
 ```rust
-use rustywallet_descriptor::taproot::{TaprootDescriptor, TapDescriptorTree, TapScript};
+use rustywallet_address::Network;
+use rustywallet_descriptor::taproot::{TapDescriptorTree, TapScript, TaprootDescriptor};
 use rustywallet_descriptor::key::parse_key;
 
-let internal_key = parse_key("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")?;
-let script_key = parse_key("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")?;
-
-// Build script tree
-let leaf = TapDescriptorTree::leaf(TapScript::Pk(script_key));
-
-// Create descriptor
-let desc = TaprootDescriptor::script_path(internal_key, leaf);
-```
-
-## Ranged Descriptors
-
-Ranged descriptors use wildcards (`*`) for deriving multiple addresses.
-
-```rust
-// xpub with derivation path and wildcard
-let desc = Descriptor::parse(
-    "wpkh(xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8/0/*)"
+// Key-path only
+let key_only = TaprootDescriptor::parse(
+    "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
 )?;
+let p2tr = key_only.derive_address(0, Network::BitcoinMainnet)?;
+assert!(p2tr.starts_with("bc1p"));
 
-// Check if descriptor has wildcard
-assert!(desc.has_wildcard());
-
-// Derive addresses at different indices
-for i in 0..10 {
-    let addr = derive_address(&desc, Network::BitcoinMainnet, i)?;
-    println!("Address {}: {}", i, addr);
+// Script-path with MAST tree
+let with_tree = TaprootDescriptor::parse(
+    "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)})",
+)?;
+if let Some(tree) = with_tree.script_tree() {
+    println!("Taproot script leaves: {}", tree.leaves().len());
 }
+
+// Programmatic Taproot tree construction
+let internal = parse_key("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")?;
+let leaf_key = parse_key("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")?;
+let built = TaprootDescriptor::script_path(internal, TapDescriptorTree::leaf(TapScript::Pk(leaf_key)));
+println!("Built Taproot address: {}", built.derive_address(0, Network::BitcoinMainnet)?);
 ```
 
-## Checksums
-
-Descriptors can include a checksum for error detection.
+## 3. Exact BIP380 Checksums
 
 ```rust
-use rustywallet_descriptor::{add_checksum, verify_checksum};
+use rustywallet_descriptor::{add_checksum, verify_checksum, Descriptor};
 
-let desc = "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)";
-
-// Add checksum
-let with_checksum = add_checksum(desc);
-println!("{}", with_checksum);  // wpkh(...)#xxxxxx
-
-// Verify checksum
+let raw = "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)";
+let with_checksum = add_checksum(raw);
 verify_checksum(&with_checksum)?;
 
-// Parsing validates checksum automatically
-let parsed = Descriptor::parse(&with_checksum)?;
+// Descriptor::parse validates any attached #checksum automatically
+let _parsed = Descriptor::parse(&with_checksum)?;
 ```
 
-## Import/Export
-
-### Importing Descriptors
+## 4. Import, Export & Wallet File Interop
 
 ```rust
-use rustywallet_import::descriptor::import_descriptor;
+use rustywallet_export::descriptor::{export_descriptor, DescriptorOptions, DescriptorType};
+use rustywallet_import::{
+    import_bitcoin_core_wallet, import_descriptor, import_electrum_wallet,
+    import_sparrow_wallet, import_wallet_auto,
+};
+use rustywallet_keys::prelude::PrivateKey;
 
-let desc_str = "wpkh(xpub.../0/*)#checksum";
-let imported = import_descriptor(desc_str)?;
+let key = PrivateKey::random();
+let exported = export_descriptor(&key, DescriptorType::Wpkh, DescriptorOptions::new())?;
+let imported = import_descriptor(&exported)?;
+println!("Imported descriptor type: {}", imported.descriptor_type);
 
-// Extract keys
-for key in imported.keys() {
-    println!("Key: {}", key);
-}
+// Wallet JSON imports (pass JSON contents as &str)
+let _ = (import_sparrow_wallet, import_electrum_wallet, import_bitcoin_core_wallet, import_wallet_auto);
 ```
 
-### Exporting Descriptors
+## 5. CLI Usage
 
-```rust
-use rustywallet_export::descriptor::export_descriptor;
-
-// Export with checksum
-let exported = export_descriptor(&desc, true)?;
-
-// Export for specific wallet format
-let electrum = export_descriptor_electrum(&desc)?;
-let sparrow = export_descriptor_sparrow(&desc)?;
-```
-
-## Wallet Format Support
-
-### Electrum
-
-```rust
-use rustywallet_import::wallet_format::ElectrumWallet;
-
-let wallet = ElectrumWallet::import("wallet.json")?;
-let descriptors = wallet.descriptors();
-```
-
-### Sparrow
-
-```rust
-use rustywallet_import::wallet_format::SparrowWallet;
-
-let wallet = SparrowWallet::import("wallet.json")?;
-let descriptors = wallet.descriptors();
-```
-
-### Bitcoin Core
-
-```rust
-use rustywallet_import::wallet_format::BitcoinCoreWallet;
-
-let wallet = BitcoinCoreWallet::import("wallet.dat")?;
-let descriptors = wallet.descriptors();
-```
-
-## Best Practices
-
-1. **Always use checksums** when storing or transmitting descriptors
-2. **Use ranged descriptors** for HD wallets
-3. **Prefer `sortedmulti`** over `multi` for deterministic key ordering
-4. **Use Taproot descriptors** for new wallets
-5. **Store descriptors securely** - they reveal your address derivation scheme
-
-## Descriptor Type Detection
-
-```rust
-use rustywallet_address::descriptor::{get_descriptor_type, DescriptorType};
-
-let desc_type = get_descriptor_type("wpkh(KEY)")?;
-
-match desc_type {
-    DescriptorType::Wpkh => println!("SegWit v0"),
-    DescriptorType::Tr => println!("Taproot"),
-    _ => println!("Other"),
-}
-
-// Check properties
-assert!(desc_type.is_segwit());
-assert!(!desc_type.is_taproot());
+```bash
+rustywallet descriptor inspect "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)" --json
+rustywallet descriptor checksum "tr(xpub.../0/*)"
+rustywallet descriptor derive "wpkh(xpub.../0/*)" --start 0 --count 10 --json
 ```

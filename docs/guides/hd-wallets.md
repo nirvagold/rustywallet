@@ -1,296 +1,133 @@
 # HD Wallets Guide
 
-Hierarchical Deterministic (HD) wallets let you generate unlimited addresses from a single seed.
+`rustywallet-mnemonic` and `rustywallet-hd` implement **BIP39** (5 languages), **BIP32** (16–64 byte seeds), **BIP44/49/84/86**, **BIP85** deterministic child entropy, and **SLIP39** Shamir secret sharing.
 
-## Why HD Wallets?
-
-- **Single Backup** - One mnemonic backs up all addresses
-- **Privacy** - Use a new address for each transaction
-- **Organization** - Separate accounts for different purposes
-- **Recovery** - Restore entire wallet from 12-24 words
-
-## Quick Start
+## Quick Start (`Wallet` Facade)
 
 ```rust
+use rustywallet::prelude::*;
+
+let wallet = Wallet::generate(WordCount::Words12, WalletNetwork::Mainnet)?;
+println!("Backup phrase: {}", wallet.mnemonic_phrase().unwrap());
+
+// Receive & change addresses
+let receive0 = wallet.address(AddressKind::Taproot, 0)?;
+let change0 = wallet.change_address(AddressKind::Taproot, 0)?;
+let batch = wallet.derive_range(AddressKind::SegWit, 0, 20)?;
+
+// Watch-only wallet from account xpub
+let xpub = wallet.account_xpub(AddressKind::Taproot)?;
+let watch = Wallet::from_xpub(&xpub)?;
+assert!(watch.is_watch_only());
+assert_eq!(watch.address(AddressKind::Taproot, 0)?.address, receive0.address);
+```
+
+## BIP39 Mnemonics (`rustywallet-mnemonic`)
+
+```rust
+use rustywallet_mnemonic::{Language, Mnemonic, WordCount};
+
+// Generate (infallible, uses OS CSPRNG)
+let m12 = Mnemonic::generate(WordCount::Words12);
+let m24 = Mnemonic::generate(WordCount::Words24);
+
+// Multi-language support: English, Japanese, Spanish, ChineseSimplified, Korean
+let jp = Mnemonic::generate_with_language(WordCount::Words12, Language::Japanese);
+let phrase = jp.to_phrase();
+
+// Auto-detect language when parsing
+let parsed = Mnemonic::parse_auto_detect(&phrase)?;
+assert_eq!(parsed.language(), Language::Japanese);
+
+// Derive 64-byte zeroizing BIP39 seed (with optional passphrase)
+let seed = m12.to_seed("optional-passphrase");
+```
+
+## BIP32 Extended Keys & Paths (`rustywallet-hd`)
+
+```rust
+use rustywallet_address::{Network as AddrNetwork, P2TRAddress, P2WPKHAddress};
+use rustywallet_hd::{
+    DerivationPath, DerivationPathBuilder, ExtendedPrivateKey, ExtendedPublicKey, Network,
+};
 use rustywallet_mnemonic::Mnemonic;
-use rustywallet_hd::ExtendedPrivateKey;
-use rustywallet_address::prelude::*;
 
-// 1. Generate mnemonic
-let mnemonic = Mnemonic::generate(12)?;
-println!("Backup these words: {}", mnemonic.phrase());
+let mnemonic = Mnemonic::from_phrase(
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+)?;
+let seed = mnemonic.to_seed("");
 
-// 2. Convert to seed
-let seed = mnemonic.to_seed("optional-passphrase");
+// Master xprv (supports any 16..=64 byte BIP32 seed)
+let master = ExtendedPrivateKey::from_seed(seed.as_bytes(), Network::Mainnet)?;
 
-// 3. Create master key
-let master = ExtendedPrivateKey::from_seed(&seed)?;
+// Parse path string or use fluent DerivationPathBuilder
+let bip84_path = DerivationPath::parse("m/84'/0'/0'/0/0")?;
+let bip86_path = DerivationPathBuilder::new()
+    .hardened(86)
+    .hardened(0)
+    .hardened(0)
+    .normal(0)
+    .normal(0)
+    .build()?;
 
-// 4. Derive addresses
-let child = master.derive_path("m/84'/0'/0'/0/0")?;
-let address = Address::p2wpkh(&child.public_key(), Network::Mainnet)?;
+let child84 = master.derive_path(&bip84_path)?;
+let child86 = master.derive_path(&bip86_path)?;
 
-println!("First address: {}", address);
+let segwit = P2WPKHAddress::from_public_key(&child84.public_key(), AddrNetwork::BitcoinMainnet)?;
+let taproot = P2TRAddress::from_public_key(&child86.public_key(), AddrNetwork::BitcoinMainnet)?;
+
+// Serialize / deserialize xprv & xpub
+let xprv_str = master.to_xprv();
+let restored_xprv = ExtendedPrivateKey::from_xprv(&xprv_str)?;
+
+let acct_xpub_str = master
+    .derive_path(&DerivationPath::parse("m/84'/0'/0'")?)?
+    .extended_public_key()
+    .to_xpub();
+let xpub = ExtendedPublicKey::from_xpub(&acct_xpub_str)?;
+let watch_child = xpub.derive_child(0)?.derive_child(0)?; // Non-hardened only
+assert_eq!(watch_child.public_key(), child84.public_key());
 ```
 
-## Mnemonic Phrases
+## BIP85 Deterministic Entropy
 
-### Generation
+Derive independent child mnemonics, WIF keys, or hex entropy from a single master `xprv`:
 
 ```rust
+use rustywallet_hd::{Bip85, ExtendedPrivateKey, Network};
 use rustywallet_mnemonic::Mnemonic;
 
-// 12 words (128 bits entropy) - recommended
-let mnemonic = Mnemonic::generate(12)?;
+let seed = Mnemonic::from_phrase(
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+)?.to_seed("");
+let master = ExtendedPrivateKey::from_seed(seed.as_bytes(), Network::Mainnet)?;
 
-// 24 words (256 bits entropy) - maximum security
-let mnemonic = Mnemonic::generate(24)?;
-
-// Available word counts: 12, 15, 18, 21, 24
+// Derive 128-bit BIP85 entropy for a 12-word child mnemonic and a child master xprv at index 0
+let bip85 = Bip85::new(master);
+let child_entropy = bip85.derive_child_mnemonic(12, 0)?;
+assert_eq!(child_entropy.len(), 16);
+let child_master = bip85.derive_child_master(0, Network::Mainnet)?;
+println!("Child master xprv: {}", child_master.to_xprv());
 ```
 
-### Import Existing
+## SLIP39 Shamir Secret Sharing
 
 ```rust
-let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-let mnemonic = Mnemonic::from_phrase(phrase)?;
+use rustywallet_hd::Slip39;
+
+let secret = [0x42u8; 16];
+let slip39 = Slip39::new(3, 5)?; // 3-of-5 threshold
+let shares = slip39.split(&secret)?;
+let recovered = Slip39::combine(&shares[0..3])?;
+assert_eq!(recovered, secret);
 ```
 
-### Passphrase (Optional)
+## Wallet Recovery with Gap Limit
 
-The passphrase adds an extra layer of security:
-
-```rust
-// Without passphrase
-let seed1 = mnemonic.to_seed("");
-
-// With passphrase - creates completely different wallet!
-let seed2 = mnemonic.to_seed("my-secret-passphrase");
-
-// seed1 != seed2
-```
-
-**Benefits of passphrase:**
-- Plausible deniability (different passphrase = different wallet)
-- Extra security layer
-- Can create multiple wallets from same mnemonic
-
-**Risks:**
-- If forgotten, funds are lost forever
-- No way to recover or reset
-
-## Derivation Paths
-
-### Path Format
-
-```
-m / purpose' / coin_type' / account' / change / address_index
-```
-
-| Component | Description |
-|-----------|-------------|
-| m | Master key |
-| purpose' | BIP number (44, 49, 84, 86) |
-| coin_type' | 0 = Bitcoin, 1 = Testnet |
-| account' | Account number (0, 1, 2...) |
-| change | 0 = receiving, 1 = change |
-| address_index | Address number (0, 1, 2...) |
-
-The `'` means hardened derivation (more secure).
-
-### Standard Paths
-
-| BIP | Path | Address Type |
-|-----|------|--------------|
-| BIP44 | m/44'/0'/0'/0/0 | P2PKH (1...) |
-| BIP49 | m/49'/0'/0'/0/0 | P2SH-P2WPKH (3...) |
-| BIP84 | m/84'/0'/0'/0/0 | P2WPKH (bc1q...) |
-| BIP86 | m/86'/0'/0'/0/0 | P2TR (bc1p...) |
-
-### Examples
-
-```rust
-let master = ExtendedPrivateKey::from_seed(&seed)?;
-
-// First receiving address (BIP84)
-let addr0 = master.derive_path("m/84'/0'/0'/0/0")?;
-
-// Second receiving address
-let addr1 = master.derive_path("m/84'/0'/0'/0/1")?;
-
-// First change address
-let change0 = master.derive_path("m/84'/0'/0'/1/0")?;
-
-// Second account, first address
-let account1 = master.derive_path("m/84'/0'/1'/0/0")?;
-```
-
-## Extended Keys
-
-### Extended Private Key (xprv)
-
-```rust
-let master = ExtendedPrivateKey::from_seed(&seed)?;
-
-// Serialize to string
-let xprv = master.to_string();
-// xprv9s21ZrQH143K3GJpoapnV8SFfuZcESnO...
-
-// Deserialize
-let restored = ExtendedPrivateKey::from_str(&xprv)?;
-```
-
-### Extended Public Key (xpub)
-
-```rust
-let xpub = master.extended_public_key();
-
-// Can derive child public keys without private key!
-let child_pub = xpub.derive_path("0/0")?;  // Non-hardened only
-```
-
-**Use cases for xpub:**
-- Watch-only wallets
-- Payment processors (generate addresses without private keys)
-- Hardware wallet integration
-
-### Key Versions
-
-| Version | Prefix | Network | Type |
-|---------|--------|---------|------|
-| xprv | 0488ADE4 | Mainnet | Private |
-| xpub | 0488B21E | Mainnet | Public |
-| tprv | 04358394 | Testnet | Private |
-| tpub | 043587CF | Testnet | Public |
-
-## Generating Multiple Addresses
-
-### Sequential Generation
-
-```rust
-fn generate_addresses(master: &ExtendedPrivateKey, count: usize) -> Vec<String> {
-    (0..count)
-        .map(|i| {
-            let path = format!("m/84'/0'/0'/0/{}", i);
-            let child = master.derive_path(&path).unwrap();
-            Address::p2wpkh(&child.public_key(), Network::Mainnet)
-                .unwrap()
-                .to_string()
-        })
-        .collect()
-}
-
-let addresses = generate_addresses(&master, 10);
-```
-
-### Account Structure
-
-```rust
-struct Account {
-    index: u32,
-    receiving: Vec<String>,
-    change: Vec<String>,
-}
-
-fn create_account(master: &ExtendedPrivateKey, account_index: u32) -> Account {
-    let base = format!("m/84'/0'/{}'/", account_index);
-    
-    let receiving: Vec<String> = (0..20)
-        .map(|i| {
-            let path = format!("{}0/{}", base, i);
-            let child = master.derive_path(&path).unwrap();
-            Address::p2wpkh(&child.public_key(), Network::Mainnet)
-                .unwrap()
-                .to_string()
-        })
-        .collect();
-    
-    let change: Vec<String> = (0..20)
-        .map(|i| {
-            let path = format!("{}1/{}", base, i);
-            let child = master.derive_path(&path).unwrap();
-            Address::p2wpkh(&child.public_key(), Network::Mainnet)
-                .unwrap()
-                .to_string()
-        })
-        .collect();
-    
-    Account { index: account_index, receiving, change }
-}
-```
-
-## Gap Limit
-
-The "gap limit" is the number of consecutive unused addresses to scan before stopping.
-
-```rust
-const GAP_LIMIT: usize = 20;
-
-async fn find_used_addresses(
-    master: &ExtendedPrivateKey,
-    client: &ElectrumClient,
-) -> Vec<String> {
-    let mut used = Vec::new();
-    let mut gap = 0;
-    let mut index = 0;
-    
-    while gap < GAP_LIMIT {
-        let path = format!("m/84'/0'/0'/0/{}", index);
-        let child = master.derive_path(&path).unwrap();
-        let address = Address::p2wpkh(&child.public_key(), Network::Mainnet)
-            .unwrap()
-            .to_string();
-        
-        let balance = client.get_balance(&address).await.unwrap();
-        
-        if balance.confirmed > 0 || balance.unconfirmed > 0 {
-            used.push(address);
-            gap = 0;
-        } else {
-            gap += 1;
-        }
-        
-        index += 1;
-    }
-    
-    used
-}
-```
-
-## Best Practices
-
-1. **Always backup mnemonic** - Write it down, store securely
-2. **Use passphrase for large amounts** - Extra security layer
-3. **Use standard derivation paths** - For wallet compatibility
-4. **Implement gap limit** - For proper wallet recovery
-5. **Never reuse addresses** - Generate new one for each transaction
-6. **Keep xpub secure** - It reveals all your addresses
-
-## Wallet Recovery
-
-```rust
-// User provides mnemonic
-let phrase = "abandon abandon abandon ...";
-let passphrase = "optional";
-
-// Restore wallet
-let mnemonic = Mnemonic::from_phrase(phrase)?;
-let seed = mnemonic.to_seed(passphrase);
-let master = ExtendedPrivateKey::from_seed(&seed)?;
-
-// Scan for used addresses
-let addresses = find_used_addresses(&master, &client).await;
-
-// Calculate total balance
-let total: u64 = addresses.iter()
-    .map(|addr| client.get_balance(addr).await.unwrap().confirmed)
-    .sum();
-
-println!("Recovered {} addresses with {} sats", addresses.len(), total);
-```
+Use `rustywallet-recovery` (`ParallelRecoveryScanner`) to scan BIP44/49/84/86 paths and output descriptors in parallel against an Electrum backend with configurable gap limits.
 
 ## Next Steps
 
+- [Output Descriptors](../advanced/descriptors.md)
 - [Transaction Building](./transactions.md)
-- [Balance Checking](./balance-checking.md)
 - [Import & Export](./import-export.md)

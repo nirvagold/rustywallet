@@ -1,0 +1,97 @@
+name: Bug Report
+description: Report a bug, spec mismatch, or unexpected panic in a rustywallet crate or CLI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug!
+        **Security issues:** Do NOT open a public issue — please follow [SECURITY.md](../../SECURITY.md) for private disclosure.
+
+  - type: dropdown
+    id: crate
+    attributes:
+      label: Affected Crate / Component
+      description: Which crate or area exhibits the bug?
+      options:
+        - rustywallet (umbrella)
+        - rustywallet-cli
+        - rustywallet-keys
+        - rustywallet-address
+        - rustywallet-mnemonic
+        - rustywallet-hd
+        - rustywallet-signer
+        - rustywallet-descriptor
+        - rustywallet-tx
+        - rustywallet-psbt
+        - rustywallet-multisig
+        - rustywallet-coinjoin
+        - rustywallet-taproot
+        - rustywallet-musig
+        - rustywallet-frost
+        - rustywallet-silent
+        - rustywallet-electrum
+        - rustywallet-mempool
+        - rustywallet-checker
+        - rustywallet-recovery
+        - rustywallet-batch
+        - rustywallet-vanity
+        - rustywallet-bloom
+        - rustywallet-import
+        - rustywallet-export
+        - rustywallet-lightning
+        - Documentation / Examples
+        - Workspace / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly and concisely.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Reproduction
+      description: Paste a minimal Rust snippet, CLI command, or test vector that triggers the issue.
+      render: rust
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen (include relevant BIP/BOLT references if this is a spec mismatch)?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Crate Version or Commit SHA
+      placeholder: e.g. rustywallet-tx 0.4.0 or commit c2e4740
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `rustc --version`, OS, and CPU architecture.
+      placeholder: e.g. rustc 1.85.0, Ubuntu 24.04 x86_64
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: security_check
+    attributes:
+      label: Pre-submission Check
+      options:
+        - label: I confirm this is NOT a security vulnerability (security issues belong in Private Vulnerability Reporting per SECURITY.md).
+          required: true

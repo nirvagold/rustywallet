@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/nirvagold/rustywallet/security/advisories/new
+    about: Privately report security vulnerabilities instead of opening a public issue.
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/nirvagold/rustywallet/discussions
+    about: Ask usage questions, share projects built with rustywallet, or brainstorm designs.
+  - name: API Documentation (docs.rs)
+    url: https://docs.rs/rustywallet
+    about: Browse generated rustdoc API documentation for rustywallet crates.

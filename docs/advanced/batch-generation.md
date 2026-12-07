@@ -1,319 +1,119 @@
 # High-Performance Batch Generation
 
-This guide covers high-speed key and address generation using `rustywallet-batch`.
+`rustywallet-batch` provides high-throughput CSPRNG key generation, genuine secp256k1 EC point-addition (`P += G`) + Montgomery batch Z-inversion keypair/address generation, streaming iterators, and memory-mapped file output.
 
-## Overview
+## Reproducible Release Throughput
 
-`rustywallet-batch` achieves 7M+ keys/second through:
-- Parallel processing with Rayon
-- Optimized secp256k1 operations
-- Efficient memory management
-- Streaming output for large datasets
+Measured on **AMD Ryzen 7 5825U** (8C / 16T, AVX2 + SHA-NI), release profile (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`):
 
-## Basic Usage
+```bash
+cargo bench -p rustywallet-batch
+```
 
-### Generate Keys
+| Workload | Throughput (16T) | Method |
+| --- | ---: | --- |
+| `FastKeyGenerator` (CSPRNG privkeys) | **15.39M keys/s** | Per-chunk OS-seeded ChaCha20 CT rejection sampling |
+| `BatchKeypairGenerator` (pubkeys only) | **2.97M pubkeys/s** | Projective `P += G` + Montgomery batch Z-inversion (256-pt batches) |
+| `BatchKeypairGenerator` (keypairs) | **2.25M keypairs/s** | `(PrivateKey, [u8; 33])` via batch inversion |
+| `BatchAddressGenerator` P2WPKH (incremental) | **1.78M addr/s** | EC batch inversion + HASH160 + Bech32 |
+| `BatchAddressGenerator` P2PKH (incremental) | **1.42M addr/s** | EC batch inversion + HASH160 + Base58Check |
+| `BatchAddressGenerator` P2WPKH (independent random) | **94.1k addr/s** | Independent full scalar mult + HASH160 + Bech32 |
+| `BatchAddressGenerator` P2TR (independent random) | **41.2k addr/s** | Independent full scalar mult + BIP341 `TapTweak` + Bech32m |
+
+## 1. Independent CSPRNG Private Keys (`FastKeyGenerator` & `BatchGenerator`)
 
 ```rust
-use rustywallet_batch::{BatchGenerator, BatchConfig};
+use rustywallet_batch::fast_gen::FastKeyGenerator;
+use rustywallet_batch::prelude::*;
 
-let config = BatchConfig::default();
-let generator = BatchGenerator::new(config);
+// Fast parallel CSPRNG generation (per-chunk 256-bit OS-seeded ChaCha20)
+let keys = FastKeyGenerator::new(100_000)
+    .parallel(true)
+    .threads(8)
+    .generate();
+assert_eq!(keys.len(), 100_000);
 
-// Generate 1 million keys
-let keys = generator.generate(1_000_000)?;
+// Memory-efficient streaming with BatchGenerator
+let stream = BatchGenerator::new()
+    .count(1_000_000)
+    .parallel()
+    .generate()?;
 
-for key in keys {
-    println!("Private: {}", key.private_key_hex());
-    println!("Address: {}", key.address_p2wpkh());
+for key in stream.take(10) {
+    let k = key?;
+    println!("Public key: {}", k.public_key().to_hex(PublicKeyFormat::Compressed));
 }
 ```
 
-### With Custom Configuration
+## 2. EC `P += G` + Montgomery Batch-Inversion (`BatchKeypairGenerator`)
+
+Instead of running an expensive modular inversion per public key, `BatchKeypairGenerator` steps across secp256k1 projective points (`P += step * G`) and converts 256 points to affine coordinates with **one** batch Z-inversion:
 
 ```rust
-use rustywallet_batch::{BatchConfig, AddressType, Network};
+use rustywallet_batch::fast_gen::BatchKeypairGenerator;
 
-let config = BatchConfig {
-    address_type: AddressType::P2WPKH,
-    network: Network::Mainnet,
-    threads: 8,                    // Number of threads
-    chunk_size: 10_000,            // Keys per chunk
-    include_uncompressed: false,   // Skip uncompressed addresses
-};
+// Compressed public keys only (2.97M pubkeys/s on 16T)
+let pubkeys: Vec<[u8; 33]> = BatchKeypairGenerator::new(10_000)
+    .parallel(true)
+    .generate_pubkeys_only();
 
-let generator = BatchGenerator::new(config);
-let keys = generator.generate(100_000)?;
+// Full (PrivateKey, [u8; 33]) pairs (2.25M keypairs/s on 16T)
+let pairs = BatchKeypairGenerator::new(10_000)
+    .parallel(true)
+    .generate_compressed();
+assert_eq!(pubkeys.len(), pairs.len());
 ```
 
-## Streaming Generation
-
-For very large datasets, use streaming to avoid memory issues:
+## 3. Parallel Address Generation (`BatchAddressGenerator`)
 
 ```rust
-use rustywallet_batch::{BatchGenerator, BatchConfig};
-use std::fs::File;
-use std::io::{BufWriter, Write};
+use rustywallet_address::Network;
+use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
 
-let generator = BatchGenerator::new(BatchConfig::default());
-let file = File::create("keys.txt")?;
-let mut writer = BufWriter::new(file);
+let gen = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet)
+    .parallel(true)
+    .chunk_size(4_096);
 
-// Stream 10 million keys directly to file
-generator.generate_stream(10_000_000, |key| {
-    writeln!(writer, "{},{}", key.private_key_wif(), key.address_p2wpkh())?;
-    Ok(())
-})?;
-```
+// Independent random addresses (supports P2PKH, P2WPKH, P2TR)
+let batch = gen.generate_vec(1_000)?;
+for (_key, addr) in batch.iter().take(3) {
+    println!("{}", addr); // bc1q...
+}
 
-## Address Types
-
-Generate different address types:
-
-```rust
-use rustywallet_batch::AddressType;
-
-// Legacy (P2PKH) - starts with 1
-let config = BatchConfig {
-    address_type: AddressType::P2PKH,
-    ..Default::default()
-};
-
-// SegWit (P2WPKH) - starts with bc1q
-let config = BatchConfig {
-    address_type: AddressType::P2WPKH,
-    ..Default::default()
-};
-
-// Taproot (P2TR) - starts with bc1p
-let config = BatchConfig {
-    address_type: AddressType::P2TR,
-    ..Default::default()
-};
-
-// All types at once
-let config = BatchConfig {
-    address_type: AddressType::All,
-    ..Default::default()
-};
-```
-
-## Scanning with Bloom Filter
-
-Combine with bloom filter for address matching:
-
-```rust
-use rustywallet_batch::{BatchGenerator, BatchConfig, Scanner};
-use rustywallet_bloom::BloomFilter;
-
-// Load target addresses into bloom filter
-let mut bloom = BloomFilter::new(1_000_000, 0.0001);
-bloom.insert("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa");
-bloom.insert("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
-// ... add more addresses
-
-// Create scanner
-let scanner = Scanner::new(bloom);
-let generator = BatchGenerator::new(BatchConfig::default());
-
-// Scan for matches
-let matches = generator.scan(1_000_000, &scanner)?;
-
-for m in matches {
-    println!("FOUND: {} -> {}", m.address, m.private_key_wif());
+// Or stream without holding all results in memory
+for (_key, addr) in gen.generate_stream(100_000).take(5) {
+    println!("{}", addr);
 }
 ```
 
-## Progress Tracking
-
-Track generation progress:
+## 4. Sequential Range Scanning (`KeyScanner`)
 
 ```rust
-use rustywallet_batch::{BatchGenerator, BatchConfig};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use rustywallet_batch::scanner::{KeyScanner, ScanDirection};
+use rustywallet_keys::prelude::PrivateKey;
 
-let counter = Arc::new(AtomicU64::new(0));
-let counter_clone = counter.clone();
-
-let generator = BatchGenerator::new(BatchConfig::default());
-
-// Progress callback
-generator.generate_with_progress(10_000_000, move |batch_count| {
-    let total = counter_clone.fetch_add(batch_count as u64, Ordering::Relaxed);
-    println!("Generated: {} keys", total + batch_count as u64);
-})?;
+let start = PrivateKey::random();
+let pairs = KeyScanner::new(start)
+    .direction(ScanDirection::Forward)
+    .step(1)
+    .scan_compressed(1_000);
+assert_eq!(pairs.len(), 1_000);
 ```
 
-## Performance Tuning
+## 5. Memory-Mapped File Output (`MmapBatchGenerator`)
 
-### Thread Count
+```rust,no_run
+use rustywallet_batch::mmap::{MmapBatchGenerator, OutputFormat};
 
-```rust
-// Auto-detect (recommended)
-let config = BatchConfig {
-    threads: 0,  // Uses all available cores
-    ..Default::default()
-};
-
-// Manual setting
-let config = BatchConfig {
-    threads: num_cpus::get(),
-    ..Default::default()
-};
+let written = MmapBatchGenerator::new("keys.txt", 1_000_000)
+    .format(OutputFormat::Hex)
+    .parallel(true)
+    .generate()?;
+println!("Wrote {} keys", written);
 ```
-
-### Chunk Size
-
-Larger chunks = better throughput, more memory:
-
-```rust
-// Small memory footprint
-let config = BatchConfig {
-    chunk_size: 1_000,
-    ..Default::default()
-};
-
-// Maximum throughput
-let config = BatchConfig {
-    chunk_size: 100_000,
-    ..Default::default()
-};
-```
-
-### Benchmarking
-
-```rust
-use std::time::Instant;
-
-let generator = BatchGenerator::new(BatchConfig::default());
-
-let start = Instant::now();
-let keys = generator.generate(1_000_000)?;
-let elapsed = start.elapsed();
-
-let rate = 1_000_000.0 / elapsed.as_secs_f64();
-println!("Generated {} keys in {:?}", keys.len(), elapsed);
-println!("Rate: {:.2} keys/second", rate);
-```
-
-## Output Formats
-
-### CSV Output
-
-```rust
-use rustywallet_batch::{BatchGenerator, BatchConfig};
-use std::fs::File;
-use std::io::{BufWriter, Write};
-
-let generator = BatchGenerator::new(BatchConfig::default());
-let file = File::create("keys.csv")?;
-let mut writer = BufWriter::new(file);
-
-writeln!(writer, "private_key,address_p2pkh,address_p2wpkh,address_p2tr")?;
-
-generator.generate_stream(100_000, |key| {
-    writeln!(
-        writer,
-        "{},{},{},{}",
-        key.private_key_wif(),
-        key.address_p2pkh(),
-        key.address_p2wpkh(),
-        key.address_p2tr()
-    )?;
-    Ok(())
-})?;
-```
-
-### JSON Lines Output
-
-```rust
-generator.generate_stream(100_000, |key| {
-    let json = serde_json::json!({
-        "wif": key.private_key_wif(),
-        "hex": key.private_key_hex(),
-        "addresses": {
-            "p2pkh": key.address_p2pkh(),
-            "p2wpkh": key.address_p2wpkh(),
-            "p2tr": key.address_p2tr(),
-        }
-    });
-    writeln!(writer, "{}", json)?;
-    Ok(())
-})?;
-```
-
-## Memory Management
-
-### Estimate Memory Usage
-
-```rust
-// Each key uses approximately:
-// - Private key: 32 bytes
-// - Public key: 33 bytes (compressed)
-// - Addresses: ~100 bytes (all types)
-// Total: ~165 bytes per key
-
-let count = 10_000_000;
-let estimated_mb = (count * 165) / (1024 * 1024);
-println!("Estimated memory: {} MB", estimated_mb);
-```
-
-### Low Memory Mode
-
-```rust
-// Use streaming for large datasets
-generator.generate_stream(count, |key| {
-    // Process immediately, don't store
-    process_key(&key)?;
-    Ok(())
-})?;
-```
-
-## Error Handling
-
-```rust
-use rustywallet_batch::{BatchGenerator, BatchConfig, BatchError};
-
-let generator = BatchGenerator::new(BatchConfig::default());
-
-match generator.generate(1_000_000) {
-    Ok(keys) => {
-        println!("Generated {} keys", keys.len());
-    }
-    Err(BatchError::InvalidConfig(msg)) => {
-        eprintln!("Configuration error: {}", msg);
-    }
-    Err(BatchError::IoError(e)) => {
-        eprintln!("I/O error: {}", e);
-    }
-    Err(e) => {
-        eprintln!("Error: {}", e);
-    }
-}
-```
-
-## Best Practices
-
-1. **Use streaming for large datasets** - Avoid memory exhaustion
-2. **Match thread count to CPU cores** - Optimal parallelization
-3. **Use bloom filters for scanning** - O(1) lookup vs O(n)
-4. **Buffer file writes** - Use `BufWriter` for performance
-5. **Monitor memory usage** - Especially for 10M+ keys
-
-## Performance Reference
-
-Typical performance on modern hardware:
-
-| CPU Cores | Keys/Second | 1M Keys Time |
-|-----------|-------------|--------------|
-| 4 | ~2M | 0.5s |
-| 8 | ~4M | 0.25s |
-| 16 | ~7M | 0.14s |
-| 32 | ~12M | 0.08s |
 
 ## Next Steps
 
 - [Vanity Addresses](./vanity-addresses.md)
+- [Privacy Guide (Blocked Bloom Filters)](../guides/privacy.md)
 - [Security Best Practices](./security.md)
-- [Balance Checking](../guides/balance-checking.md)

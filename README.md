@@ -1,288 +1,400 @@
-# rustywallet 🦀💰
+<p align="center">
+  <img src="./.github/social-preview.svg" alt="rustywallet — Modular Bitcoin wallet toolkit &amp; CLI in Rust" width="100%" />
+</p>
 
-A comprehensive collection of Rust crates for Bitcoin wallet development with focus on clean Developer Experience (DX), type-safety, and performance.
+<h1 align="center">rustywallet</h1>
 
-[![Crates.io](https://img.shields.io/crates/v/rustywallet.svg)](https://crates.io/crates/rustywallet)
-[![CI](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg)](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Rust](https://img.shields.io/badge/rust-1.70%2B-orange.svg)](https://www.rust-lang.org/)
+<p align="center">
+  <strong>Modular, batteries-included Bitcoin &amp; cryptography toolkit in Rust — 26 focused crates + Swiss-Army CLI.</strong><br />
+  From BIP39, HD wallets, and Output Descriptors to Taproot, MuSig2, FROST, Silent Payments, PSBT v2, BOLT12, and Electrum.
+</p>
 
-## 🎯 Features
+<p align="center">
+  <a href="https://crates.io/crates/rustywallet"><img src="https://img.shields.io/crates/v/rustywallet.svg" alt="Crates.io" /></a>
+  <a href="https://docs.rs/rustywallet"><img src="https://docs.rs/rustywallet/badge.svg" alt="docs.rs" /></a>
+  <a href="https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml"><img src="https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/nirvagold/rustywallet/actions/workflows/security.yml"><img src="https://github.com/nirvagold/rustywallet/actions/workflows/security.yml/badge.svg" alt="Security Audit" /></a>
+  <a href="https://crates.io/crates/rustywallet"><img src="https://img.shields.io/crates/d/rustywallet.svg" alt="Downloads" /></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/MSRV-1.85%2B-orange.svg" alt="MSRV 1.85+" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
+</p>
 
-- **26 Published Crates** - Modular architecture, use only what you need
-- **High Performance** - 7M+ keys/sec batch generation
-- **Type-Safe** - Leverage Rust's type system for correctness
-- **Secure** - Zeroize sensitive data, constant-time operations
-- **Well Documented** - Comprehensive docs and examples
-- **No Rate Limits** - Electrum protocol for unlimited balance checks
-- **Advanced Crypto** - MuSig2, FROST, Silent Payments, Taproot
+---
 
-## 📦 Crates
+```bash
+# Install the Rust SDK (fast offline core by default; opt into any crate bundle)
+cargo add rustywallet
 
-### Core
+# Or install the Swiss-Army Bitcoin developer CLI (with --json, stdin, completions)
+cargo install rustywallet-cli
+```
 
-| Crate | Version | Description |
-|-------|---------|-------------|
-| [rustywallet](https://crates.io/crates/rustywallet) | 0.1.0 | Umbrella crate - all features in one |
-| [rustywallet-keys](https://crates.io/crates/rustywallet-keys) | 0.1.3 | Private & Public key management |
-| [rustywallet-address](https://crates.io/crates/rustywallet-address) | 0.3.0 | Address generation + descriptor derivation |
-| [rustywallet-mnemonic](https://crates.io/crates/rustywallet-mnemonic) | 0.2.0 | BIP39 mnemonic (5 languages) |
-| [rustywallet-hd](https://crates.io/crates/rustywallet-hd) | 0.3.0 | HD Wallet + SLIP39 Shamir |
-| [rustywallet-signer](https://crates.io/crates/rustywallet-signer) | 0.2.0 | ECDSA + Schnorr signing |
-| [rustywallet-descriptor](https://crates.io/crates/rustywallet-descriptor) | 0.2.0 | Output descriptors (BIP380-386) |
+## Why `rustywallet`?
 
-### Performance & Network
+Building a modern Bitcoin application in Rust usually means stitching together a dozen disparate crates with incompatible `Network` enums, hand-rolling BIP327 MuSig2 / FROST / BIP352 Silent Payments glue, and bolting on Electrum, Mempool, and CLI tooling yourself.
 
-| Crate | Version | Description |
-|-------|---------|-------------|
-| [rustywallet-batch](https://crates.io/crates/rustywallet-batch) | 0.3.0 | Batch key + address generation |
-| [rustywallet-vanity](https://crates.io/crates/rustywallet-vanity) | 0.3.0 | Vanity addresses (P2PKH, P2WPKH, P2TR) |
-| [rustywallet-electrum](https://crates.io/crates/rustywallet-electrum) | 0.3.0 | Electrum + Silent Payment scanning |
-| [rustywallet-mempool](https://crates.io/crates/rustywallet-mempool) | 0.1.0 | Mempool.space API |
-| [rustywallet-checker](https://crates.io/crates/rustywallet-checker) | 0.2.0 | Balance checking (API + Electrum) |
-| [rustywallet-bloom](https://crates.io/crates/rustywallet-bloom) | 0.2.0 | Bloom + Counting Bloom filters |
+`rustywallet` ships **26 composable crates** and a **zero-panic developer CLI** under one workspace:
 
-### Transaction & PSBT
+- **Ergonomic, Modular DX:** Start with the unified `Wallet` facade (`rustywallet`, default `core` is 100% offline with zero `tokio`) or depend directly on any single crate (`rustywallet-taproot`, `rustywallet-musig`, `rustywallet-frost`, `rustywallet-silent`, `rustywallet-psbt`, `rustywallet-electrum`, ...).
+- **Spec-Verified Cryptography:** Official test vectors for **BIP32, BIP38, BIP39, BIP84, BIP85, BIP86, BIP143, BIP173, BIP174, BIP327, BIP340, BIP341, BIP350, BIP352, BIP370, BIP371, BIP380, BIP386, BIP78, BOLT11, and BOLT12** — plus byte-identical cross-validation against the reference `bitcoin 0.32` crate.
+- **Proven On-Chain & Real Speed:** Real Bitcoin Testnet4 sweep demo, live mainnet UTXO testbed, genuine secp256k1 EC `P += G` + Montgomery batch-inversion engine (**2.97M compressed pubkeys/s**, **15.39M CSPRNG keys/s**), and a 64-byte cache-line `BlockedBloomFilter` (**32.36M ops/s**).
+- **Security Hardened:** `Zeroizing<[u8; 32]>` secret storage verified on drop, constant-time key equality (`subtle`), redacted `Debug` (`PrivateKey(****)`), `OsRng` CSPRNG everywhere, and TLS 1.2/1.3 certificate pinning with `rustls` + `webpki-roots` (eMudhra CA excluded).
 
-| Crate | Version | Description |
-|-------|---------|-------------|
-| [rustywallet-tx](https://crates.io/crates/rustywallet-tx) | 0.3.0 | TX building + MuSig2/FROST/Silent |
-| [rustywallet-psbt](https://crates.io/crates/rustywallet-psbt) | 0.2.0 | PSBT + MuSig2/FROST partial sigs |
-| [rustywallet-multisig](https://crates.io/crates/rustywallet-multisig) | 0.3.0 | Multisig + FROST threshold |
-| [rustywallet-coinjoin](https://crates.io/crates/rustywallet-coinjoin) | 0.2.0 | CoinJoin + PayJoin (BIP78) |
+---
 
-### Advanced Cryptography
+## Architecture
 
-| Crate | Version | Description |
-|-------|---------|-------------|
-| [rustywallet-taproot](https://crates.io/crates/rustywallet-taproot) | 0.1.0 | Taproot (BIP340/341/342) |
-| [rustywallet-musig](https://crates.io/crates/rustywallet-musig) | 0.1.0 | MuSig2 Schnorr multisig |
-| [rustywallet-frost](https://crates.io/crates/rustywallet-frost) | 0.1.0 | FROST threshold signatures |
-| [rustywallet-silent](https://crates.io/crates/rustywallet-silent) | 0.1.0 | Silent Payments (BIP352) |
+```mermaid
+flowchart TB
+    subgraph SDK["SDK & CLI"]
+        RW["rustywallet (Umbrella + Wallet Facade)"]
+        CLI["rustywallet-cli (17-command CLI)"]
+    end
 
-### Utility
+    subgraph ADV["Advanced Cryptography & Protocols"]
+        TR["rustywallet-taproot<br/>BIP340/341/342"]
+        MU["rustywallet-musig<br/>BIP327 MuSig2"]
+        FR["rustywallet-frost<br/>T-of-N FROST"]
+        SP["rustywallet-silent<br/>BIP352 Silent Payments"]
+        LN["rustywallet-lightning<br/>BOLT11 / BOLT12"]
+    end
 
-| Crate | Version | Description |
-|-------|---------|-------------|
-| [rustywallet-import](https://crates.io/crates/rustywallet-import) | 0.2.0 | Import WIF, hex, mnemonic, descriptors |
-| [rustywallet-export](https://crates.io/crates/rustywallet-export) | 0.2.0 | Export JSON, CSV, descriptors, PSBT |
-| [rustywallet-recovery](https://crates.io/crates/rustywallet-recovery) | 0.2.0 | Parallel wallet recovery |
-| [rustywallet-lightning](https://crates.io/crates/rustywallet-lightning) | 0.2.0 | BOLT11 + BOLT12 offers |
-| [rustywallet-cli](https://crates.io/crates/rustywallet-cli) | 0.1.0 | Command-line interface |
+    subgraph TXL["Transactions, PSBT & Privacy"]
+        TX["rustywallet-tx<br/>Build, BnB, RBF, CPFP, Sign"]
+        PSBT["rustywallet-psbt<br/>BIP174 / BIP370 / BIP371"]
+        MS["rustywallet-multisig<br/>M-of-N + Coordinator + Shamir"]
+        CJ["rustywallet-coinjoin<br/>CoinJoin &amp; BIP78 PayJoin"]
+    end
 
-## 🔧 Feature Matrix
+    subgraph CORE["Core Primitives (Sync / Offline)"]
+        KEYS["rustywallet-keys"]
+        ADDR["rustywallet-address"]
+        MN["rustywallet-mnemonic"]
+        HD["rustywallet-hd<br/>BIP32/44/84/85/86 + SLIP39"]
+        SIG["rustywallet-signer"]
+        DESC["rustywallet-descriptor<br/>BIP380-386"]
+    end
 
-| Feature | Crate(s) | Status |
-|---------|----------|--------|
-| Key Generation | keys, batch | ✅ |
-| Address Types (P2PKH, P2WPKH, P2TR) | address | ✅ |
-| HD Wallets (BIP32/44/84/86) | hd | ✅ |
-| Mnemonics (5 languages) | mnemonic | ✅ |
-| SLIP39 Shamir | hd | ✅ |
-| Output Descriptors | descriptor, address | ✅ |
-| Taproot | taproot, address | ✅ |
-| Schnorr Signatures | signer, taproot | ✅ |
-| MuSig2 | musig, tx, psbt | ✅ |
-| FROST Threshold | frost, tx, psbt, multisig | ✅ |
-| Silent Payments | silent, tx, electrum | ✅ |
-| PSBT (BIP174) | psbt | ✅ |
-| CoinJoin / PayJoin | coinjoin | ✅ |
-| BOLT11 Invoices | lightning | ✅ |
-| BOLT12 Offers | lightning | ✅ |
-| Electrum Protocol | electrum, checker | ✅ |
-| Vanity Addresses | vanity | ✅ |
-| Bloom Filters | bloom | ✅ |
+    subgraph NET["Network & Recovery (Async / Tokio)"]
+        EL["rustywallet-electrum<br/>TLS + Pinning + Pool"]
+        MP["rustywallet-mempool<br/>REST + WS + Testnet4"]
+        CHK["rustywallet-checker"]
+        REC["rustywallet-recovery"]
+    end
 
-## 🚀 Quick Start
+    subgraph PERF["Performance & IO Utilities"]
+        BAT["rustywallet-batch<br/>EC P+=G + Batch Inv"]
+        VAN["rustywallet-vanity"]
+        BLM["rustywallet-bloom<br/>Blocked &amp; Counting"]
+        IO["rustywallet-import / export"]
+    end
 
-### Installation
+    SDK --> ADV & TXL & CORE & NET & PERF
+    ADV --> CORE
+    TXL --> ADV & CORE
+    NET --> CORE & SP
+    PERF --> CORE
+```
+
+---
+
+## Ecosystem Comparison
+
+Honest positioning to help you pick the right tool for your stack:
+
+| Capability | `rustywallet` | `rust-bitcoin` | `bdk` (`bdk_wallet`) |
+| --- | --- | --- | --- |
+| **Primary focus** | Modular all-in-one wallet toolkit + CLI + modern crypto protocols | Low-level Bitcoin consensus primitives & script/tx types | Stateful descriptor wallet engine & UTXO sync |
+| **Ergonomic `Wallet` one-liner API** | Built-in (`Wallet::generate`, `address`, `descriptor`, `sign_schnorr`) | Manual assembly | Descriptor-centric stateful wallet |
+| **BIP327 MuSig2 + T-of-N FROST + Coordinator** | Built-in (`musig`, `frost`, `multisig::coordinator`) | Separate ecosystem crates | External signers |
+| **BIP352 Silent Payments (send + scan)** | Built-in (`silent`, `electrum::SilentPaymentScanner`) | Separate crate | Experimental / external |
+| **BOLT11 / BOLT12 Lightning utilities** | Built-in (`lightning`) | Separate (`ldk` / `lightning-invoice`) | Separate |
+| **Built-in Electrum (TLS pinning) + Mempool** | Built-in (`electrum`, `mempool`, `recovery`) | External | Optional chain crates (`bdk_electrum`, `bdk_esplora`) |
+| **High-speed EC batch, vanity & Bloom filters** | Built-in (`batch`, `vanity`, `bloom`) | External | Not in scope |
+| **Swiss-Army Developer CLI** | Built-in (`rustywallet-cli` w/ `--json`, stdin, completions) | None | `bdk-cli` (wallet-focused) |
+| **Consensus cross-validation** | Cross-validated byte-for-byte against `bitcoin 0.32` | Reference implementation | Built on `rust-bitcoin` |
+| **Formal 3rd-party security audit** | Not yet audited (see [`SECURITY.md`](./SECURITY.md)) | Heavily battle-tested | Battle-tested |
+
+> **Rule of thumb:** Use `rust-bitcoin` for low-level consensus nodes, `bdk` for persistent SQLite/file-backed descriptor wallet state machines, and **`rustywallet`** when you want a cohesive, zero-boilerplate Rust toolkit + CLI spanning keys, HD, descriptors, Taproot, MuSig2, FROST, Silent Payments, PSBT v2, BOLT12, Electrum, and high-throughput key/vanity/Bloom utilities.
+
+---
+
+## Quick Start (Rust SDK)
+
+### 1. Unified `Wallet` Facade (`rustywallet`)
+
+Enable only the feature bundles you need in `Cargo.toml`:
 
 ```toml
 [dependencies]
+# Default `core` bundle: keys, address, mnemonic, hd, signer (fast, offline, zero tokio)
 rustywallet = "0.1"
+
+# Or compose granular bundles: tx-suite, advanced, io, perf, network, full, full-network
+# rustywallet = { version = "0.1", features = ["tx-suite", "advanced"] }
 ```
-
-Or pick individual crates:
-
-```toml
-[dependencies]
-rustywallet-keys = "0.1"
-rustywallet-address = "0.3"
-rustywallet-tx = "0.3"
-```
-
-### Basic Usage
 
 ```rust
 use rustywallet::prelude::*;
 
-// Generate a random private key
-let private_key = PrivateKey::random();
-println!("WIF: {}", private_key.to_wif(Network::Mainnet));
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Generate a 12-word mainnet wallet (zeroized on drop, Debug redacted)
+    let wallet = Wallet::generate(WordCount::Words12, WalletNetwork::Mainnet)?;
 
-// Generate Bitcoin address
-let address = Address::p2wpkh(&private_key.public_key(), Network::Mainnet)?;
-println!("Address: {}", address);
+    // Derive BIP84 Native SegWit and BIP86 Taproot (BIP341 TapTweak) receive addresses
+    let segwit = wallet.address(AddressKind::SegWit, 0)?;
+    let taproot = wallet.address(AddressKind::Taproot, 0)?;
+    println!("BIP84 SegWit : {} ({})", segwit.address, segwit.path);
+    println!("BIP86 Taproot: {} ({})", taproot.address, taproot.path);
 
-// Generate from mnemonic
-let mnemonic = Mnemonic::generate(12)?;
-println!("Mnemonic: {}", mnemonic.phrase());
-```
+    // Export watch-only descriptor & xpub (adds BIP380 #checksum when `descriptor` feature is on)
+    let desc = wallet.descriptor(AddressKind::Taproot)?;
+    let watch = Wallet::from_xpub(&wallet.account_xpub(AddressKind::Taproot)?)?;
+    assert!(watch.is_watch_only());
+    assert_eq!(watch.address(AddressKind::Taproot, 0)?.address, taproot.address);
+    println!("Descriptor   : {}", desc);
 
-### Descriptor-Based Address Derivation
-
-```rust
-use rustywallet_address::prelude::*;
-
-// Derive from wpkh descriptor
-let addr = Address::from_descriptor(
-    "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
-    0,
-    Network::BitcoinMainnet,
-)?;
-
-// Derive from Taproot descriptor
-let addr = Address::from_descriptor(
-    "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
-    0,
-    Network::BitcoinMainnet,
-)?;
-```
-
-### BOLT12 Offers
-
-```rust
-use rustywallet_lightning::bolt12::{Bolt12Offer, OfferBuilder};
-
-// Create an offer
-let offer = OfferBuilder::new()
-    .description("Coffee")
-    .amount_msats(10_000)
-    .issuer("Bob's Coffee Shop")
-    .build()?;
-
-println!("Offer: {}", offer.encode());  // lno1...
-
-// Parse an offer
-let parsed = Bolt12Offer::parse(&offer.encode())?;
-```
-
-### High-Performance Batch Generation
-
-```rust
-use rustywallet_batch::prelude::*;
-
-// Generate keys at 7M+ keys/sec
-let generator = FastKeyGenerator::new();
-for key in generator.take(1_000_000) {
-    // Process key...
-}
-
-// Generate addresses in parallel
-let addr_gen = BatchAddressGenerator::new(BatchAddressType::P2TR, Network::Mainnet);
-for (key, address) in addr_gen.generate_stream(10_000) {
-    // Process...
-}
-```
-
-### Vanity Address Generation (Including Taproot)
-
-```rust
-use rustywallet_vanity::prelude::*;
-
-// Find Taproot address with pattern
-let result = VanityGenerator::new()
-    .address_type(AddressType::P2TR)
-    .pattern(Pattern::prefix("abc"))
-    .generate()?;
-
-println!("Found: {}", result.address);  // bc1pabc...
-```
-
-### Electrum Balance Checking
-
-```rust
-use rustywallet_electrum::{ElectrumClient, Network};
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = ElectrumClient::connect("electrum.blockstream.info:50002", Network::Mainnet).await?;
-    
-    // Check balance - no rate limits!
-    let balance = client.get_balance("bc1q...").await?;
-    println!("Balance: {} sats", balance.confirmed);
-    
+    // BIP340 Schnorr sign & verify (watch-only wallet can verify!)
+    let digest = [0x42u8; 32];
+    let sig = wallet.sign_schnorr(0, &digest)?;
+    assert!(watch.verify_schnorr(0, &digest, &sig)?);
     Ok(())
 }
 ```
 
-### Counting Bloom Filter
+### 2. Multi-Party Taproot MuSig2 Coordinator (`rustywallet-multisig` + `rustywallet-musig`)
+
+Transport-agnostic JSON wire envelopes (`CoordinatorMessage`) with immediate cryptographic partial-signature verification and malicious-signer blame attribution across **ECDSA**, **MuSig2 (BIP327)**, and **FROST (T-of-N)**:
 
 ```rust
-use rustywallet_bloom::CountingBloomFilter;
+use rustywallet_keys::prelude::PrivateKey;
+use rustywallet_multisig::coordinator::{CoordinatorSession, FinalizedResult};
+use rustywallet_multisig::musig::MuSigKeyAgg;
+use rustywallet_musig::signing::create_partial_signature_with_aggnonce;
+use rustywallet_musig::SecretNonce;
 
-let mut filter = CountingBloomFilter::new(100_000, 0.01);
+let sk1 = PrivateKey::random();
+let sk2 = PrivateKey::random();
+let (pk1, pk2) = (sk1.public_key().to_compressed(), sk2.public_key().to_compressed());
 
-// Insert and remove items
-filter.insert("address1");
-filter.insert("address2");
-assert!(filter.contains("address1"));
+// Aggregate keys & apply BIP341 Taproot key-path tweak
+let mut key_agg = MuSigKeyAgg::new(vec![pk1, pk2])?.to_key_agg_context()?;
+key_agg.apply_taproot_tweak(None)?;
 
-filter.remove("address1")?;
-assert!(!filter.contains("address1"));
+let msg = [0x99u8; 32];
+let now = 1_700_000_000u64;
+let mut session = CoordinatorSession::new_musig2(key_agg.clone(), msg.to_vec(), now, Some(120))?;
+let (idx1, idx2) = (key_agg.index_of(&pk1).unwrap(), key_agg.index_of(&pk2).unwrap());
+
+// Round 1: Generate & submit single-use nonces (non-Clone, zeroized after signing)
+let mut sn1 = SecretNonce::generate(&sk1.to_bytes(), &pk1, key_agg.xonly_pubkey(), Some(&msg), None)?;
+let mut sn2 = SecretNonce::generate(&sk2.to_bytes(), &pk2, key_agg.xonly_pubkey(), Some(&msg), None)?;
+session.submit_nonce(idx1 as u32, &sn1.public_nonce()?.to_bytes(), now + 1)?;
+session.submit_nonce(idx2 as u32, &sn2.public_nonce()?.to_bytes(), now + 1)?;
+
+// Round 2: Partial signatures (verified immediately; forged shares return MaliciousSigner)
+let agg_nonce = session.musig2_aggregated_nonce().unwrap().clone();
+let ps1 = create_partial_signature_with_aggnonce(&mut sn1, &sk1.to_bytes(), &key_agg, &agg_nonce, &msg, idx1)?;
+let ps2 = create_partial_signature_with_aggnonce(&mut sn2, &sk2.to_bytes(), &key_agg, &agg_nonce, &msg, idx2)?;
+session.submit_partial_signature(idx1 as u32, &ps1.s, now + 2)?;
+session.submit_partial_signature(idx2 as u32, &ps2.s, now + 2)?;
+
+let (FinalizedResult::Schnorr { signature }, _envelope) = session.finalize(now + 3)? else { unreachable!() };
+assert_eq!(signature.len(), 64);
 ```
 
-### Multi-Language Mnemonics
+### 3. High-Throughput EC Batch Generation & Cache-Line Blocked Bloom Filter
 
 ```rust
-use rustywallet_mnemonic::{Mnemonic, Language};
+use rustywallet_batch::fast_gen::BatchKeypairGenerator;
+use rustywallet_bloom::BlockedBloomFilter;
 
-// Generate in Japanese
-let mnemonic = Mnemonic::generate_with_language(12, Language::Japanese)?;
+// Generate 10,000 real secp256k1 compressed pubkeys via P += G + Montgomery batch Z-inversion
+let pubkeys = BatchKeypairGenerator::new(10_000)
+    .parallel(true)
+    .generate_pubkeys_only();
 
-// Auto-detect language when parsing
-let parsed = Mnemonic::parse_auto_detect("あいこくしん あいさつ...")?;
-assert_eq!(parsed.language(), Language::Japanese);
+// Single-cache-line (64B) BlockedBloomFilter: 32.36M inserts/s, 26.94M lookups/s
+let mut filter = BlockedBloomFilter::new(100_000, 0.01);
+for pk in &pubkeys {
+    filter.insert(pk);
+}
+assert!(filter.contains(&pubkeys[0]));
 ```
 
-### SLIP39 Shamir Secret Sharing
+### 4. Electrum TLS Client with Certificate Pinning (`rustywallet-electrum`)
 
 ```rust
-use rustywallet_hd::Slip39;
+use rustywallet_electrum::{ClientConfig, ElectrumClient, pinning::CertPinStore};
 
-// Split seed into 5 shares, need 3 to recover
-let slip39 = Slip39::new(3, 5);
-let shares = slip39.split(&seed)?;
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // TLS 1.2/1.3 via rustls + webpki-roots (or enforce strict SHA-256 certificate pinning)
+    let pins = CertPinStore::new();
+    let config = ClientConfig::ssl("electrum.blockstream.info");
+    let client = ElectrumClient::with_pinning(config, pins, true).await?;
 
-// Recover with any 3 shares
-let recovered = Slip39::combine(&shares[0..3])?;
+    let balance = client.get_balance("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4").await?;
+    println!("Confirmed: {} sats | Unconfirmed: {} sats", balance.confirmed, balance.unconfirmed);
+    Ok(())
+}
 ```
 
-## 📚 Documentation
+---
 
-- [API Documentation](https://docs.rs/rustywallet)
-- [ROADMAP](./ROADMAP.md) - Development roadmap and planned features
-- [Getting Started Guide](./docs/getting-started/)
-- [Feature Guides](./docs/guides/)
-- [Advanced Topics](./docs/advanced/)
+## Swiss-Army Bitcoin Developer CLI
 
-## 🔒 Security
+Install with `cargo install rustywallet-cli` (or `--no-default-features` for a strictly air-gapped offline binary with zero `tokio`/network deps). Every command supports `--json`, `--no-color`, safe secret input via stdin (`-`) or `RUSTYWALLET_*` env vars, and script-friendly exit codes (`0` valid / `1` invalid).
 
-- Private keys are zeroized on drop
-- Constant-time operations for cryptographic comparisons
-- No logging of sensitive data
-- Secure random number generation (CSPRNG)
-- BIP340 Schnorr signatures
-- FROST threshold signatures for distributed key management
+```bash
+# Keys, BIP39 mnemonics & BIP32/44/84/86/85 HD derivation (incl. watch-only xpub)
+rustywallet keygen --format all --network mainnet
+rustywallet hd --mnemonic - --address-type taproot --count 5 --show-xpub --json
+rustywallet hd --mnemonic - --bip85 0 --bip85-words 12
 
-## 🤝 Contributing
+# Inspect any address (P2PKH, P2SH, P2WPKH, P2WSH, P2TR, BIP352 Silent Payment, ETH)
+rustywallet address inspect bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4 --json
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+# Output Descriptors (BIP380-386), Raw TX decoding & PSBT (BIP174/370)
+rustywallet descriptor derive "tr(xpub.../0/*)" --start 0 --count 5 --json
+rustywallet descriptor checksum "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)"
+rustywallet tx inspect <raw_tx_hex> --json
+rustywallet tx fee --inputs 2 --outputs 2 --input-type p2tr --output-type p2tr --rate 15 --check-dust 330
+rustywallet psbt inspect <base64_or_hex> --json
+rustywallet psbt combine <psbt1> <psbt2>
 
-## 📄 License
+# Sign & verify (BIP-137, EIP-191, raw ECDSA, BIP340 Schnorr)
+rustywallet sign --key - --message "Taproot msg" --format schnorr --hash --json
+rustywallet verify --address <xonly-hex> --message "Taproot msg" --signature <sig> --format schnorr --hash
 
-MIT License - see [LICENSE](./LICENSE) for details.
+# Vanity search, Lightning (BOLT11/BOLT12), universal import/export, live Electrum & Mempool
+rustywallet vanity --pattern bc1qrust --type segwit --estimate-only
+rustywallet lightning offer lno1... --json
+rustywallet import --file sparrow-wallet.json --json
+rustywallet electrum balance bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4 --json
+rustywallet mempool fees --network testnet4 --json
 
-## ⭐ Star History
+# Shell completions (bash, zsh, fish, powershell)
+rustywallet completions zsh > ~/.zfunc/_rustywallet
+```
 
-If you find this project useful, please consider giving it a star!
+See the complete [CLI Guide](./docs/guides/cli.md) for all 17 commands and flags.
+
+---
+
+## Verified Cryptographic & BIP Compliance
+
+Core protocol crates are validated against official specification vectors and cross-validated byte-for-byte against the reference `bitcoin 0.32` crate:
+
+- **Official Spec Vectors (`tests/bip_vectors.rs` & unit suites):**
+  - **BIP32** (vectors 1–4 cross-validated with `bitcoin::bip32::Xpriv`), **BIP38** (compressed & uncompressed vectors), **BIP39** (5 languages), **BIP84** & **BIP86** (`bc1qcr8te...` / `bc1p5cyx...`), **BIP85** (all 5 derivation apps), **BIP173 / BIP350** (Bech32/Bech32m incl. uppercase HRPs).
+  - **BIP143** (official sighash vector `c37af311...` + 36-case legacy & segwit sighash matrix vs `bitcoin 0.32`).
+  - **BIP340 / BIP341 / BIP342** (Schnorr vectors 0–3, `TapLeafHash` CompactSize, MAST `TapTree`, `ControlBlock`, 7-flag Taproot key-path & script-path sighash vs `bitcoin 0.32`).
+  - **BIP327 MuSig2** (official KeyAgg vector 0 `90539EED...`, duplicate keys, infinity nonces, chained plain/Taproot tweaks, partial-sig verification, adaptor signatures).
+  - **FROST (T-of-N)** (Pedersen DKG with Round 1 Schnorr PoK, exact `Z_n` Lagrange interpolation, arbitrary subsets e.g. `{1,3}` and `3-of-5`, malicious participant blame, Taproot tweaking).
+  - **BIP352 Silent Payments** (official vector 1 `sp1qq...`, `BIP0352/Inputs` LE outpoint sorting, `B_scan`-grouped multi-output derivation, scan-key-bound labels, label-0 change, cross-crate interop).
+  - **BIP174 / BIP370 / BIP371 PSBT** (v0 P2PKH/P2WPKH + v2 Taproot key-path & script-path signing, finalization, and extraction verified in `bitcoin 0.32`).
+  - **BIP380–386 Descriptors** (exact Bitcoin Core `INPUT_CHARSET` checksums, `tr(KEY,{TREE})`, Bech32/Bech32m derivation cross-checked against `bitcoin 0.32`).
+  - **BOLT11 / BOLT12** (official BOLT11 vector #1 + signature recovery; BOLT12 checksumless bech32 & BIP340 offer signatures) and **BIP78 PayJoin** (anti-theft input/output conservation checks).
+- **Real On-Chain & Live Mainnet Proofs:**
+  - [`examples/rustywallet-testnet-demo`](./examples/rustywallet-testnet-demo): End-to-end Bitcoin Testnet4 wallet generation, faucet UTXO detection, local BIP143 P2WPKH sweep signing, Electrum TLS broadcast, and real PoW confirmation polling.
+  - [`examples/rustywallet-live-demo`](./examples/rustywallet-live-demo): Live mainnet UTXOs through greedy, Branch-and-Bound, and random coin selection, live CPFP fee-bump sizing, and byte-identical TX + TXID cross-validation against `bitcoin 0.32`.
+
+---
+
+## Reproducible Benchmarks
+
+Measured on **AMD Ryzen 7 5825U** (8C / 16T, AVX2 + SHA-NI), Linux x86_64, release profile (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`).
+
+Reproduce on your own hardware:
+
+```bash
+cargo bench -p rustywallet-keys -p rustywallet-batch -p rustywallet-vanity -p rustywallet-bloom
+```
+
+| Benchmark | Measured Throughput | Notes |
+| --- | ---: | --- |
+| `PrivateKey::is_valid` (CT, 1T) | **88.80M ops/s** | 11.26 ns/op branchless 4-limb check |
+| `BlockedBloomFilter` (1M items, 1.28 MB, 0.69% FPR) | **32.36M ins/s · 26.94M hit/s · 27.50M miss/s** | Single 64B cache-line probe |
+| `BloomFilter` (1M items, 1.14 MB, 1.01% FPR) | **27.44M ins/s · 23.92M hit/s · 20.61M miss/s** | 128-bit single-pass hash + Lemire fast-range |
+| `PrivateKey::random_with_rng` (1T) | **23.57M keys/s** | 42.42 ns/op direct CT rejection sampling |
+| `FastKeyGenerator` (CSPRNG privkeys, 16T) | **15.39M keys/s** | 64.97 ms / 1M independent OS-seeded ChaCha20 keys |
+| `CountingBloomFilter` (1M items, 4.57 MB, 1.01% FPR) | **13.53M ins/s · 14.88M hit/s · 16.69M miss/s** | 4-bit nibble counters, collision-safe |
+| `FastKeyGenerator` (CSPRNG privkeys, 1T) | **9.90M keys/s** | Single-threaded OS-seeded ChaCha20 |
+| `PrivateKey::to_hex` (LUT, 1T) | **6.34M ops/s** | 157.82 ns/op zero-intermediate-alloc LUT |
+| `BatchKeypairGenerator` (EC `P += G` + batch inv, 16T) | **2.97M pubkeys/s** | Genuine secp256k1 compressed pubkeys |
+| `VanityGenerator` P2WPKH parallel scan (16T) | **2.55M addr/s** | Per-thread `P += G` + Montgomery batch inv |
+| `BatchKeypairGenerator` (EC `P += G` + batch inv, 16T) | **2.25M keypairs/s** | Genuine `(PrivateKey, [u8; 33])` pairs |
+| `VanityGenerator` P2PKH parallel scan (16T) | **1.96M addr/s** | Per-thread `P += G` + Montgomery batch inv |
+| `BatchAddressGenerator` P2WPKH (EC batch inv, 16T) | **1.78M addr/s** | Real `bc1q...` Native SegWit addresses |
+| `BatchAddressGenerator` P2PKH (EC batch inv, 16T) | **1.42M addr/s** | Real `1...` Legacy addresses |
+| `VanityGenerator` Ethereum parallel scan (16T) | **955k addr/s** | Full Keccak-256 + EIP-55 checksum |
+| `VanityGenerator` P2TR parallel scan (16T) | **101k addr/s** | Full BIP341 `TapTweak` + Bech32m |
+| `BatchAddressGenerator` P2WPKH (independent random, 16T) | **94.1k addr/s** | Full independent scalar mult + HASH160 + Bech32 |
+| `BatchAddressGenerator` P2TR (independent random, 16T) | **41.2k addr/s** | Full scalar mult + BIP341 `TapTweak` + Bech32m |
+
+---
+
+## Workspace Crates (26)
+
+### Umbrella Feature Bundles (`rustywallet`)
+
+| Feature Bundle | Crates Included | Async / Tokio? |
+| --- | --- | --- |
+| `core` *(default)* | `keys`, `address`, `mnemonic`, `hd`, `signer` + `Wallet` facade | No |
+| `tx-suite` | `tx`, `psbt`, `descriptor`, `taproot` | No |
+| `advanced` | `musig`, `frost`, `multisig`, `silent`, `lightning`, `coinjoin` | No |
+| `io` | `import`, `export` | No |
+| `perf` | `batch`, `vanity`, `bloom` | No |
+| `network` | `electrum`, `mempool`, `checker`, `recovery` | Yes |
+| `full` | All 20 offline/sync library crates | No |
+| `full-network` | All 24 library crates | Yes |
+
+### All 26 Crates
+
+| Crate | Version | Umbrella Feature | Description |
+| --- | --- | --- | --- |
+| [`rustywallet`](./crates/rustywallet) | `0.1.3` | — | Umbrella SDK + unified `Wallet` facade & `WalletNetwork` |
+| [`rustywallet-cli`](./crates/rustywallet-cli) | `0.1.2` | *(binary)* | 17-command Swiss-Army Bitcoin CLI (`--json`, stdin, completions) |
+| [`rustywallet-keys`](./crates/rustywallet-keys) | `0.1.3` | `keys` | Zeroizing `PrivateKey`, `PublicKey`, WIF, constant-time ops |
+| [`rustywallet-address`](./crates/rustywallet-address) | `0.3.0` | `address` | P2PKH, P2WPKH, BIP341-tweaked P2TR, BIP352 Silent Payment, Ethereum |
+| [`rustywallet-mnemonic`](./crates/rustywallet-mnemonic) | `0.2.0` | `mnemonic` | BIP39 mnemonics (5 languages, auto-detect, zeroized seeds) |
+| [`rustywallet-hd`](./crates/rustywallet-hd) | `0.3.0` | `hd` | BIP32/44/49/84/86 HD wallets, BIP85 deterministic entropy, SLIP39 |
+| [`rustywallet-signer`](./crates/rustywallet-signer) | `0.2.0` | `signer` | ECDSA (BIP-137, EIP-191, raw) & BIP340 Schnorr signing/verification |
+| [`rustywallet-descriptor`](./crates/rustywallet-descriptor) | `0.2.0` | `descriptor` | Output descriptors (BIP380–386) with Taproot trees & exact checksums |
+| [`rustywallet-tx`](./crates/rustywallet-tx) | `0.4.0` | `tx` | TX builder, Branch-and-Bound, RBF, CPFP, batching, SegWit/Taproot/MuSig2/FROST |
+| [`rustywallet-psbt`](./crates/rustywallet-psbt) | `0.2.0` | `psbt` | PSBT v0 (BIP174), PSBT v2 (BIP370), Taproot (BIP371), MuSig2/FROST |
+| [`rustywallet-multisig`](./crates/rustywallet-multisig) | `0.3.0` | `multisig` | M-of-N P2SH/P2WSH, multi-scheme `CoordinatorSession`, CSPRNG Shamir |
+| [`rustywallet-coinjoin`](./crates/rustywallet-coinjoin) | `0.2.1` | `coinjoin` | CoinJoin builder/sessions & BIP78 PayJoin with anti-theft checks |
+| [`rustywallet-taproot`](./crates/rustywallet-taproot) | `0.1.0` | `taproot` | BIP340 Schnorr, BIP341 key/script-path sighash, MAST `TapTree`, control blocks |
+| [`rustywallet-musig`](./crates/rustywallet-musig) | `0.1.1` | `musig` | BIP327 MuSig2 key aggregation, Taproot tweaks, partial-sig verify, adaptors |
+| [`rustywallet-frost`](./crates/rustywallet-frost) | `0.1.0` | `frost` | T-of-N FROST threshold Schnorr, Pedersen DKG w/ PoK, blame, Taproot tweak |
+| [`rustywallet-silent`](./crates/rustywallet-silent) | `0.1.0` | `silent` | BIP352 Silent Payments address encoding, sender, scanner, scan-key labels |
+| [`rustywallet-lightning`](./crates/rustywallet-lightning) | `0.2.1` | `lightning` | BOLT11 invoice decode/sign/verify, BOLT12 offers, channel/node/preimage tools |
+| [`rustywallet-electrum`](./crates/rustywallet-electrum) | `0.3.0` | `electrum` | Async Electrum client (`rustls`, cert pinning, pooling, batching, SP scanner) |
+| [`rustywallet-mempool`](./crates/rustywallet-mempool) | `0.2.1` | `mempool` | Mempool.space REST & WebSocket client (Mainnet, Testnet, Testnet4, Signet) |
+| [`rustywallet-checker`](./crates/rustywallet-checker) | `0.2.0` | `checker` | Multi-provider Bitcoin & Ethereum balance checker (API + Electrum) |
+| [`rustywallet-recovery`](./crates/rustywallet-recovery) | `0.2.0` | `recovery` | Parallel HD & descriptor wallet recovery scanner with gap limit |
+| [`rustywallet-batch`](./crates/rustywallet-batch) | `0.3.0` | `batch` | CSPRNG batch keygen & EC `P += G` + Montgomery batch-inversion keypair/address gen |
+| [`rustywallet-vanity`](./crates/rustywallet-vanity) | `0.3.0` | `vanity` | Multi-threaded P2PKH, P2WPKH, P2TR & Ethereum vanity search + regex/distributed |
+| [`rustywallet-bloom`](./crates/rustywallet-bloom) | `0.2.1` | `bloom` | Fast `BloomFilter`, 64B cache-line `BlockedBloomFilter`, & `CountingBloomFilter` |
+| [`rustywallet-import`](./crates/rustywallet-import) | `0.2.0` | `import` | Auto-detect WIF, hex, mini-key, BIP38, mnemonic, descriptor, Sparrow/Electrum/Core |
+| [`rustywallet-export`](./crates/rustywallet-export) | `0.2.0` | `export` | Export WIF, hex, JSON, CSV, BIP38, paper wallet, BIP21, descriptors & PSBTs |
+
+---
+
+## Documentation & Resources
+
+- **Guides & Reference:** [`docs/`](./docs/README.md) — [Installation](./docs/getting-started/installation.md) · [Quick Start](./docs/getting-started/quick-start.md) · [Choosing Crates](./docs/getting-started/choosing-crates.md) · [Taproot, MuSig2 & FROST](./docs/guides/taproot-musig-frost.md) · [CLI Guide](./docs/guides/cli.md) · [Security Best Practices](./docs/advanced/security.md)
+- **Live Proofs & Examples:** [`examples/README.md`](./examples/README.md)
+- **API Docs:** [docs.rs/rustywallet](https://docs.rs/rustywallet)
+- **Roadmap & Changelog:** [`ROADMAP.md`](./ROADMAP.md) · [`CHANGELOG.md`](./CHANGELOG.md)
+
+## Security & Contributing
+
+- **Security:** Private keys, seeds, mnemonics, and signing nonces are zeroized on drop and redacted in `Debug`. See [`SECURITY.md`](./SECURITY.md) for responsible disclosure, threat model, and third-party audit status.
+- **Contributing:** PRs, BIP test vectors, benchmarks, and docs improvements are welcome — see [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+
+## License
+
+Licensed under the [MIT License](./LICENSE).

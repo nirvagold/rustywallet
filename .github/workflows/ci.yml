@@ -8,12 +8,15 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   check:
-    name: fmt + clippy + test
+    name: fmt + clippy + test + docs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -24,8 +27,39 @@ jobs:
       - name: Format check
         run: cargo fmt --all -- --check
 
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy (all targets, all features)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - name: Test
-        run: cargo test --workspace
+      - name: Test workspace (all features)
+        run: cargo test --workspace --all-features
+
+      - name: Doc-tests (all features)
+        run: cargo test --workspace --doc --all-features
+
+      - name: Feature matrix (umbrella & offline CLI)
+        run: |
+          cargo test -p rustywallet --no-default-features
+          cargo test -p rustywallet --features full
+          cargo clippy -p rustywallet --all-targets --no-default-features -- -D warnings
+          cargo clippy -p rustywallet-cli --all-targets --no-default-features -- -D warnings
+          cargo test -p rustywallet-cli --no-default-features
+
+      - name: Rustdoc check
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --lib --all-features
+
+  msrv:
+    name: MSRV (Rust 1.85)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@1.85
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-1.85
+
+      - name: Check workspace on MSRV 1.85
+        run: cargo check --workspace --all-features

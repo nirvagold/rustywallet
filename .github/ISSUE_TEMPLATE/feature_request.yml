@@ -1,0 +1,54 @@
+name: Feature Request
+description: Propose a new protocol feature, crate capability, CLI command, or DX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Crate / Area
+      options:
+        - rustywallet (umbrella SDK)
+        - rustywallet-cli
+        - Core (keys / address / mnemonic / hd / signer / descriptor)
+        - Transactions & PSBT (tx / psbt / multisig / coinjoin)
+        - Advanced Crypto (taproot / musig / frost / silent)
+        - Network & Recovery (electrum / mempool / checker / recovery)
+        - Performance & Utilities (batch / vanity / bloom / import / export / lightning)
+        - New Crate
+        - Documentation / Benchmarks
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem / Use Case
+      description: What problem are you trying to solve, and why is it currently hard or missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or CLI Design
+      description: Sketch the ideal Rust API, feature flag, or CLI command interface.
+    validations:
+      required: true
+
+  - type: textarea
+    id: specs
+    attributes:
+      label: Relevant Specifications & References
+      description: Link any relevant BIPs, BOLTs, SLIPs, test vectors, or reference implementations.
+      placeholder: e.g. BIP327, BIP352, BIP370, BOLT12
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution Interest
+      options:
+        - label: I would be interested in implementing this feature via a pull request.
+          required: false
