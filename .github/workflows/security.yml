@@ -31,7 +31,7 @@ jobs:
     name: RustSec cargo-audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: taiki-e/install-action@cargo-audit
 
