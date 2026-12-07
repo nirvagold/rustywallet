@@ -49,24 +49,34 @@ pub struct AddressInfo {
 }
 
 impl AddressInfo {
-    /// Get confirmed balance in satoshis.
+    /// Get confirmed balance in satoshis (saturating on extreme values).
     pub fn confirmed_balance(&self) -> i64 {
-        self.chain_stats.funded_txo_sum as i64 - self.chain_stats.spent_txo_sum as i64
+        let diff = i128::from(self.chain_stats.funded_txo_sum)
+            - i128::from(self.chain_stats.spent_txo_sum);
+        diff.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
 
-    /// Get unconfirmed balance change in satoshis.
+    /// Get unconfirmed balance change in satoshis (saturating on extreme values).
     pub fn unconfirmed_balance(&self) -> i64 {
-        self.mempool_stats.funded_txo_sum as i64 - self.mempool_stats.spent_txo_sum as i64
+        let diff = i128::from(self.mempool_stats.funded_txo_sum)
+            - i128::from(self.mempool_stats.spent_txo_sum);
+        diff.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
 
-    /// Get total balance (confirmed + unconfirmed) in satoshis.
+    /// Get total balance (confirmed + unconfirmed) in satoshis (saturating on extreme values).
     pub fn total_balance(&self) -> i64 {
-        self.confirmed_balance() + self.unconfirmed_balance()
+        let confirmed = i128::from(self.chain_stats.funded_txo_sum)
+            - i128::from(self.chain_stats.spent_txo_sum);
+        let unconfirmed = i128::from(self.mempool_stats.funded_txo_sum)
+            - i128::from(self.mempool_stats.spent_txo_sum);
+        (confirmed + unconfirmed).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
 
-    /// Get total transaction count.
+    /// Get total transaction count (saturating on overflow).
     pub fn tx_count(&self) -> u64 {
-        self.chain_stats.tx_count + self.mempool_stats.tx_count
+        self.chain_stats
+            .tx_count
+            .saturating_add(self.mempool_stats.tx_count)
     }
 }
 
@@ -168,9 +178,14 @@ impl Transaction {
         self.weight.div_ceil(4)
     }
 
-    /// Get fee rate in sat/vB.
+    /// Get fee rate in sat/vB (returns `0.0` if `vsize == 0`).
     pub fn fee_rate(&self) -> f64 {
-        self.fee as f64 / self.vsize() as f64
+        let vsize = self.vsize();
+        if vsize == 0 {
+            0.0
+        } else {
+            self.fee as f64 / vsize as f64
+        }
     }
 }
 
@@ -212,4 +227,76 @@ pub struct BlockInfo {
     pub nonce: u32,
     /// Difficulty bits
     pub bits: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_transaction_fee_rate_zero_vsize() {
+        let tx = Transaction {
+            txid: "00".repeat(32),
+            version: 2,
+            locktime: 0,
+            size: 0,
+            weight: 0,
+            fee: 1000,
+            status: TxStatus {
+                confirmed: false,
+                block_height: None,
+                block_hash: None,
+                block_time: None,
+            },
+        };
+        assert_eq!(tx.vsize(), 0);
+        assert_eq!(tx.fee_rate(), 0.0);
+        assert!(!tx.fee_rate().is_nan());
+        assert!(!tx.fee_rate().is_infinite());
+    }
+
+    #[test]
+    fn test_address_info_saturating_math() {
+        let info = AddressInfo {
+            address: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa".into(),
+            chain_stats: ChainStats {
+                funded_txo_count: 1,
+                funded_txo_sum: u64::MAX,
+                spent_txo_count: 0,
+                spent_txo_sum: 0,
+                tx_count: u64::MAX,
+            },
+            mempool_stats: MempoolStats {
+                funded_txo_count: 1,
+                funded_txo_sum: u64::MAX,
+                spent_txo_count: 0,
+                spent_txo_sum: 0,
+                tx_count: 10,
+            },
+        };
+        assert_eq!(info.confirmed_balance(), i64::MAX);
+        assert_eq!(info.unconfirmed_balance(), i64::MAX);
+        assert_eq!(info.total_balance(), i64::MAX);
+        assert_eq!(info.tx_count(), u64::MAX);
+
+        let neg_info = AddressInfo {
+            address: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa".into(),
+            chain_stats: ChainStats {
+                funded_txo_count: 0,
+                funded_txo_sum: 0,
+                spent_txo_count: 1,
+                spent_txo_sum: u64::MAX,
+                tx_count: 1,
+            },
+            mempool_stats: MempoolStats {
+                funded_txo_count: 0,
+                funded_txo_sum: 0,
+                spent_txo_count: 0,
+                spent_txo_sum: 0,
+                tx_count: 0,
+            },
+        };
+        assert_eq!(neg_info.confirmed_balance(), i64::MIN);
+        assert_eq!(neg_info.total_balance(), i64::MIN);
+    }
 }

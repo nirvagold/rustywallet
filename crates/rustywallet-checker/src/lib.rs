@@ -89,3 +89,20 @@ pub use electrum::{
 };
 pub use error::CheckerError;
 pub use ethereum::{check_eth_balance, EthereumBalance};
+
+use std::sync::OnceLock;
+use std::time::Duration;
+
+static SHARED_HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+/// Returns a lazily initialized shared `reqwest::Client` with connect and request timeouts.
+pub(crate) fn shared_http_client() -> &'static reqwest::Client {
+    SHARED_HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(15))
+            .user_agent(concat!("rustywallet-checker/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("Failed to initialize shared HTTP client")
+    })
+}

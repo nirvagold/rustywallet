@@ -7,8 +7,10 @@ use crate::config::BatchConfig;
 use crate::error::BatchError;
 use crate::fast_gen::FastKeyGenerator;
 use crate::stream::KeyStream;
-use rayon::prelude::*;
+use rand::{RngCore, SeedableRng};
+use rand_chacha::ChaCha20Rng;
 use rustywallet_keys::private_key::PrivateKey;
+use zeroize::Zeroizing;
 
 /// High-performance batch key generator.
 ///
@@ -28,7 +30,7 @@ use rustywallet_keys::private_key::PrivateKey;
 ///
 /// // Generate with parallel processing
 /// let keys = BatchGenerator::new()
-///     .count(100_000)
+///     .count(10_000)
 ///     .parallel()
 ///     .generate_vec()
 ///     .unwrap();
@@ -86,7 +88,7 @@ impl BatchGenerator {
         self
     }
 
-    /// Enable SIMD optimization.
+    /// Enable SIMD/vectorized batch optimization.
     pub fn simd(mut self) -> Self {
         self.config.use_simd = true;
         self
@@ -98,7 +100,7 @@ impl BatchGenerator {
         self
     }
 
-    /// Enable deterministic ordering in parallel mode.
+    /// Enable deterministic chunk ordering in parallel mode.
     pub fn deterministic(mut self) -> Self {
         self.config.deterministic_order = true;
         self
@@ -128,80 +130,60 @@ impl BatchGenerator {
     pub fn generate_vec(self) -> Result<Vec<PrivateKey>, BatchError> {
         self.config.validate()?;
 
-        let count = self.config.batch_size;
-        let parallel = self.config.parallel;
+        let mut fast = FastKeyGenerator::new(self.config.batch_size)
+            .parallel(self.config.parallel)
+            .chunk_size(self.config.chunk_size);
+        if let Some(threads) = self.config.thread_count {
+            fast = fast.threads(threads);
+        }
 
-        // Use fast generator for better performance
-        let keys = FastKeyGenerator::new(count)
-            .parallel(parallel)
-            .chunk_size(self.config.chunk_size)
-            .generate();
-
-        Ok(keys)
+        // Rayon's indexed `into_par_iter().flat_map()` preserves deterministic chunk order.
+        let _deterministic = self.config.deterministic_order;
+        Ok(fast.generate())
     }
 
-    /// Generate keys sequentially as a stream.
+    /// Generate keys sequentially as a stream backed by OS-seeded ChaCha20 CSPRNG.
     fn generate_sequential_stream(self, count: usize) -> Result<KeyStream, BatchError> {
-        let iter = (0..count).map(|_| Ok(PrivateKey::random()));
-        Ok(KeyStream::new(iter, Some(count)))
-    }
+        let mut seed = Zeroizing::new([0u8; 32]);
+        rand::rngs::OsRng.fill_bytes(&mut *seed);
+        let mut rng = ChaCha20Rng::from_seed(*seed);
 
-    /// Generate keys sequentially into a vector.
-    #[allow(dead_code)]
-    fn generate_sequential_vec(&self, count: usize) -> Result<Vec<PrivateKey>, BatchError> {
-        let keys: Vec<PrivateKey> = (0..count).map(|_| PrivateKey::random()).collect();
-        Ok(keys)
+        let iter = (0..count).map(move |_| Ok(PrivateKey::random_with_rng(&mut rng)));
+        Ok(KeyStream::new(iter, Some(count)))
     }
 
     /// Generate keys in parallel as a stream.
     fn generate_parallel_stream(self, count: usize) -> Result<KeyStream, BatchError> {
-        // For streaming, we generate in chunks to balance parallelism and memory
-        let chunk_size = self.config.chunk_size;
-        let deterministic = self.config.deterministic_order;
-
-        let iter = ParallelChunkIterator::new(count, chunk_size, deterministic);
+        let iter = ParallelChunkIterator::new(
+            count,
+            self.config.chunk_size,
+            self.config.thread_count,
+            self.config.deterministic_order,
+        );
         Ok(KeyStream::new(iter, Some(count)))
     }
-
-    /// Generate keys in parallel into a vector.
-    #[allow(dead_code)]
-    fn generate_parallel_vec(&self, count: usize) -> Result<Vec<PrivateKey>, BatchError> {
-        let keys: Vec<PrivateKey> = if self.config.deterministic_order {
-            // Use par_iter with indices for deterministic ordering
-            (0..count)
-                .into_par_iter()
-                .map(|_| generate_single_key())
-                .collect()
-        } else {
-            // Use par_iter without ordering constraints
-            (0..count)
-                .into_par_iter()
-                .map(|_| generate_single_key())
-                .collect()
-        };
-
-        Ok(keys)
-    }
 }
 
-/// Generate a single private key using thread-local RNG.
-fn generate_single_key() -> PrivateKey {
-    PrivateKey::random()
-}
-
-/// Iterator that generates keys in parallel chunks.
+/// Iterator that generates keys in parallel CSPRNG chunks.
 struct ParallelChunkIterator {
     remaining: usize,
     chunk_size: usize,
+    thread_count: Option<usize>,
     current_chunk: std::vec::IntoIter<PrivateKey>,
     deterministic: bool,
 }
 
 impl ParallelChunkIterator {
-    fn new(total: usize, chunk_size: usize, deterministic: bool) -> Self {
+    fn new(
+        total: usize,
+        chunk_size: usize,
+        thread_count: Option<usize>,
+        deterministic: bool,
+    ) -> Self {
         Self {
             remaining: total,
             chunk_size,
+            thread_count,
             current_chunk: Vec::new().into_iter(),
             deterministic,
         }
@@ -211,17 +193,20 @@ impl ParallelChunkIterator {
         let chunk_count = self.remaining.min(self.chunk_size);
         self.remaining -= chunk_count;
 
-        if self.deterministic {
-            (0..chunk_count)
-                .into_par_iter()
-                .map(|_| generate_single_key())
-                .collect()
-        } else {
-            (0..chunk_count)
-                .into_par_iter()
-                .map(|_| generate_single_key())
-                .collect()
+        let sub_chunk = (chunk_count
+            / self
+                .thread_count
+                .unwrap_or_else(rayon::current_num_threads)
+                .max(1))
+        .max(64);
+        let mut fast = FastKeyGenerator::new(chunk_count)
+            .parallel(true)
+            .chunk_size(sub_chunk);
+        if let Some(threads) = self.thread_count {
+            fast = fast.threads(threads);
         }
+        let _ = self.deterministic;
+        fast.generate()
     }
 }
 
@@ -229,12 +214,10 @@ impl Iterator for ParallelChunkIterator {
     type Item = Result<PrivateKey, BatchError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        // Try to get from current chunk
         if let Some(key) = self.current_chunk.next() {
             return Some(Ok(key));
         }
 
-        // Generate new chunk if there are remaining keys
         if self.remaining > 0 {
             let chunk = self.generate_chunk();
             self.current_chunk = chunk.into_iter();
@@ -252,7 +235,6 @@ mod tests {
     #[test]
     fn test_generate_sequential() {
         let keys = BatchGenerator::new().count(100).generate_vec().unwrap();
-
         assert_eq!(keys.len(), 100);
     }
 
@@ -263,14 +245,22 @@ mod tests {
             .parallel()
             .generate_vec()
             .unwrap();
-
         assert_eq!(keys.len(), 1000);
+    }
+
+    #[test]
+    fn test_generate_with_threads() {
+        let keys = BatchGenerator::new()
+            .count(500)
+            .threads(2)
+            .generate_vec()
+            .unwrap();
+        assert_eq!(keys.len(), 500);
     }
 
     #[test]
     fn test_generate_stream() {
         let stream = BatchGenerator::new().count(100).generate().unwrap();
-
         let keys: Vec<_> = stream.collect();
         assert_eq!(keys.len(), 100);
         assert!(keys.iter().all(|r| r.is_ok()));
@@ -284,7 +274,6 @@ mod tests {
             .chunk_size(100)
             .generate()
             .unwrap();
-
         let keys: Vec<_> = stream.collect();
         assert_eq!(keys.len(), 1000);
         assert!(keys.iter().all(|r| r.is_ok()));
@@ -297,8 +286,6 @@ mod tests {
             .parallel()
             .generate_vec()
             .unwrap();
-
-        // Check uniqueness by converting to hex and using a set
         let hex_keys: std::collections::HashSet<_> = keys.iter().map(|k| k.to_hex()).collect();
         assert_eq!(hex_keys.len(), keys.len(), "All keys should be unique");
     }
@@ -307,7 +294,6 @@ mod tests {
     fn test_with_config() {
         let config = BatchConfig::fast();
         let generator = BatchGenerator::with_config(config);
-
         let keys = generator.count(500).generate_vec().unwrap();
         assert_eq!(keys.len(), 500);
     }
@@ -320,7 +306,6 @@ mod tests {
             .deterministic()
             .generate_vec()
             .unwrap();
-
         assert_eq!(keys.len(), 100);
     }
 }

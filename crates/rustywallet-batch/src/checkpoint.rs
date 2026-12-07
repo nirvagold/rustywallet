@@ -1,17 +1,23 @@
 //! Checkpoint and resume support for batch generation.
 //!
 //! This module provides checkpoint functionality to save and resume
-//! batch generation progress, useful for long-running operations.
+//! both random and incremental batch generation progress.
 
 use crate::error::BatchError;
+use crate::fast_gen::{add_u128_to_bytes, FastKeyGenerator, IncrementalKeyGenerator};
+use rustywallet_keys::private_key::PrivateKey;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
-use std::io::{BufReader, BufWriter};
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+use zeroize::Zeroizing;
 
 /// Checkpoint data for resumable batch generation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Key material (`last_key`, `start_key`) is redacted in [`fmt::Debug`].
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
     /// Unique job identifier
     pub job_id: String,
@@ -31,6 +37,22 @@ pub struct Checkpoint {
     pub start_key: Option<String>,
     /// Current position for incremental mode
     pub current_position: u64,
+}
+
+impl fmt::Debug for Checkpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Checkpoint")
+            .field("job_id", &self.job_id)
+            .field("total_count", &self.total_count)
+            .field("generated_count", &self.generated_count)
+            .field("output_path", &self.output_path)
+            .field("last_key", &self.last_key.as_ref().map(|_| "[REDACTED]"))
+            .field("updated_at", &self.updated_at)
+            .field("mode", &self.mode)
+            .field("start_key", &self.start_key.as_ref().map(|_| "[REDACTED]"))
+            .field("current_position", &self.current_position)
+            .finish()
+    }
 }
 
 /// Generation mode for checkpointing.
@@ -155,45 +177,16 @@ fn current_timestamp() -> u64 {
 }
 
 /// Resumable batch generator with checkpoint support.
-///
-/// This generator can save progress and resume from where it left off,
-/// useful for generating very large batches of keys.
-///
-/// # Example
-///
-/// ```no_run
-/// use rustywallet_batch::checkpoint::ResumableBatchGenerator;
-/// use rustywallet_batch::mmap::OutputFormat;
-///
-/// // Start or resume generation
-/// let mut generator = ResumableBatchGenerator::new(
-///     "my-job",
-///     1_000_000,
-///     "keys.txt",
-///     "checkpoint.json",
-/// );
-///
-/// generator.generate_with_progress(|progress| {
-///     println!("Progress: {:.1}%", progress);
-/// }).unwrap();
-/// ```
 pub struct ResumableBatchGenerator {
-    /// Checkpoint data
     checkpoint: Checkpoint,
-    /// Checkpoint file path
     checkpoint_path: String,
-    /// Chunk size for generation
     chunk_size: usize,
-    /// Checkpoint interval (keys between saves)
     checkpoint_interval: usize,
-    /// Use parallel generation
     parallel: bool,
 }
 
 impl ResumableBatchGenerator {
-    /// Create a new resumable generator.
-    ///
-    /// If a checkpoint exists, it will be loaded and generation will resume.
+    /// Create a new resumable generator (random mode).
     pub fn new(job_id: &str, total_count: usize, output_path: &str, checkpoint_path: &str) -> Self {
         let checkpoint = if Checkpoint::exists(checkpoint_path) {
             Checkpoint::load(checkpoint_path)
@@ -238,13 +231,13 @@ impl ResumableBatchGenerator {
 
     /// Set the chunk size for generation.
     pub fn chunk_size(mut self, size: usize) -> Self {
-        self.chunk_size = size;
+        self.chunk_size = size.max(1);
         self
     }
 
     /// Set the checkpoint interval.
     pub fn checkpoint_interval(mut self, interval: usize) -> Self {
-        self.checkpoint_interval = interval;
+        self.checkpoint_interval = interval.max(1);
         self
     }
 
@@ -259,7 +252,7 @@ impl ResumableBatchGenerator {
         &self.checkpoint
     }
 
-    /// Generate keys with progress callback.
+    /// Generate keys with progress callback (supports both `Random` and `Incremental` modes).
     pub fn generate_with_progress<F>(
         &mut self,
         mut progress_callback: F,
@@ -267,54 +260,72 @@ impl ResumableBatchGenerator {
     where
         F: FnMut(f64),
     {
-        use crate::fast_gen::FastKeyGenerator;
-        use std::fs::OpenOptions;
-        use std::io::Write;
-
         if self.checkpoint.is_complete() {
             return Ok(self.checkpoint.generated_count);
         }
 
-        // Open output file in append mode if resuming
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.checkpoint.output_path)
             .map_err(|e| BatchError::io_error(format!("Failed to open output file: {}", e)))?;
+        let mut writer = BufWriter::new(file);
 
-        let mut keys_since_checkpoint = 0;
+        let mut keys_since_checkpoint = 0usize;
 
         while !self.checkpoint.is_complete() {
             let chunk_count = self.checkpoint.remaining().min(self.chunk_size);
 
-            let keys = FastKeyGenerator::new(chunk_count)
-                .parallel(self.parallel)
-                .generate();
+            let keys = match self.checkpoint.mode {
+                GenerationMode::Random => FastKeyGenerator::new(chunk_count)
+                    .parallel(self.parallel)
+                    .generate(),
+                GenerationMode::Incremental => {
+                    let start_hex = self.checkpoint.start_key.as_deref().ok_or_else(|| {
+                        BatchError::invalid_config("Incremental checkpoint missing start_key")
+                    })?;
+                    let base = PrivateKey::from_hex(start_hex).map_err(|e| {
+                        BatchError::invalid_config(format!("Invalid start_key: {}", e))
+                    })?;
+                    let mut start_bytes = Zeroizing::new(base.to_bytes());
+                    add_u128_to_bytes(&mut start_bytes, self.checkpoint.current_position as u128);
+                    let chunk_start = PrivateKey::from_bytes(*start_bytes).map_err(|e| {
+                        BatchError::generation_error(format!("Invalid offset key: {}", e))
+                    })?;
+                    IncrementalKeyGenerator::from_key(&chunk_start, chunk_count).generate()
+                }
+            };
 
-            // Write keys to file
             for key in &keys {
-                writeln!(file, "{}", key.to_hex())
+                writeln!(writer, "{}", key.to_hex())
                     .map_err(|e| BatchError::io_error(format!("Failed to write key: {}", e)))?;
             }
 
-            // Update checkpoint
             let last_key = keys.last().map(|k| k.to_hex());
+            let produced = keys.len();
             self.checkpoint
-                .update(self.checkpoint.generated_count + keys.len(), last_key);
+                .update(self.checkpoint.generated_count + produced, last_key);
+            if self.checkpoint.mode == GenerationMode::Incremental {
+                self.checkpoint
+                    .update_position(self.checkpoint.current_position + produced as u64);
+            }
 
-            keys_since_checkpoint += keys.len();
+            keys_since_checkpoint += produced;
 
-            // Save checkpoint periodically
             if keys_since_checkpoint >= self.checkpoint_interval {
+                writer
+                    .flush()
+                    .map_err(|e| BatchError::io_error(format!("Failed to flush output: {}", e)))?;
                 self.checkpoint.save(&self.checkpoint_path)?;
                 keys_since_checkpoint = 0;
             }
 
-            // Report progress
             progress_callback(self.checkpoint.progress_percent());
         }
 
-        // Final checkpoint save
+        writer
+            .flush()
+            .map_err(|e| BatchError::io_error(format!("Failed to flush output: {}", e)))?;
         self.checkpoint.save(&self.checkpoint_path)?;
 
         Ok(self.checkpoint.generated_count)
@@ -350,6 +361,11 @@ mod tests {
         assert_eq!(loaded.total_count, 1000);
         assert_eq!(loaded.generated_count, 500);
         assert_eq!(loaded.last_key, Some("abc123".to_string()));
+
+        // Debug must redact keys
+        let dbg = format!("{:?}", loaded);
+        assert!(!dbg.contains("abc123"));
+        assert!(dbg.contains("REDACTED"));
     }
 
     #[test]
@@ -386,14 +402,41 @@ mod tests {
         let count = generator.generate().unwrap();
         assert_eq!(count, 100);
 
-        // Verify output
         let content = std::fs::read_to_string(&output_path).unwrap();
         let lines: Vec<_> = content.lines().collect();
         assert_eq!(lines.len(), 100);
 
-        // Cleanup
         generator.cleanup().unwrap();
         assert!(!checkpoint_path.exists());
+    }
+
+    #[test]
+    fn test_resumable_incremental_generator() {
+        let dir = tempdir().unwrap();
+        let output_path = dir.path().join("inc_keys.txt");
+        let checkpoint_path = dir.path().join("inc_checkpoint.json");
+
+        let start = "000000000000000000000000000000000000000000000000000000000000000a";
+        let mut generator = ResumableBatchGenerator::new_incremental(
+            "inc-job",
+            15,
+            output_path.to_str().unwrap(),
+            checkpoint_path.to_str().unwrap(),
+            start,
+        )
+        .chunk_size(5)
+        .checkpoint_interval(5);
+
+        let count = generator.generate().unwrap();
+        assert_eq!(count, 15);
+        assert_eq!(generator.progress().current_position, 15);
+
+        let content = std::fs::read_to_string(&output_path).unwrap();
+        let lines: Vec<_> = content.lines().collect();
+        assert_eq!(lines.len(), 15);
+        for (i, line) in lines.iter().enumerate() {
+            assert_eq!(*line, format!("{:064x}", 10 + i));
+        }
     }
 
     #[test]

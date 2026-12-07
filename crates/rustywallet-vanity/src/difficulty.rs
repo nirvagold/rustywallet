@@ -61,15 +61,27 @@ impl DifficultyEstimate {
         case_sensitive: bool,
         generation_rate: f64,
     ) -> Self {
-        let expected_attempts = pattern.difficulty(address_type, case_sensitive) as u64;
-        let probability = 1.0 / expected_attempts as f64;
-
-        let estimated_secs = if generation_rate > 0.0 {
-            expected_attempts as f64 / generation_rate
+        let raw_difficulty = pattern.difficulty(address_type, case_sensitive);
+        let expected_attempts = if !raw_difficulty.is_finite() || raw_difficulty >= u64::MAX as f64
+        {
+            u64::MAX
         } else {
-            f64::INFINITY
+            (raw_difficulty.max(1.0)) as u64
         };
-        let estimated_time = Duration::from_secs_f64(estimated_secs.min(f64::MAX / 2.0));
+        let probability = 1.0 / (expected_attempts.max(1) as f64);
+
+        // Cap below u64::MAX seconds so `Duration::from_secs_f64` never panics.
+        const MAX_SAFE_SECS: f64 = 1.0e18;
+        let estimated_time = if generation_rate.is_finite() && generation_rate > 0.0 {
+            let secs = raw_difficulty / generation_rate;
+            if secs.is_finite() && secs >= 0.0 {
+                Duration::from_secs_f64(secs.min(MAX_SAFE_SECS))
+            } else {
+                Duration::from_secs(u64::MAX)
+            }
+        } else {
+            Duration::from_secs(u64::MAX)
+        };
 
         let difficulty_level = Self::categorize_difficulty(estimated_time);
 
@@ -174,5 +186,15 @@ mod tests {
             estimate.difficulty_level,
             DifficultyLevel::VeryHard | DifficultyLevel::Extreme
         ));
+    }
+
+    #[test]
+    fn test_zero_rate_does_not_panic() {
+        let pattern = Pattern::prefix("1Bitcoin").unwrap();
+        let estimate = DifficultyEstimate::calculate(&pattern, AddressType::P2PKH, true, 0.0);
+        assert_eq!(estimate.difficulty_level, DifficultyLevel::Extreme);
+
+        let neg = DifficultyEstimate::calculate(&pattern, AddressType::P2PKH, true, -10.0);
+        assert_eq!(neg.difficulty_level, DifficultyLevel::Extreme);
     }
 }

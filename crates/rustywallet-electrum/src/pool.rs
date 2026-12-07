@@ -5,10 +5,10 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::Semaphore;
 
 use crate::client::ElectrumClient;
 use crate::error::{ElectrumError, Result};
@@ -124,6 +124,8 @@ impl PoolConfig {
 pub struct ConnectionPool {
     config: PoolConfig,
     client_config: ClientConfig,
+    /// Synchronously locked queue (never held across `.await`) so `PooledClient::drop`
+    /// returns healthy connections immediately.
     connections: Mutex<VecDeque<PooledConnection>>,
     semaphore: Arc<Semaphore>,
     active_count: AtomicUsize,
@@ -152,12 +154,25 @@ impl ConnectionPool {
 
     /// Initialize the pool with minimum connections.
     pub async fn initialize(&self) -> Result<()> {
-        let mut conns = self.connections.lock().await;
+        let target = self.config.min_connections.min(self.config.max_connections);
 
-        while conns.len() < self.config.min_connections {
+        loop {
+            let current_len = {
+                let conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
+                conns.len()
+            };
+            if current_len >= target {
+                break;
+            }
+
             let client = ElectrumClient::with_config(self.client_config.clone()).await?;
-            conns.push_back(PooledConnection::new(client));
-            self.total_created.fetch_add(1, Ordering::SeqCst);
+            let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
+            if conns.len() < self.config.max_connections {
+                conns.push_back(PooledConnection::new(client));
+                self.total_created.fetch_add(1, Ordering::SeqCst);
+            } else {
+                break;
+            }
         }
 
         Ok(())
@@ -174,34 +189,24 @@ impl ConnectionPool {
         .map_err(|_| ElectrumError::Timeout)?
         .map_err(|_| ElectrumError::ConnectionFailed("Pool closed".into()))?;
 
-        // Try to get an existing connection
-        let mut conns = self.connections.lock().await;
+        // Try to reuse an existing healthy connection (never hold MutexGuard across .await)
+        loop {
+            let candidate = {
+                let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
+                conns.pop_front()
+            };
 
-        while let Some(mut conn) = conns.pop_front() {
+            let Some(mut conn) = candidate else {
+                break;
+            };
+
             // Check if connection is still valid
-            if conn.age() > self.config.max_age {
-                continue; // Connection too old, discard
+            if conn.age() > self.config.max_age || conn.idle_time() > self.config.idle_timeout {
+                continue; // Too old or idle too long, discard
             }
 
-            if conn.idle_time() > self.config.idle_timeout {
-                continue; // Connection idle too long, discard
-            }
-
-            // Validate if configured
-            if self.config.validate_on_acquire {
-                drop(conns); // Release lock during validation
-
-                if conn.client.ping().await.is_ok() {
-                    conn.touch();
-                    self.active_count.fetch_add(1, Ordering::SeqCst);
-                    return Ok(PooledClient {
-                        connection: Some(conn),
-                        pool: self,
-                        _permit: permit,
-                    });
-                }
-
-                conns = self.connections.lock().await;
+            // Validate if configured (lock is NOT held during ping)
+            if self.config.validate_on_acquire && conn.client.ping().await.is_err() {
                 continue; // Validation failed, try next
             }
 
@@ -214,9 +219,7 @@ impl ConnectionPool {
             });
         }
 
-        drop(conns);
-
-        // No available connections, create a new one
+        // No available healthy connections, create a new one
         let client = ElectrumClient::with_config(self.client_config.clone()).await?;
         let mut conn = PooledConnection::new(client);
         conn.touch();
@@ -231,19 +234,19 @@ impl ConnectionPool {
         })
     }
 
-    /// Return a connection to the pool.
-    #[allow(dead_code)]
-    async fn release(&self, conn: PooledConnection) {
+    /// Synchronously return a healthy non-expired connection to the pool.
+    fn release_sync(&self, mut conn: PooledConnection) {
         self.active_count.fetch_sub(1, Ordering::SeqCst);
 
-        // Check if connection should be kept
+        // Discard expired connections instead of returning them
         if conn.age() > self.config.max_age {
-            return; // Too old, discard
+            return;
         }
 
-        let mut conns = self.connections.lock().await;
+        conn.last_used = Instant::now();
+        let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
 
-        // Only keep if under max
+        // Only retain if under max_connections
         if conns.len() < self.config.max_connections {
             conns.push_back(conn);
         }
@@ -251,32 +254,32 @@ impl ConnectionPool {
 
     /// Get pool statistics.
     pub async fn stats(&self) -> PoolStats {
-        let conns = self.connections.lock().await;
+        let idle_connections = {
+            let conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
+            conns.len()
+        };
 
         PoolStats {
-            idle_connections: conns.len(),
+            idle_connections,
             active_connections: self.active_count.load(Ordering::SeqCst),
             total_created: self.total_created.load(Ordering::SeqCst),
             max_connections: self.config.max_connections,
         }
     }
 
-    /// Close all connections and reset the pool.
+    /// Close all idle connections in the pool.
     pub async fn close(&self) {
-        let mut conns = self.connections.lock().await;
+        let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
         conns.clear();
     }
 
-    /// Remove idle connections that exceed the timeout.
+    /// Remove idle connections that exceed the timeout or max age.
     pub async fn cleanup(&self) {
-        let mut conns = self.connections.lock().await;
+        let mut conns = self.connections.lock().unwrap_or_else(|e| e.into_inner());
 
         conns.retain(|conn| {
             conn.idle_time() <= self.config.idle_timeout && conn.age() <= self.config.max_age
         });
-
-        // Ensure minimum connections
-        // Note: This doesn't create new connections, just retains existing ones
     }
 }
 
@@ -345,18 +348,50 @@ impl<'a> std::ops::Deref for PooledClient<'a> {
 
 impl<'a> Drop for PooledClient<'a> {
     fn drop(&mut self) {
-        // Note: We can't spawn async task here due to lifetime constraints.
-        // The connection will be dropped. For proper pooling, use the pool's
-        // release method explicitly before dropping, or use a different pattern.
-        // This is a limitation of the current design.
-        self.connection.take();
-        self.pool.active_count.fetch_sub(1, Ordering::SeqCst);
+        if let Some(conn) = self.connection.take() {
+            self.pool.release_sync(conn);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    async fn spawn_ping_server() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let (r, mut w) = socket.into_split();
+                    let mut br = BufReader::new(r);
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        match br.read_line(&mut line).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
+                                    let id = v.get("id").and_then(|i| i.as_u64()).unwrap_or(1);
+                                    let resp = format!(
+                                        "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}\n",
+                                        id
+                                    );
+                                    if w.write_all(resp.as_bytes()).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        port
+    }
 
     #[test]
     fn test_pool_config_default() {
@@ -388,5 +423,78 @@ mod tests {
 
         assert_eq!(stats.total_connections(), 8);
         assert_eq!(stats.utilization(), 30.0);
+    }
+
+    #[tokio::test]
+    async fn test_pool_returns_and_reuses_connection_on_drop() {
+        let port = spawn_ping_server().await;
+        let client_cfg = ClientConfig::tcp("127.0.0.1")
+            .with_port(port)
+            .with_timeout(Duration::from_secs(5));
+        let pool_cfg = PoolConfig::new()
+            .min_connections(0)
+            .max_connections(2)
+            .validate_on_acquire(true);
+
+        let pool = ConnectionPool::new(client_cfg, pool_cfg);
+
+        // First acquire creates a new connection
+        {
+            let client = pool.acquire().await.unwrap();
+            assert_eq!(client.use_count(), 1);
+            client.ping().await.unwrap();
+
+            let stats = pool.stats().await;
+            assert_eq!(stats.total_created, 1);
+            assert_eq!(stats.active_connections, 1);
+            assert_eq!(stats.idle_connections, 0);
+        }
+
+        // Dropping PooledClient synchronously returns connection to pool
+        let stats_after_drop = pool.stats().await;
+        assert_eq!(stats_after_drop.total_created, 1);
+        assert_eq!(stats_after_drop.active_connections, 0);
+        assert_eq!(stats_after_drop.idle_connections, 1);
+
+        // Second acquire reuses the same connection (validated via ping)
+        {
+            let client = pool.acquire().await.unwrap();
+            assert_eq!(client.use_count(), 2);
+            client.ping().await.unwrap();
+
+            let stats = pool.stats().await;
+            assert_eq!(stats.total_created, 1);
+            assert_eq!(stats.active_connections, 1);
+            assert_eq!(stats.idle_connections, 0);
+        }
+
+        let stats_final = pool.stats().await;
+        assert_eq!(stats_final.total_created, 1);
+        assert_eq!(stats_final.idle_connections, 1);
+        assert_eq!(stats_final.active_connections, 0);
+    }
+
+    #[tokio::test]
+    async fn test_pool_discards_expired_connection_on_drop() {
+        let port = spawn_ping_server().await;
+        let client_cfg = ClientConfig::tcp("127.0.0.1")
+            .with_port(port)
+            .with_timeout(Duration::from_secs(5));
+        let pool_cfg = PoolConfig::new()
+            .min_connections(0)
+            .max_connections(2)
+            .max_age(Duration::from_millis(10))
+            .validate_on_acquire(false);
+
+        let pool = ConnectionPool::new(client_cfg, pool_cfg);
+
+        {
+            let _client = pool.acquire().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+
+        let stats = pool.stats().await;
+        assert_eq!(stats.idle_connections, 0);
+        assert_eq!(stats.active_connections, 0);
     }
 }

@@ -2,9 +2,11 @@
 name = "rustywallet-checker"
 version = "0.2.0"
 edition = "2021"
+rust-version.workspace = true
 description = "Cryptocurrency balance checker for Bitcoin and Ethereum with Electrum backend"
 license = "MIT"
-repository = "https://github.com/pfrfrfr/rustywallet"
+repository.workspace = true
+homepage.workspace = true
 keywords = ["cryptocurrency", "bitcoin", "ethereum", "balance", "electrum"]
 categories = ["cryptography", "api-bindings"]
 readme = "README.md"

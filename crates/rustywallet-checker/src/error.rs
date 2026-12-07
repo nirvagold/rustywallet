@@ -13,6 +13,10 @@ pub enum CheckerError {
     #[error("IO error: {0}")]
     IoError(String),
 
+    /// Electrum protocol/client error
+    #[error("Electrum error: {0}")]
+    Electrum(String),
+
     /// Invalid address format
     #[error("Invalid address: {0}")]
     InvalidAddress(String),

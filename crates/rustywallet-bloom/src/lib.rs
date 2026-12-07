@@ -5,11 +5,13 @@
 //!
 //! ## Features
 //!
-//! - **Standard Bloom Filter**: Memory efficient (~1.2 bytes per item at 1% FPR)
-//! - **Counting Bloom Filter**: Supports removal of items (4x memory of standard)
-//! - **Fast**: Uses FNV-1a hash with double hashing technique
+//! - **Standard Bloom Filter** (`BloomFilter`): Memory efficient (~1.2 bytes per item at 1% FPR),
+//!   supports `merge`, `intersect`, and binary serialization (`to_bytes`/`from_bytes`)
+//! - **Blocked Bloom Filter** (`BlockedBloomFilter`): 64-byte (512-bit) cache-line-aligned
+//!   blocks yielding at most 1 cache miss per lookup/insert
+//! - **Counting Bloom Filter** (`CountingBloomFilter`): Supports removal of items (4-bit counters)
+//! - **Fast**: Single-pass 128-bit word-at-a-time mixing hash + Lemire fast-range reduction
 //! - **No dependencies**: Pure Rust implementation
-//! - **Streaming insert**: Load millions of items efficiently
 //!
 //! ## Standard Bloom Filter
 //!
@@ -24,6 +26,16 @@
 //!
 //! assert!(bloom.contains("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"));
 //! assert!(!bloom.contains("not_in_filter")); // probably false
+//! ```
+//!
+//! ## Blocked Bloom Filter
+//!
+//! ```rust
+//! use rustywallet_bloom::BlockedBloomFilter;
+//!
+//! let mut bloom = BlockedBloomFilter::new(1_000_000, 0.01);
+//! bloom.insert("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa");
+//! assert!(bloom.contains("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"));
 //! ```
 //!
 //! ## Counting Bloom Filter
@@ -45,16 +57,22 @@
 //! assert!(filter.contains("address2"));
 //! ```
 
+mod blocked;
 mod bloom;
 mod counting;
+mod error;
 mod hash;
 
+pub use blocked::BlockedBloomFilter;
 pub use bloom::BloomFilter;
 pub use counting::{CountingBloomError, CountingBloomFilter};
+pub use error::{BloomError, MAX_BLOOM_BYTES};
 
 /// Prelude module for convenient imports
 pub mod prelude {
+    pub use crate::blocked::BlockedBloomFilter;
     pub use crate::counting::{CountingBloomError, CountingBloomFilter};
+    pub use crate::error::{BloomError, MAX_BLOOM_BYTES};
     pub use crate::BloomFilter;
 }
 

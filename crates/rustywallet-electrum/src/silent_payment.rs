@@ -41,12 +41,13 @@ use crate::error::{ElectrumError, Result};
 use rustywallet_silent::SilentPaymentScanner as CoreScanner;
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
+use zeroize::Zeroize;
 
 /// Type alias for parsed transaction data: (P2TR outputs, input pubkeys, outpoints)
 type ParsedTxData = (Vec<([u8; 32], u64)>, Vec<[u8; 33]>, Vec<([u8; 32], u32)>);
 
 /// A detected Silent Payment with all necessary data for spending.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DetectedPayment {
     /// Transaction ID where the payment was found
     pub txid: String,
@@ -60,6 +61,25 @@ pub struct DetectedPayment {
     pub label: Option<u32>,
     /// Block height where the payment was confirmed
     pub block_height: u64,
+}
+
+impl std::fmt::Debug for DetectedPayment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DetectedPayment")
+            .field("txid", &self.txid)
+            .field("output_index", &self.output_index)
+            .field("amount", &self.amount)
+            .field("spending_key", &"[REDACTED]")
+            .field("label", &self.label)
+            .field("block_height", &self.block_height)
+            .finish()
+    }
+}
+
+impl Drop for DetectedPayment {
+    fn drop(&mut self) {
+        self.spending_key.zeroize();
+    }
 }
 
 impl DetectedPayment {
@@ -130,6 +150,13 @@ impl std::fmt::Debug for SilentPaymentScanKey {
             .field("scan_privkey", &"[REDACTED]")
             .field("spend_privkey", &"[REDACTED]")
             .finish()
+    }
+}
+
+impl Drop for SilentPaymentScanKey {
+    fn drop(&mut self) {
+        self.scan_privkey.zeroize();
+        self.spend_privkey.zeroize();
     }
 }
 
@@ -556,5 +583,21 @@ mod tests {
         assert_eq!(payment.amount, 100000);
         assert_eq!(payment.label, Some(1));
         assert_eq!(payment.block_height, 800000);
+    }
+
+    #[test]
+    fn test_detected_payment_debug_redacts_spending_key() {
+        let payment = DetectedPayment {
+            txid: "abc123".to_string(),
+            output_index: 2,
+            amount: 50_000,
+            spending_key: [0xABu8; 32],
+            label: None,
+            block_height: 850_000,
+        };
+        let debug = format!("{:?}", payment);
+        assert!(debug.contains("REDACTED"));
+        assert!(!debug.contains("171")); // 0xAB = 171
+        assert!(!debug.contains("abab"));
     }
 }

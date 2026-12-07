@@ -169,7 +169,9 @@ pub use address::{AddressStream, BatchAddressGenerator, BatchAddressType};
 pub use checkpoint::{Checkpoint, GenerationMode, ResumableBatchGenerator};
 pub use config::BatchConfig;
 pub use error::BatchError;
-pub use fast_gen::{FastKeyGenerator, IncrementalKeyGenerator};
+pub use fast_gen::{
+    BatchKeypairGenerator, EcBatchStepper, FastKeyGenerator, IncrementalKeyGenerator,
+};
 pub use generator::BatchGenerator;
 pub use mmap::{MmapBatchGenerator, MmapWriter, OutputFormat};
 pub use scanner::{KeyScanner, ScanDirection};

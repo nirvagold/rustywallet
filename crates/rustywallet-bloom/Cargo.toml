@@ -2,10 +2,13 @@
 name = "rustywallet-bloom"
 version = "0.2.1"
 edition = "2021"
+rust-version.workspace = true
 authors = ["RustyWallet Contributors"]
 description = "Fast and memory-efficient Bloom Filter with counting support for rustywallet"
+readme = "README.md"
 license = "MIT"
-repository = "https://github.com/rustywallet/rustywallet"
+repository.workspace = true
+homepage.workspace = true
 keywords = ["bloom-filter", "probabilistic", "data-structure", "counting-bloom"]
 categories = ["data-structures", "algorithms"]
 
@@ -14,3 +17,7 @@ categories = ["data-structures", "algorithms"]
 
 [dev-dependencies]
 proptest = "1.0"
+
+[[bench]]
+name = "bloom_bench"
+harness = false

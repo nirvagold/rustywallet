@@ -6,9 +6,50 @@ use crate::encoding::{hex, wif};
 use crate::error::PrivateKeyError;
 use crate::network::Network;
 use rand::{rngs::OsRng, CryptoRng, RngCore};
-use secp256k1::{Secp256k1, SecretKey};
 use std::fmt;
-use zeroize::Zeroize;
+use subtle::ConstantTimeEq;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+/// secp256k1 curve order `n` as 4 big-endian 64-bit limbs.
+const SECP256K1_ORDER: [u64; 4] = [
+    0xFFFF_FFFF_FFFF_FFFF,
+    0xFFFF_FFFF_FFFF_FFFE,
+    0xBAAE_DCE6_AF48_A03B,
+    0xBFD2_5E8C_D036_4141,
+];
+
+/// Constant-time check that `bytes` represents a valid secp256k1 scalar (`1 <= x < n`).
+#[inline]
+fn is_valid_scalar(bytes: &[u8; 32]) -> bool {
+    let w0 = u64::from_be_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+    ]);
+    let w1 = u64::from_be_bytes([
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
+    ]);
+    let w2 = u64::from_be_bytes([
+        bytes[16], bytes[17], bytes[18], bytes[19], bytes[20], bytes[21], bytes[22], bytes[23],
+    ]);
+    let w3 = u64::from_be_bytes([
+        bytes[24], bytes[25], bytes[26], bytes[27], bytes[28], bytes[29], bytes[30], bytes[31],
+    ]);
+
+    let non_zero = (w0 | w1 | w2 | w3) != 0;
+
+    // Constant-time multi-limb unsigned comparison: x < n iff (x - n) borrows.
+    let (_, b3) = w3.overflowing_sub(SECP256K1_ORDER[3]);
+    let (d2, b2a) = w2.overflowing_sub(SECP256K1_ORDER[2]);
+    let (_, b2b) = d2.overflowing_sub(b3 as u64);
+    let b2 = b2a | b2b;
+    let (d1, b1a) = w1.overflowing_sub(SECP256K1_ORDER[1]);
+    let (_, b1b) = d1.overflowing_sub(b2 as u64);
+    let b1 = b1a | b1b;
+    let (d0, b0a) = w0.overflowing_sub(SECP256K1_ORDER[0]);
+    let (_, b0b) = d0.overflowing_sub(b1 as u64);
+    let less_than_order = b0a | b0b;
+
+    non_zero & less_than_order
+}
 
 /// An iterator that generates random private keys.
 ///
@@ -31,43 +72,36 @@ use zeroize::Zeroize;
 /// ```
 pub struct PrivateKeyIterator<R: RngCore + CryptoRng> {
     rng: R,
-    secp: Secp256k1<secp256k1::All>,
 }
 
 impl PrivateKeyIterator<OsRng> {
     /// Create a new iterator using the OS random number generator.
     fn new() -> Self {
-        Self {
-            rng: OsRng,
-            secp: Secp256k1::new(),
-        }
+        Self { rng: OsRng }
     }
 }
 
 impl<R: RngCore + CryptoRng> PrivateKeyIterator<R> {
     /// Create a new iterator with a custom RNG.
     fn with_rng(rng: R) -> Self {
-        Self {
-            rng,
-            secp: Secp256k1::new(),
-        }
+        Self { rng }
     }
 }
 
 impl<R: RngCore + CryptoRng> Iterator for PrivateKeyIterator<R> {
     type Item = PrivateKey;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        let (secret_key, _) = self.secp.generate_keypair(&mut self.rng);
-        Some(PrivateKey { inner: secret_key })
+        Some(PrivateKey::random_with_rng(&mut self.rng))
     }
 }
 
 /// A secp256k1 private key with secure memory handling.
 ///
-/// This struct wraps a `secp256k1::SecretKey` and provides convenient methods
-/// for key generation, import, and export. The key is automatically zeroized
-/// when dropped for security.
+/// The raw 32-byte secret is stored inside [`Zeroizing`] so it is scrubbed from
+/// memory via volatile writes when dropped, compared in constant time via
+/// `subtle::ConstantTimeEq`, and redacted in [`fmt::Debug`].
 ///
 /// # Example
 ///
@@ -87,15 +121,16 @@ impl<R: RngCore + CryptoRng> Iterator for PrivateKeyIterator<R> {
 /// assert!(wif.starts_with('K') || wif.starts_with('L'));
 /// ```
 pub struct PrivateKey {
-    inner: SecretKey,
+    inner: Zeroizing<[u8; 32]>,
 }
+
+impl ZeroizeOnDrop for PrivateKey {}
 
 impl PrivateKey {
     /// Generate a new random private key using a cryptographically secure RNG.
     ///
-    /// This method uses the operating system's secure random number generator
-    /// and automatically regenerates if an invalid key is produced (which is
-    /// extremely unlikely).
+    /// Uses direct CSPRNG rejection sampling against the secp256k1 curve order
+    /// without performing unnecessary elliptic curve multiplications.
     ///
     /// # Example
     ///
@@ -104,10 +139,21 @@ impl PrivateKey {
     ///
     /// let key = PrivateKey::random();
     /// ```
+    #[inline]
     pub fn random() -> Self {
-        let secp = Secp256k1::new();
-        let (secret_key, _) = secp.generate_keypair(&mut OsRng);
-        Self { inner: secret_key }
+        Self::random_with_rng(&mut OsRng)
+    }
+
+    /// Generate a new random private key using a caller-supplied CSPRNG.
+    #[inline]
+    pub fn random_with_rng<R: RngCore + CryptoRng>(rng: &mut R) -> Self {
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        loop {
+            rng.fill_bytes(&mut *bytes);
+            if is_valid_scalar(&bytes) {
+                return Self { inner: bytes };
+            }
+        }
     }
 
     /// Create an infinite iterator that generates random private keys.
@@ -163,9 +209,13 @@ impl PrivateKey {
     /// let bytes = [1u8; 32];
     /// let key = PrivateKey::from_bytes(bytes).unwrap();
     /// ```
+    #[inline]
     pub fn from_bytes(bytes: [u8; 32]) -> Result<Self, PrivateKeyError> {
-        let secret_key = SecretKey::from_slice(&bytes).map_err(|_| PrivateKeyError::OutOfRange)?;
-        Ok(Self { inner: secret_key })
+        let bytes = Zeroizing::new(bytes);
+        if !is_valid_scalar(&bytes) {
+            return Err(PrivateKeyError::OutOfRange);
+        }
+        Ok(Self { inner: bytes })
     }
 
     /// Check if a 32-byte array represents a valid private key.
@@ -183,8 +233,9 @@ impl PrivateKey {
     /// let zero_bytes = [0u8; 32];
     /// assert!(!PrivateKey::is_valid(&zero_bytes));
     /// ```
+    #[inline]
     pub fn is_valid(bytes: &[u8; 32]) -> bool {
-        SecretKey::from_slice(bytes).is_ok()
+        is_valid_scalar(bytes)
     }
 
     /// Create a private key from a hex string.
@@ -211,11 +262,16 @@ impl PrivateKey {
             return Err(PrivateKeyError::InvalidLength(hex_str.len() / 2));
         }
 
-        let bytes = hex::decode(hex_str).map_err(|e| PrivateKeyError::InvalidHex(e.to_string()))?;
+        let bytes = Zeroizing::new(
+            hex::decode(hex_str).map_err(|e| PrivateKeyError::InvalidHex(e.to_string()))?,
+        );
 
-        let mut arr = [0u8; 32];
+        let mut arr = Zeroizing::new([0u8; 32]);
         arr.copy_from_slice(&bytes);
-        Self::from_bytes(arr)
+        if !is_valid_scalar(&arr) {
+            return Err(PrivateKeyError::OutOfRange);
+        }
+        Ok(Self { inner: arr })
     }
 
     /// Create a private key from a WIF (Wallet Import Format) string.
@@ -242,6 +298,12 @@ impl PrivateKey {
         Self::from_bytes(bytes)
     }
 
+    /// Borrow the underlying 32-byte private key without copying.
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.inner
+    }
+
     /// Export the private key as a 32-byte array.
     ///
     /// # Example
@@ -253,8 +315,9 @@ impl PrivateKey {
     /// let bytes = key.to_bytes();
     /// assert_eq!(bytes.len(), 32);
     /// ```
+    #[inline]
     pub fn to_bytes(&self) -> [u8; 32] {
-        self.inner.secret_bytes()
+        *self.inner
     }
 
     /// Export the private key as a lowercase hex string.
@@ -269,7 +332,7 @@ impl PrivateKey {
     /// assert_eq!(hex.len(), 64);
     /// ```
     pub fn to_hex(&self) -> String {
-        hex::encode(&self.to_bytes())
+        hex::encode(&*self.inner)
     }
 
     /// Export the private key as a WIF (Wallet Import Format) string.
@@ -288,7 +351,7 @@ impl PrivateKey {
     /// assert!(wif.starts_with('K') || wif.starts_with('L'));
     /// ```
     pub fn to_wif(&self, network: Network) -> String {
-        wif::encode(&self.to_bytes(), network, true)
+        wif::encode(&self.inner, network, true)
     }
 
     /// Export the private key as a decimal string.
@@ -306,8 +369,7 @@ impl PrivateKey {
     /// assert_eq!(key.to_decimal(), "1");
     /// ```
     pub fn to_decimal(&self) -> String {
-        let bytes = self.to_bytes();
-        bytes_to_decimal(&bytes)
+        bytes_to_decimal(&self.inner)
     }
 
     /// Derive the corresponding public key.
@@ -325,7 +387,7 @@ impl PrivateKey {
     }
 }
 
-/// Convert a 32-byte array to decimal string
+/// Convert a 32-byte array to decimal string (zeroizes intermediate stack buffer).
 fn bytes_to_decimal(bytes: &[u8; 32]) -> String {
     // Handle zero case
     if bytes.iter().all(|&b| b == 0) {
@@ -333,8 +395,8 @@ fn bytes_to_decimal(bytes: &[u8; 32]) -> String {
     }
 
     // Convert bytes to decimal using repeated division
-    let mut result = Vec::new();
-    let mut temp = bytes.to_vec();
+    let mut result = Vec::with_capacity(78);
+    let mut temp = Zeroizing::new(*bytes);
 
     while temp.iter().any(|&b| b != 0) {
         let mut remainder = 0u32;
@@ -350,37 +412,23 @@ fn bytes_to_decimal(bytes: &[u8; 32]) -> String {
     String::from_utf8(result).unwrap_or_else(|_| "0".to_string())
 }
 
-impl Drop for PrivateKey {
-    fn drop(&mut self) {
-        // SecretKey doesn't expose mutable access to its bytes,
-        // but secp256k1 crate handles zeroization internally.
-        // We create a temporary copy and zeroize it to ensure
-        // any stack copies are cleared.
-        let mut bytes = self.inner.secret_bytes();
-        bytes.zeroize();
-    }
-}
-
 impl fmt::Debug for PrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "PrivateKey {{ hex: {}, decimal: {} }}",
-            self.to_hex(),
-            self.to_decimal()
-        )
+        f.write_str("PrivateKey(****)")
     }
 }
 
 impl Clone for PrivateKey {
     fn clone(&self) -> Self {
-        Self { inner: self.inner }
+        Self {
+            inner: Zeroizing::new(*self.inner),
+        }
     }
 }
 
 impl PartialEq for PrivateKey {
     fn eq(&self, other: &Self) -> bool {
-        self.inner == other.inner
+        bool::from(self.inner.as_slice().ct_eq(other.inner.as_slice()))
     }
 }
 
@@ -566,22 +614,47 @@ mod tests {
         );
     }
 
-    // **Feature: rustywallet-keys, Property 11: Debug Output Format**
+    // **Feature: rustywallet-keys, Property 11: Debug Output Redaction**
     // **Validates: Requirements 8.5**
-    // For any private key, the Debug trait output SHALL contain the key in hex format.
+    // For any private key, the Debug trait output SHALL be masked and MUST NOT leak secret bytes.
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(100))]
         #[test]
-        fn property_debug_output_format(bytes in valid_private_key_bytes()) {
+        fn property_debug_output_redacted(bytes in valid_private_key_bytes()) {
             let key = PrivateKey::from_bytes(bytes).unwrap();
             let debug_output = format!("{:?}", key);
             let hex_output = key.to_hex();
             let decimal_output = key.to_decimal();
 
-            // Debug output should contain both hex and decimal
-            let expected = format!("PrivateKey {{ hex: {}, decimal: {} }}", hex_output, decimal_output);
-            prop_assert_eq!(&debug_output, &expected);
+            prop_assert_eq!(&debug_output, "PrivateKey(****)");
+            prop_assert!(!debug_output.contains(&hex_output));
+            prop_assert!(!debug_output.contains(&decimal_output));
         }
+
+        #[test]
+        fn property_is_valid_matches_secp256k1(bytes in prop::array::uniform32(any::<u8>())) {
+            let expected = secp256k1::SecretKey::from_slice(&bytes).is_ok();
+            prop_assert_eq!(PrivateKey::is_valid(&bytes), expected);
+        }
+    }
+
+    #[test]
+    fn test_drop_zeroizes_secret_bytes() {
+        let bytes = [0x42u8; 32];
+        let mut key = PrivateKey::from_bytes(bytes).unwrap();
+        let ptr = key.as_bytes().as_ptr();
+        assert_eq!(key.as_bytes(), &[0x42u8; 32]);
+        // Explicitly drop in place to verify Zeroizing overwrote the backing storage
+        // before freeing stack slot.
+        unsafe {
+            std::ptr::drop_in_place(&mut key.inner);
+            let mut readback = [0u8; 32];
+            for (i, slot) in readback.iter_mut().enumerate() {
+                *slot = std::ptr::read_volatile(ptr.add(i));
+            }
+            assert_eq!(readback, [0u8; 32], "Secret bytes must be zeroized on drop");
+        }
+        std::mem::forget(key);
     }
 
     // Test decimal conversion

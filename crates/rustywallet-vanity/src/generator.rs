@@ -1,4 +1,5 @@
-//! Vanity address generator.
+//! High-performance vanity address generator using per-thread EC point addition
+//! (`P += G`) and Montgomery batch Z-coordinate inversion.
 
 use crate::address_type::AddressType;
 use crate::config::VanityConfig;
@@ -6,16 +7,140 @@ use crate::difficulty::DifficultyEstimate;
 use crate::error::VanityError;
 use crate::pattern::Pattern;
 use crate::result::{SearchProgress, SearchStats, VanityResult};
-use rayon::prelude::*;
-use rustywallet_batch::prelude::*;
+use rustywallet_address::{EthereumAddress, Network as AddrNetwork, P2TRAddress};
+use rustywallet_batch::address::{encode_p2pkh_from_compressed, encode_p2wpkh_from_compressed};
+use rustywallet_batch::EcBatchStepper;
+use rustywallet_keys::prelude::{PrivateKey, PublicKey};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Upper bound on Montgomery batch-inversion window per step so L1 cache stays hot
+/// and cancellation/timeouts stay responsive.
+const MAX_EC_STEP_WINDOW: usize = 256;
+
+/// Matched key, address, and pattern tuple returned from a batch scan.
+pub(crate) type MatchedVanity = (PrivateKey, String, Pattern);
+
+/// Check up to `count` sequential keys from `stepper` using a single Montgomery batch inversion,
+/// returning `(keys_checked, Option<MatchedVanity>)`.
+pub(crate) fn check_batch_with_stepper(
+    stepper: &mut EcBatchStepper,
+    count: usize,
+    address_type: AddressType,
+    testnet: bool,
+    patterns: &[Pattern],
+    case_sensitive: bool,
+) -> Result<(u64, Option<MatchedVanity>), VanityError> {
+    let network = if testnet {
+        AddrNetwork::BitcoinTestnet
+    } else {
+        AddrNetwork::BitcoinMainnet
+    };
+    let mut checked = 0u64;
+    let mut first_err: Option<VanityError> = None;
+
+    let found = match address_type {
+        AddressType::P2PKH => stepper.next_batch_compressed_with(count, |key_bytes, compressed| {
+            checked += 1;
+            let address = encode_p2pkh_from_compressed(compressed, network);
+            for pattern in patterns {
+                if pattern.matches(&address, case_sensitive) {
+                    if let Ok(key) = PrivateKey::from_bytes(*key_bytes) {
+                        return Some((key, address, pattern.clone()));
+                    }
+                }
+            }
+            None
+        }),
+        AddressType::P2WPKH => {
+            stepper.next_batch_compressed_with(count, |key_bytes, compressed| {
+                checked += 1;
+                let address = match encode_p2wpkh_from_compressed(compressed, network) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        first_err = Some(VanityError::AddressError(e.to_string()));
+                        return None;
+                    }
+                };
+                for pattern in patterns {
+                    if pattern.matches(&address, case_sensitive) {
+                        if let Ok(key) = PrivateKey::from_bytes(*key_bytes) {
+                            return Some((key, address, pattern.clone()));
+                        }
+                    }
+                }
+                None
+            })
+        }
+        AddressType::P2TR => {
+            stepper.next_batch_uncompressed_with(count, |key_bytes, uncompressed| {
+                checked += 1;
+                let pubkey = match PublicKey::from_uncompressed(uncompressed) {
+                    Ok(pk) => pk,
+                    Err(e) => {
+                        first_err = Some(VanityError::AddressError(e.to_string()));
+                        return None;
+                    }
+                };
+                let address = match P2TRAddress::from_public_key(&pubkey, network) {
+                    Ok(a) => a.to_string(),
+                    Err(e) => {
+                        first_err = Some(VanityError::AddressError(e.to_string()));
+                        return None;
+                    }
+                };
+                for pattern in patterns {
+                    if pattern.matches(&address, case_sensitive) {
+                        if let Ok(key) = PrivateKey::from_bytes(*key_bytes) {
+                            return Some((key, address, pattern.clone()));
+                        }
+                    }
+                }
+                None
+            })
+        }
+        AddressType::Ethereum => {
+            stepper.next_batch_uncompressed_with(count, |key_bytes, uncompressed| {
+                checked += 1;
+                let pubkey = match PublicKey::from_uncompressed(uncompressed) {
+                    Ok(pk) => pk,
+                    Err(e) => {
+                        first_err = Some(VanityError::AddressError(e.to_string()));
+                        return None;
+                    }
+                };
+                let address = match EthereumAddress::from_public_key(&pubkey) {
+                    Ok(a) => a.to_checksum_string(),
+                    Err(e) => {
+                        first_err = Some(VanityError::AddressError(e.to_string()));
+                        return None;
+                    }
+                };
+                for pattern in patterns {
+                    if pattern.matches(&address, case_sensitive) {
+                        if let Ok(key) = PrivateKey::from_bytes(*key_bytes) {
+                            return Some((key, address, pattern.clone()));
+                        }
+                    }
+                }
+                None
+            })
+        }
+    };
+
+    if let Some(err) = first_err {
+        return Err(err);
+    }
+
+    Ok((checked, found))
+}
 
 /// High-performance vanity address generator.
 ///
-/// `VanityGenerator` provides a fluent API for searching for addresses
-/// that match specific patterns.
+/// Each worker thread starts from an independent 256-bit `OsRng` secret scalar and steps
+/// via secp256k1 projective point addition (`P += G`) with Montgomery batch Z-inversion,
+/// avoiding redundant scalar multiplications and per-attempt heap allocations.
 ///
 /// # Example
 ///
@@ -25,7 +150,7 @@ use std::time::{Duration, Instant};
 /// // Search for an address starting with "1Love"
 /// let result = VanityGenerator::new()
 ///     .pattern("1Love")
-///     .search()
+///     .search_parallel()
 ///     .unwrap();
 ///
 /// println!("Found: {}", result.address);
@@ -119,7 +244,7 @@ impl VanityGenerator {
         self
     }
 
-    /// Set number of threads.
+    /// Set number of threads for parallel search.
     pub fn threads(mut self, count: usize) -> Self {
         self.config.thread_count = Some(count);
         self
@@ -133,7 +258,6 @@ impl VanityGenerator {
 
     /// Estimate difficulty for the configured patterns.
     pub fn estimate_difficulty(&self) -> Vec<DifficultyEstimate> {
-        // Assume ~1M keys/sec generation rate
         let rate = 1_000_000.0;
 
         self.config
@@ -150,164 +274,295 @@ impl VanityGenerator {
             .collect()
     }
 
-    /// Search for a matching address (single-threaded).
+    /// Search for a matching address strictly on the calling thread (zero background threads).
     pub fn search(&self) -> Result<VanityResult, VanityError> {
         self.config.validate()?;
-        self.search_internal(false, None)
+        let start_key = PrivateKey::random();
+        self.search_single_threaded(&start_key, None)
     }
 
-    /// Search for a matching address with parallel processing.
+    /// Deterministic single-threaded search starting from a specific `PrivateKey`.
+    pub fn search_from_key(&self, start_key: &PrivateKey) -> Result<VanityResult, VanityError> {
+        self.config.validate()?;
+        self.search_single_threaded(start_key, None)
+    }
+
+    /// Search for a matching address in parallel across CPU threads.
     pub fn search_parallel(&self) -> Result<VanityResult, VanityError> {
         self.config.validate()?;
-        self.search_internal(true, None)
+        self.search_multi_threaded(None)
     }
 
-    /// Search with a progress callback.
+    /// Search in parallel with a progress callback.
     pub fn search_with_progress<F>(&self, callback: F) -> Result<VanityResult, VanityError>
     where
         F: Fn(SearchProgress) + Send + Sync + 'static,
     {
         self.config.validate()?;
-        self.search_internal(true, Some(Arc::new(callback)))
+        self.search_multi_threaded(Some(Arc::new(callback)))
     }
 
-    fn search_internal(
+    fn effective_step_window(&self) -> usize {
+        let base = self.config.batch_size.clamp(1, MAX_EC_STEP_WINDOW);
+        match self.config.max_attempts {
+            Some(max) => {
+                // Keep small max_attempts crisp (avoids overshooting or wasting points
+                // when the pattern is easy and max_attempts is small).
+                let capped = (max as usize).min(base).max(1);
+                if max <= 128 {
+                    capped.min(16)
+                } else {
+                    capped
+                }
+            }
+            None => base,
+        }
+    }
+
+    fn expected_attempts(&self) -> Option<u64> {
+        self.config
+            .patterns
+            .iter()
+            .map(|p| {
+                let d = p.difficulty(self.config.address_type, self.config.case_sensitive);
+                if d.is_finite() && d < u64::MAX as f64 {
+                    d.max(1.0) as u64
+                } else {
+                    u64::MAX
+                }
+            })
+            .min()
+    }
+
+    fn search_single_threaded(
         &self,
-        parallel: bool,
+        start_key: &PrivateKey,
         progress_callback: Option<Arc<dyn Fn(SearchProgress) + Send + Sync>>,
     ) -> Result<VanityResult, VanityError> {
         let start = Instant::now();
-        let attempts = Arc::new(AtomicU64::new(0));
-        let found = Arc::new(AtomicBool::new(false));
+        let expected_attempts = self.expected_attempts();
+        let step_window = self.effective_step_window();
+        let mut last_progress = Instant::now();
 
-        // Calculate expected attempts for progress
-        let expected_attempts = self
-            .config
-            .patterns
-            .iter()
-            .map(|p| p.difficulty(self.config.address_type, self.config.case_sensitive) as u64)
-            .min();
-
-        // Progress tracking
-        let last_progress = Arc::new(std::sync::Mutex::new(Instant::now()));
-        let progress_interval = self.config.progress_interval;
+        let mut stepper = EcBatchStepper::from_key(start_key, 1, true);
+        let mut total_attempts = 0u64;
 
         loop {
-            // Check timeout
             if let Some(timeout) = self.config.timeout {
                 if start.elapsed() > timeout {
                     return Err(VanityError::Timeout(timeout));
                 }
             }
 
-            // Check max attempts
-            let current_attempts = attempts.load(Ordering::Relaxed);
-            if let Some(max) = self.config.max_attempts {
-                if current_attempts >= max {
-                    return Err(VanityError::MaxAttemptsReached(max));
+            let this_batch = match self.config.max_attempts {
+                Some(max) => {
+                    if total_attempts >= max {
+                        return Err(VanityError::MaxAttemptsReached(max));
+                    }
+                    ((max - total_attempts) as usize).min(step_window)
                 }
-            }
-
-            // Check if already found
-            if found.load(Ordering::Relaxed) {
-                // This shouldn't happen in single-threaded, but handle it
-                break;
-            }
-
-            // Generate batch of keys
-            let batch_size = self.config.batch_size;
-            let keys = BatchGenerator::new()
-                .count(batch_size)
-                .parallel()
-                .generate_vec()
-                .map_err(|e| VanityError::GenerationError(e.to_string()))?;
-
-            // Search through keys
-            let result = if parallel {
-                self.search_batch_parallel(&keys, &attempts, &found)?
-            } else {
-                self.search_batch_sequential(&keys, &attempts)?
+                None => step_window,
             };
 
-            // Report progress
-            if let Some(ref callback) = progress_callback {
-                let mut last = last_progress.lock().unwrap();
-                if last.elapsed() >= progress_interval {
-                    let progress = SearchProgress::new(
-                        attempts.load(Ordering::Relaxed),
-                        start.elapsed(),
-                        expected_attempts,
-                    );
-                    callback(progress);
-                    *last = Instant::now();
-                }
+            let (checked, found) = check_batch_with_stepper(
+                &mut stepper,
+                this_batch,
+                self.config.address_type,
+                self.config.testnet,
+                &self.config.patterns,
+                self.config.case_sensitive,
+            )?;
+            total_attempts += checked;
+
+            if let Some((key, address, pattern)) = found {
+                let stats = SearchStats::new(total_attempts, start.elapsed());
+                return Ok(VanityResult::new(key, address, pattern, stats));
             }
 
-            if let Some((key, address, pattern)) = result {
+            if let Some(ref callback) = progress_callback {
+                if last_progress.elapsed() >= self.config.progress_interval {
+                    let progress =
+                        SearchProgress::new(total_attempts, start.elapsed(), expected_attempts);
+                    callback(progress);
+                    last_progress = Instant::now();
+                }
+            }
+        }
+    }
+
+    fn search_multi_threaded(
+        &self,
+        progress_callback: Option<Arc<dyn Fn(SearchProgress) + Send + Sync>>,
+    ) -> Result<VanityResult, VanityError> {
+        let num_threads = self
+            .config
+            .thread_count
+            .unwrap_or_else(rayon::current_num_threads)
+            .max(1);
+
+        if num_threads == 1 {
+            let start_key = PrivateKey::random();
+            return self.search_single_threaded(&start_key, progress_callback);
+        }
+
+        let start = Instant::now();
+        let attempts = Arc::new(AtomicU64::new(0));
+        let claimed = Arc::new(AtomicU64::new(0));
+        let found_flag = Arc::new(AtomicBool::new(false));
+        let winner: Arc<Mutex<Option<(PrivateKey, String, Pattern)>>> = Arc::new(Mutex::new(None));
+        let worker_err: Arc<Mutex<Option<VanityError>>> = Arc::new(Mutex::new(None));
+        let last_progress = Arc::new(Mutex::new(Instant::now()));
+
+        let expected_attempts = self.expected_attempts();
+        let step_window = self.effective_step_window();
+        let max_attempts = self.config.max_attempts;
+        let timeout = self.config.timeout;
+        let progress_interval = self.config.progress_interval;
+        let address_type = self.config.address_type;
+        let testnet = self.config.testnet;
+        let patterns = self.config.patterns.clone();
+        let case_sensitive = self.config.case_sensitive;
+
+        let run_workers = || {
+            rayon::scope(|s| {
+                for _ in 0..num_threads {
+                    let attempts = Arc::clone(&attempts);
+                    let claimed = Arc::clone(&claimed);
+                    let found_flag = Arc::clone(&found_flag);
+                    let winner = Arc::clone(&winner);
+                    let worker_err = Arc::clone(&worker_err);
+                    let last_progress = Arc::clone(&last_progress);
+                    let progress_callback = progress_callback.clone();
+                    let patterns = patterns.clone();
+
+                    s.spawn(move |_| {
+                        let mut stepper = EcBatchStepper::random();
+                        let mut local_batches = 0u64;
+
+                        loop {
+                            if found_flag.load(Ordering::Acquire) {
+                                break;
+                            }
+                            if let Some(t) = timeout {
+                                if start.elapsed() > t {
+                                    break;
+                                }
+                            }
+
+                            let this_batch = match max_attempts {
+                                Some(max) => {
+                                    // Atomically claim a bounded slice of the remaining budget.
+                                    let mut cur = claimed.load(Ordering::Relaxed);
+                                    let granted = loop {
+                                        if cur >= max {
+                                            break 0usize;
+                                        }
+                                        let want = (max - cur).min(step_window as u64);
+                                        match claimed.compare_exchange_weak(
+                                            cur,
+                                            cur + want,
+                                            Ordering::Relaxed,
+                                            Ordering::Relaxed,
+                                        ) {
+                                            Ok(_) => break want as usize,
+                                            Err(actual) => cur = actual,
+                                        }
+                                    };
+                                    if granted == 0 {
+                                        break;
+                                    }
+                                    granted
+                                }
+                                None => step_window,
+                            };
+
+                            match check_batch_with_stepper(
+                                &mut stepper,
+                                this_batch,
+                                address_type,
+                                testnet,
+                                &patterns,
+                                case_sensitive,
+                            ) {
+                                Ok((checked, Some(matched))) => {
+                                    attempts.fetch_add(checked, Ordering::Relaxed);
+                                    if !found_flag.swap(true, Ordering::AcqRel) {
+                                        if let Ok(mut guard) = winner.lock() {
+                                            *guard = Some(matched);
+                                        }
+                                    }
+                                    break;
+                                }
+                                Ok((checked, None)) => {
+                                    // Single batched atomic update per EC batch (no cache-line bouncing).
+                                    attempts.fetch_add(checked, Ordering::Relaxed);
+                                }
+                                Err(e) => {
+                                    if !found_flag.swap(true, Ordering::AcqRel) {
+                                        if let Ok(mut guard) = worker_err.lock() {
+                                            *guard = Some(e);
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+
+                            local_batches += 1;
+                            if let Some(ref cb) = progress_callback {
+                                if local_batches & 3 == 0 {
+                                    if let Ok(mut last) = last_progress.try_lock() {
+                                        if last.elapsed() >= progress_interval {
+                                            let progress = SearchProgress::new(
+                                                attempts.load(Ordering::Relaxed),
+                                                start.elapsed(),
+                                                expected_attempts,
+                                            );
+                                            cb(progress);
+                                            *last = Instant::now();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        };
+
+        if let Some(n) = self.config.thread_count {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(n.max(1))
+                .build()
+                .map_err(|e| VanityError::GenerationFailed(e.to_string()))?;
+            pool.install(run_workers);
+        } else {
+            run_workers();
+        }
+
+        if let Ok(mut guard) = worker_err.lock() {
+            if let Some(err) = guard.take() {
+                return Err(err);
+            }
+        }
+
+        if let Ok(mut guard) = winner.lock() {
+            if let Some((key, address, pattern)) = guard.take() {
                 let stats = SearchStats::new(attempts.load(Ordering::Relaxed), start.elapsed());
                 return Ok(VanityResult::new(key, address, pattern, stats));
             }
         }
 
-        // Should not reach here
-        Err(VanityError::Cancelled)
-    }
-
-    fn search_batch_sequential(
-        &self,
-        keys: &[rustywallet_keys::prelude::PrivateKey],
-        attempts: &AtomicU64,
-    ) -> Result<Option<(rustywallet_keys::prelude::PrivateKey, String, Pattern)>, VanityError> {
-        for key in keys {
-            attempts.fetch_add(1, Ordering::Relaxed);
-
-            let address = self
-                .config
-                .address_type
-                .derive_address(key, self.config.testnet)
-                .map_err(VanityError::AddressError)?;
-
-            for pattern in &self.config.patterns {
-                if pattern.matches(&address, self.config.case_sensitive) {
-                    return Ok(Some((key.clone(), address, pattern.clone())));
-                }
+        if let Some(t) = timeout {
+            if start.elapsed() > t {
+                return Err(VanityError::Timeout(t));
             }
         }
 
-        Ok(None)
-    }
+        if let Some(max) = max_attempts {
+            return Err(VanityError::MaxAttemptsReached(max));
+        }
 
-    fn search_batch_parallel(
-        &self,
-        keys: &[rustywallet_keys::prelude::PrivateKey],
-        attempts: &AtomicU64,
-        found: &AtomicBool,
-    ) -> Result<Option<(rustywallet_keys::prelude::PrivateKey, String, Pattern)>, VanityError> {
-        let result: Option<(rustywallet_keys::prelude::PrivateKey, String, Pattern)> =
-            keys.par_iter().find_map_any(|key| {
-                if found.load(Ordering::Relaxed) {
-                    return None;
-                }
-
-                attempts.fetch_add(1, Ordering::Relaxed);
-
-                let address = self
-                    .config
-                    .address_type
-                    .derive_address(key, self.config.testnet)
-                    .ok()?;
-
-                for pattern in &self.config.patterns {
-                    if pattern.matches(&address, self.config.case_sensitive) {
-                        found.store(true, Ordering::Relaxed);
-                        return Some((key.clone(), address, pattern.clone()));
-                    }
-                }
-
-                None
-            });
-
-        Ok(result)
+        Err(VanityError::Cancelled)
     }
 }
 
@@ -335,7 +590,6 @@ mod tests {
 
     #[test]
     fn test_search_simple_pattern() {
-        // Search for a very simple pattern (just "1") which should match immediately
         let result = VanityGenerator::new()
             .pattern("1")
             .address_type(AddressType::P2PKH)
@@ -345,6 +599,7 @@ mod tests {
         assert!(result.is_ok());
         let result = result.unwrap();
         assert!(result.address.starts_with('1'));
+        assert_eq!(result.stats.attempts, 1);
     }
 
     #[test]
@@ -352,6 +607,7 @@ mod tests {
         let result = VanityGenerator::new()
             .pattern("1")
             .address_type(AddressType::P2PKH)
+            .threads(2)
             .max_attempts(1000)
             .search_parallel();
 
@@ -360,12 +616,22 @@ mod tests {
 
     #[test]
     fn test_max_attempts_reached() {
-        // Search for impossible pattern with low max attempts
         let result = VanityGenerator::new()
-            .pattern("1ZZZZZZZZ") // Very unlikely
+            .pattern("1ZZZZZZZZ")
             .max_attempts(100)
             .search();
 
-        assert!(matches!(result, Err(VanityError::MaxAttemptsReached(_))));
+        assert!(matches!(result, Err(VanityError::MaxAttemptsReached(100))));
+    }
+
+    #[test]
+    fn test_max_attempts_reached_parallel() {
+        let result = VanityGenerator::new()
+            .pattern("1ZZZZZZZZ")
+            .threads(2)
+            .max_attempts(64)
+            .search_parallel();
+
+        assert!(matches!(result, Err(VanityError::MaxAttemptsReached(64))));
     }
 }

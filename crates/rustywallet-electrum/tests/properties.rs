@@ -108,8 +108,8 @@ proptest! {
         let mut scanner = CoreScanner::new(&scan_key_bytes, &spend_key_bytes).unwrap();
         scanner.add_labels(label_index + 1); // Add labels 0 to label_index
 
-        // Create labeled address
-        let label = rustywallet_silent::Label::new(label_index);
+        // Create labeled address (BIP352 scan-key-bound label)
+        let label = rustywallet_silent::Label::from_scan_key(&scan_key_bytes, label_index);
         let labeled_spend = label
             .apply_to_pubkey(
                 &spend_key

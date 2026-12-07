@@ -12,11 +12,12 @@ pub struct Balance {
 }
 
 impl Balance {
-    /// Returns the total balance (confirmed + unconfirmed).
+    /// Returns the total balance (confirmed + unconfirmed), saturating to `i64` bounds.
     /// Note: This can be less than confirmed if there are unconfirmed spends.
     #[inline]
     pub fn total(&self) -> i64 {
-        self.confirmed as i64 + self.unconfirmed
+        let total = i128::from(self.confirmed) + i128::from(self.unconfirmed);
+        total.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
 
     /// Returns true if the address has any balance (confirmed or unconfirmed).
@@ -203,3 +204,35 @@ pub const DEFAULT_SERVERS: &[(&str, u16, bool)] = &[
     ("bitcoin.aranguren.org", 50002, true),
     ("electrum.bitaroo.net", 50002, true),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_balance_total_saturating() {
+        let normal = Balance {
+            confirmed: 100_000,
+            unconfirmed: -25_000,
+        };
+        assert_eq!(normal.total(), 75_000);
+
+        let overflow = Balance {
+            confirmed: u64::MAX,
+            unconfirmed: i64::MAX,
+        };
+        assert_eq!(overflow.total(), i64::MAX);
+
+        let huge_confirmed = Balance {
+            confirmed: u64::MAX,
+            unconfirmed: 0,
+        };
+        assert_eq!(huge_confirmed.total(), i64::MAX);
+
+        let huge_negative = Balance {
+            confirmed: 0,
+            unconfirmed: i64::MIN,
+        };
+        assert_eq!(huge_negative.total(), i64::MIN);
+    }
+}

@@ -1,38 +1,80 @@
 //! Batch address generation.
 //!
 //! This module provides [`BatchAddressGenerator`] for generating large batches
-//! of addresses efficiently with parallel processing and streaming output.
+//! of addresses efficiently with parallel processing and streaming output:
+//! - [`generate_vec`](BatchAddressGenerator::generate_vec) / [`generate_stream`](BatchAddressGenerator::generate_stream):
+//!   generates cryptographically independent random key-address pairs using per-chunk
+//!   OS-seeded ChaCha20 CSPRNGs and fast direct encoding.
+//! - [`generate_incremental_vec`](BatchAddressGenerator::generate_incremental_vec):
+//!   derives sequential key-address ranges using genuine secp256k1 projective point addition
+//!   (`P += G`) and Montgomery batch Z-coordinate inversion.
 //!
 //! ## Supported Address Types
 //!
 //! - **P2PKH** - Legacy Bitcoin addresses (1...)
 //! - **P2WPKH** - SegWit Bitcoin addresses (bc1q...)
 //! - **P2TR** - Taproot Bitcoin addresses (bc1p...)
-//!
-//! ## Example
-//!
-//! ```rust
-//! use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
-//! use rustywallet_address::Network;
-//!
-//! // Generate 1000 P2WPKH addresses
-//! let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
-//! let addresses: Vec<_> = generator.generate_stream(1000).take(10).collect();
-//!
-//! for (key, addr) in addresses {
-//!     println!("{}: {}", key.to_hex(), addr);
-//! }
-//! ```
 
 use crate::error::BatchError;
+use crate::fast_gen::{
+    add_u128_to_bytes, affine_to_compressed, affine_to_uncompressed, EcBatchStepper,
+    DEFAULT_EC_BATCH_SIZE,
+};
+use bech32::Hrp;
+use rand::{RngCore, SeedableRng};
+use rand_chacha::ChaCha20Rng;
 use rayon::prelude::*;
-use rustywallet_address::{Network, P2PKHAddress, P2TRAddress, P2WPKHAddress};
+use ripemd::Ripemd160;
+use rustywallet_address::{Network, P2TRAddress};
 use rustywallet_keys::private_key::PrivateKey;
+use rustywallet_keys::public_key::PublicKey;
+use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
+
+/// Compute HASH160 = RIPEMD160(SHA256(data)).
+#[inline]
+pub fn hash160(data: &[u8]) -> [u8; 20] {
+    let sha = Sha256::digest(data);
+    let ripe = Ripemd160::digest(sha);
+    let mut out = [0u8; 20];
+    out.copy_from_slice(&ripe);
+    out
+}
+
+/// Encode a P2PKH address directly from a 33-byte compressed public key.
+#[inline]
+pub fn encode_p2pkh_from_compressed(compressed: &[u8; 33], network: Network) -> String {
+    let h160 = hash160(compressed);
+    let version: u8 = match network {
+        Network::BitcoinTestnet => 0x6f,
+        _ => 0x00,
+    };
+    let mut payload = [0u8; 25];
+    payload[0] = version;
+    payload[1..21].copy_from_slice(&h160);
+    let c1 = Sha256::digest(&payload[..21]);
+    let c2 = Sha256::digest(c1);
+    payload[21..25].copy_from_slice(&c2[..4]);
+    bs58::encode(&payload).into_string()
+}
+
+/// Encode a P2WPKH address directly from a 33-byte compressed public key.
+#[inline]
+pub fn encode_p2wpkh_from_compressed(
+    compressed: &[u8; 33],
+    network: Network,
+) -> Result<String, BatchError> {
+    let h160 = hash160(compressed);
+    let hrp_str = match network {
+        Network::BitcoinTestnet => "tb",
+        _ => "bc",
+    };
+    let hrp = Hrp::parse_unchecked(hrp_str);
+    bech32::segwit::encode(hrp, bech32::segwit::VERSION_0, &h160)
+        .map_err(|e| BatchError::generation_error(e.to_string()))
+}
 
 /// Supported address types for batch generation.
-///
-/// This enum defines the Bitcoin address types that can be generated
-/// in batch operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BatchAddressType {
     /// Pay-to-Public-Key-Hash (Legacy) - addresses starting with `1` (mainnet)
@@ -75,26 +117,15 @@ impl std::fmt::Display for BatchAddressType {
 
 /// Batch address generator for efficient address generation.
 ///
-/// `BatchAddressGenerator` provides a high-performance API for generating
-/// large batches of addresses with parallel processing and streaming output.
-///
 /// # Example
 ///
 /// ```rust
 /// use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
 /// use rustywallet_address::Network;
 ///
-/// // Create generator for P2WPKH addresses on mainnet
 /// let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
-///
-/// // Generate 100 addresses as a vector
 /// let addresses = generator.generate_vec(100).unwrap();
 /// assert_eq!(addresses.len(), 100);
-///
-/// // Or stream addresses for memory efficiency
-/// for (key, addr) in generator.generate_stream(1000).take(10) {
-///     println!("{}: {}", key.to_hex(), addr);
-/// }
 /// ```
 #[derive(Debug, Clone)]
 pub struct BatchAddressGenerator {
@@ -106,43 +137,24 @@ pub struct BatchAddressGenerator {
 
 impl BatchAddressGenerator {
     /// Create a new batch address generator.
-    ///
-    /// # Arguments
-    ///
-    /// * `address_type` - The type of addresses to generate (P2PKH, P2WPKH, P2TR)
-    /// * `network` - The Bitcoin network (mainnet or testnet)
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
-    /// use rustywallet_address::Network;
-    ///
-    /// let generator = BatchAddressGenerator::new(BatchAddressType::P2TR, Network::BitcoinMainnet);
-    /// ```
     pub fn new(address_type: BatchAddressType, network: Network) -> Self {
         Self {
             address_type,
             network,
-            parallel: true, // Default to parallel for performance
+            parallel: true,
             chunk_size: 1000,
         }
     }
 
     /// Enable or disable parallel processing.
-    ///
-    /// Parallel processing is enabled by default for better performance.
     pub fn parallel(mut self, enabled: bool) -> Self {
         self.parallel = enabled;
         self
     }
 
     /// Set the chunk size for streaming operations.
-    ///
-    /// Larger chunks improve throughput but use more memory.
-    /// Default is 1000.
     pub fn chunk_size(mut self, size: usize) -> Self {
-        self.chunk_size = size;
+        self.chunk_size = size.max(1);
         self
     }
 
@@ -159,27 +171,6 @@ impl BatchAddressGenerator {
     }
 
     /// Generate addresses as a streaming iterator.
-    ///
-    /// This method returns an iterator that generates key-address pairs on-demand,
-    /// allowing processing of millions of addresses without memory exhaustion.
-    ///
-    /// # Arguments
-    ///
-    /// * `count` - The number of addresses to generate
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
-    /// use rustywallet_address::Network;
-    ///
-    /// let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
-    ///
-    /// // Stream 1 million addresses without storing all in memory
-    /// for (key, addr) in generator.generate_stream(1_000_000).take(100) {
-    ///     println!("{}", addr);
-    /// }
-    /// ```
     pub fn generate_stream(&self, count: usize) -> AddressStream {
         AddressStream::new(
             self.address_type,
@@ -190,34 +181,17 @@ impl BatchAddressGenerator {
         )
     }
 
-    /// Generate addresses and collect them into a vector.
-    ///
-    /// This method generates all addresses and stores them in memory.
-    /// For large batches, consider using `generate_stream()` for streaming.
-    ///
-    /// # Arguments
-    ///
-    /// * `count` - The number of addresses to generate
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
-    /// use rustywallet_address::Network;
-    ///
-    /// let generator = BatchAddressGenerator::new(BatchAddressType::P2PKH, Network::BitcoinMainnet);
-    /// let addresses = generator.generate_vec(1000).unwrap();
-    ///
-    /// for (key, addr) in &addresses {
-    ///     assert!(addr.starts_with('1'));
-    /// }
-    /// ```
+    /// Generate cryptographically independent random key-address pairs into a vector.
     pub fn generate_vec(&self, count: usize) -> Result<Vec<(PrivateKey, String)>, BatchError> {
         if !self.network.is_bitcoin() {
             return Err(BatchError::invalid_config(format!(
                 "Network {} is not supported for Bitcoin address generation",
                 self.network
             )));
+        }
+
+        if count == 0 {
+            return Ok(Vec::new());
         }
 
         if self.parallel {
@@ -227,76 +201,209 @@ impl BatchAddressGenerator {
         }
     }
 
-    /// Generate a single key-address pair.
-    fn generate_single(&self) -> Result<(PrivateKey, String), BatchError> {
-        let key = PrivateKey::random();
-        let pubkey = key.public_key();
+    /// Generate a sequential range of `(PrivateKey, address)` pairs starting from `start_key`
+    /// using genuine secp256k1 EC point addition (`P += G`) + Montgomery batch Z-inversion.
+    ///
+    /// Much faster than independent random generation because scalar multiplication is performed
+    /// once per worker partition and modular inversion once per 256 points.
+    pub fn generate_incremental_vec(
+        &self,
+        start_key: &PrivateKey,
+        count: usize,
+    ) -> Result<Vec<(PrivateKey, String)>, BatchError> {
+        if !self.network.is_bitcoin() {
+            return Err(BatchError::invalid_config(format!(
+                "Network {} is not supported for Bitcoin address generation",
+                self.network
+            )));
+        }
+        if count == 0 {
+            return Ok(Vec::new());
+        }
 
-        let address = match self.address_type {
-            BatchAddressType::P2PKH => P2PKHAddress::from_public_key(&pubkey, self.network)
-                .map_err(|e| BatchError::generation_error(e.to_string()))?
-                .to_string(),
-            BatchAddressType::P2WPKH => P2WPKHAddress::from_public_key(&pubkey, self.network)
-                .map_err(|e| BatchError::generation_error(e.to_string()))?
-                .to_string(),
-            BatchAddressType::P2TR => P2TRAddress::from_public_key(&pubkey, self.network)
-                .map_err(|e| BatchError::generation_error(e.to_string()))?
-                .to_string(),
-        };
+        let address_type = self.address_type;
+        let network = self.network;
+        let batch_size = DEFAULT_EC_BATCH_SIZE;
 
-        Ok((key, address))
+        if !self.parallel || count <= batch_size {
+            let mut stepper = EcBatchStepper::from_key(start_key, 1, true);
+            let mut out = Vec::with_capacity(count);
+            let mut remaining = count;
+            while remaining > 0 {
+                let n = remaining.min(batch_size);
+                let mut err: Option<BatchError> = None;
+                stepper.next_batch_with(n, |k_bytes, aff| {
+                    let sk = PrivateKey::from_bytes(*k_bytes).expect("valid key");
+                    match encode_from_affine(address_type, network, aff) {
+                        Ok(addr) => {
+                            out.push((sk, addr));
+                            None::<()>
+                        }
+                        Err(e) => {
+                            err = Some(e);
+                            Some(())
+                        }
+                    }
+                });
+                if let Some(e) = err {
+                    return Err(e);
+                }
+                remaining -= n;
+            }
+            return Ok(out);
+        }
+
+        let num_workers = rayon::current_num_threads().max(1);
+        let chunk_size = count.div_ceil(num_workers).max(batch_size);
+        let num_chunks = count.div_ceil(chunk_size);
+        let base_bytes = Zeroizing::new(start_key.to_bytes());
+
+        let chunks: Result<Vec<Vec<(PrivateKey, String)>>, BatchError> = (0..num_chunks)
+            .into_par_iter()
+            .map(|chunk_idx| {
+                let offset = chunk_idx * chunk_size;
+                let chunk_count = (count - offset).min(chunk_size);
+
+                let mut start_bytes = Zeroizing::new(*base_bytes);
+                add_u128_to_bytes(&mut start_bytes, offset as u128);
+                let chunk_start = PrivateKey::from_bytes(*start_bytes).expect("valid key");
+
+                let mut stepper = EcBatchStepper::from_key(&chunk_start, 1, true);
+                let mut local = Vec::with_capacity(chunk_count);
+                let mut remaining = chunk_count;
+                while remaining > 0 {
+                    let n = remaining.min(batch_size);
+                    let mut err: Option<BatchError> = None;
+                    stepper.next_batch_with(n, |k_bytes, aff| {
+                        let sk = PrivateKey::from_bytes(*k_bytes).expect("valid key");
+                        match encode_from_affine(address_type, network, aff) {
+                            Ok(addr) => {
+                                local.push((sk, addr));
+                                None::<()>
+                            }
+                            Err(e) => {
+                                err = Some(e);
+                                Some(())
+                            }
+                        }
+                    });
+                    if let Some(e) = err {
+                        return Err(e);
+                    }
+                    remaining -= n;
+                }
+                Ok(local)
+            })
+            .collect();
+
+        let chunks = chunks?;
+        let mut out = Vec::with_capacity(count);
+        for chunk in chunks {
+            out.extend(chunk);
+        }
+        Ok(out)
     }
 
-    /// Generate addresses sequentially.
     fn generate_sequential_vec(
         &self,
         count: usize,
     ) -> Result<Vec<(PrivateKey, String)>, BatchError> {
-        (0..count).map(|_| self.generate_single()).collect()
+        let mut seed = Zeroizing::new([0u8; 32]);
+        rand::rngs::OsRng.fill_bytes(&mut *seed);
+        let mut rng = ChaCha20Rng::from_seed(*seed);
+
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let key = PrivateKey::random_with_rng(&mut rng);
+            let addr = derive_address_from_key(&key, self.address_type, self.network)?;
+            out.push((key, addr));
+        }
+        Ok(out)
     }
 
-    /// Generate addresses in parallel.
     fn generate_parallel_vec(&self, count: usize) -> Result<Vec<(PrivateKey, String)>, BatchError> {
         let address_type = self.address_type;
         let network = self.network;
+        let chunk_size = self.chunk_size.max(64);
+        let num_chunks = count.div_ceil(chunk_size);
 
-        let results: Vec<_> = (0..count)
+        let chunks: Result<Vec<Vec<(PrivateKey, String)>>, BatchError> = (0..num_chunks)
             .into_par_iter()
-            .map(|_| generate_address_pair(address_type, network))
+            .map(|chunk_idx| {
+                let start = chunk_idx * chunk_size;
+                let chunk_count = (count - start).min(chunk_size);
+
+                let mut seed = Zeroizing::new([0u8; 32]);
+                rand::rngs::OsRng.fill_bytes(&mut *seed);
+                let mut rng = ChaCha20Rng::from_seed(*seed);
+
+                let mut local = Vec::with_capacity(chunk_count);
+                for _ in 0..chunk_count {
+                    let key = PrivateKey::random_with_rng(&mut rng);
+                    let addr = derive_address_from_key(&key, address_type, network)?;
+                    local.push((key, addr));
+                }
+                Ok(local)
+            })
             .collect();
 
-        // Check for errors
-        results.into_iter().collect()
+        let chunks = chunks?;
+        let mut out = Vec::with_capacity(count);
+        for chunk in chunks {
+            out.extend(chunk);
+        }
+        Ok(out)
     }
 }
 
-/// Generate a single address pair (used in parallel context).
-fn generate_address_pair(
+#[inline]
+fn encode_from_affine(
     address_type: BatchAddressType,
     network: Network,
-) -> Result<(PrivateKey, String), BatchError> {
-    let key = PrivateKey::random();
+    aff: &k256::AffinePoint,
+) -> Result<String, BatchError> {
+    match address_type {
+        BatchAddressType::P2PKH => {
+            let compressed = affine_to_compressed(aff);
+            Ok(encode_p2pkh_from_compressed(&compressed, network))
+        }
+        BatchAddressType::P2WPKH => {
+            let compressed = affine_to_compressed(aff);
+            encode_p2wpkh_from_compressed(&compressed, network)
+        }
+        BatchAddressType::P2TR => {
+            // Delegate P2TR to `rustywallet-address` (using fast uncompressed import) so BIP341
+            // TapTweak behavior always stays 100% consistent with `P2TRAddress::from_public_key`.
+            let uncompressed = affine_to_uncompressed(aff);
+            let pubkey = PublicKey::from_uncompressed(&uncompressed)
+                .map_err(|e| BatchError::generation_error(e.to_string()))?;
+            P2TRAddress::from_public_key(&pubkey, network)
+                .map(|a| a.to_string())
+                .map_err(|e| BatchError::generation_error(e.to_string()))
+        }
+    }
+}
+
+#[inline]
+fn derive_address_from_key(
+    key: &PrivateKey,
+    address_type: BatchAddressType,
+    network: Network,
+) -> Result<String, BatchError> {
     let pubkey = key.public_key();
-
-    let address = match address_type {
-        BatchAddressType::P2PKH => P2PKHAddress::from_public_key(&pubkey, network)
-            .map_err(|e| BatchError::generation_error(e.to_string()))?
-            .to_string(),
-        BatchAddressType::P2WPKH => P2WPKHAddress::from_public_key(&pubkey, network)
-            .map_err(|e| BatchError::generation_error(e.to_string()))?
-            .to_string(),
+    match address_type {
+        BatchAddressType::P2PKH => Ok(encode_p2pkh_from_compressed(
+            &pubkey.to_compressed(),
+            network,
+        )),
+        BatchAddressType::P2WPKH => encode_p2wpkh_from_compressed(&pubkey.to_compressed(), network),
         BatchAddressType::P2TR => P2TRAddress::from_public_key(&pubkey, network)
-            .map_err(|e| BatchError::generation_error(e.to_string()))?
-            .to_string(),
-    };
-
-    Ok((key, address))
+            .map(|a| a.to_string())
+            .map_err(|e| BatchError::generation_error(e.to_string())),
+    }
 }
 
 /// Streaming iterator for batch address generation.
-///
-/// `AddressStream` generates key-address pairs on-demand, allowing
-/// processing of large batches without memory exhaustion.
 pub struct AddressStream {
     address_type: BatchAddressType,
     network: Network,
@@ -307,7 +414,6 @@ pub struct AddressStream {
 }
 
 impl AddressStream {
-    /// Create a new address stream.
     fn new(
         address_type: BatchAddressType,
         network: Network,
@@ -320,29 +426,20 @@ impl AddressStream {
             network,
             remaining: count,
             parallel,
-            chunk_size,
+            chunk_size: chunk_size.max(1),
             current_chunk: Vec::new().into_iter(),
         }
     }
 
-    /// Generate a chunk of addresses.
     fn generate_chunk(&mut self) -> Vec<(PrivateKey, String)> {
         let chunk_count = self.remaining.min(self.chunk_size);
         self.remaining -= chunk_count;
 
-        let address_type = self.address_type;
-        let network = self.network;
+        let gen = BatchAddressGenerator::new(self.address_type, self.network)
+            .parallel(self.parallel)
+            .chunk_size((chunk_count / rayon::current_num_threads().max(1)).max(64));
 
-        if self.parallel {
-            (0..chunk_count)
-                .into_par_iter()
-                .filter_map(|_| generate_address_pair(address_type, network).ok())
-                .collect()
-        } else {
-            (0..chunk_count)
-                .filter_map(|_| generate_address_pair(address_type, network).ok())
-                .collect()
-        }
+        gen.generate_vec(chunk_count).unwrap_or_default()
     }
 
     /// Get the number of remaining addresses to generate.
@@ -356,12 +453,10 @@ impl Iterator for AddressStream {
     type Item = (PrivateKey, String);
 
     fn next(&mut self) -> Option<Self::Item> {
-        // Try to get from current chunk
         if let Some(pair) = self.current_chunk.next() {
             return Some(pair);
         }
 
-        // Generate new chunk if there are remaining addresses
         if self.remaining > 0 {
             let chunk = self.generate_chunk();
             self.current_chunk = chunk.into_iter();
@@ -382,6 +477,7 @@ impl ExactSizeIterator for AddressStream {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustywallet_address::{P2PKHAddress, P2WPKHAddress};
 
     #[test]
     fn test_batch_address_type_display() {
@@ -404,12 +500,13 @@ mod tests {
         let addresses = generator.generate_vec(10).unwrap();
 
         assert_eq!(addresses.len(), 10);
-        for (_, addr) in &addresses {
-            assert!(
-                addr.starts_with('1'),
-                "P2PKH address should start with '1': {}",
-                addr
-            );
+        for (key, addr) in &addresses {
+            assert!(addr.starts_with('1'));
+            let expected =
+                P2PKHAddress::from_public_key(&key.public_key(), Network::BitcoinMainnet)
+                    .unwrap()
+                    .to_string();
+            assert_eq!(addr, &expected);
         }
     }
 
@@ -420,12 +517,13 @@ mod tests {
         let addresses = generator.generate_vec(10).unwrap();
 
         assert_eq!(addresses.len(), 10);
-        for (_, addr) in &addresses {
-            assert!(
-                addr.starts_with("bc1q"),
-                "P2WPKH address should start with 'bc1q': {}",
-                addr
-            );
+        for (key, addr) in &addresses {
+            assert!(addr.starts_with("bc1q"));
+            let expected =
+                P2WPKHAddress::from_public_key(&key.public_key(), Network::BitcoinMainnet)
+                    .unwrap()
+                    .to_string();
+            assert_eq!(addr, &expected);
         }
     }
 
@@ -435,12 +533,52 @@ mod tests {
         let addresses = generator.generate_vec(10).unwrap();
 
         assert_eq!(addresses.len(), 10);
-        for (_, addr) in &addresses {
-            assert!(
-                addr.starts_with("bc1p"),
-                "P2TR address should start with 'bc1p': {}",
-                addr
-            );
+        for (key, addr) in &addresses {
+            assert!(addr.starts_with("bc1p"));
+            let expected = P2TRAddress::from_public_key(&key.public_key(), Network::BitcoinMainnet)
+                .unwrap()
+                .to_string();
+            assert_eq!(addr, &expected);
+        }
+    }
+
+    #[test]
+    fn test_generate_incremental_addresses_match_reference() {
+        let base = PrivateKey::from_hex(
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap();
+
+        for (addr_type, net) in [
+            (BatchAddressType::P2PKH, Network::BitcoinMainnet),
+            (BatchAddressType::P2WPKH, Network::BitcoinMainnet),
+            (BatchAddressType::P2TR, Network::BitcoinMainnet),
+            (BatchAddressType::P2WPKH, Network::BitcoinTestnet),
+        ] {
+            let gen = BatchAddressGenerator::new(addr_type, net);
+            let pairs = gen.generate_incremental_vec(&base, 300).unwrap();
+            assert_eq!(pairs.len(), 300);
+
+            for (i, (key, addr)) in pairs.iter().enumerate() {
+                assert_eq!(key.to_hex(), format!("{:064x}", i + 1));
+                let pk = key.public_key();
+                let expected = match addr_type {
+                    BatchAddressType::P2PKH => {
+                        P2PKHAddress::from_public_key(&pk, net).unwrap().to_string()
+                    }
+                    BatchAddressType::P2WPKH => P2WPKHAddress::from_public_key(&pk, net)
+                        .unwrap()
+                        .to_string(),
+                    BatchAddressType::P2TR => {
+                        P2TRAddress::from_public_key(&pk, net).unwrap().to_string()
+                    }
+                };
+                assert_eq!(
+                    addr, &expected,
+                    "mismatch for {:?} at index {}",
+                    addr_type, i
+                );
+            }
         }
     }
 
@@ -449,14 +587,9 @@ mod tests {
         let generator =
             BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinTestnet);
         let addresses = generator.generate_vec(10).unwrap();
-
         assert_eq!(addresses.len(), 10);
         for (_, addr) in &addresses {
-            assert!(
-                addr.starts_with("tb1q"),
-                "Testnet P2WPKH should start with 'tb1q': {}",
-                addr
-            );
+            assert!(addr.starts_with("tb1q"));
         }
     }
 
@@ -464,9 +597,7 @@ mod tests {
     fn test_generate_stream() {
         let generator =
             BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
-        let stream = generator.generate_stream(100);
-
-        let addresses: Vec<_> = stream.collect();
+        let addresses: Vec<_> = generator.generate_stream(100).collect();
         assert_eq!(addresses.len(), 100);
     }
 
@@ -476,9 +607,7 @@ mod tests {
             .parallel(true)
             .chunk_size(50);
 
-        let stream = generator.generate_stream(200);
-        let addresses: Vec<_> = stream.collect();
-
+        let addresses: Vec<_> = generator.generate_stream(200).collect();
         assert_eq!(addresses.len(), 200);
         for (_, addr) in &addresses {
             assert!(addr.starts_with("bc1p"));
@@ -490,7 +619,6 @@ mod tests {
         let generator =
             BatchAddressGenerator::new(BatchAddressType::P2PKH, Network::BitcoinMainnet)
                 .parallel(false);
-
         let addresses = generator.generate_vec(50).unwrap();
         assert_eq!(addresses.len(), 50);
     }
@@ -500,14 +628,9 @@ mod tests {
         let generator =
             BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
         let addresses = generator.generate_vec(100).unwrap();
-
         let unique_addrs: std::collections::HashSet<_> =
             addresses.iter().map(|(_, a)| a.clone()).collect();
-        assert_eq!(
-            unique_addrs.len(),
-            addresses.len(),
-            "All addresses should be unique"
-        );
+        assert_eq!(unique_addrs.len(), addresses.len());
     }
 
     #[test]
@@ -517,12 +640,11 @@ mod tests {
         let addresses = generator.generate_vec(10).unwrap();
 
         for (key, addr) in addresses {
-            // Manually derive address from key and verify it matches
             let pubkey = key.public_key();
             let derived_addr = P2WPKHAddress::from_public_key(&pubkey, Network::BitcoinMainnet)
                 .unwrap()
                 .to_string();
-            assert_eq!(addr, derived_addr, "Address should match derived address");
+            assert_eq!(addr, derived_addr);
         }
     }
 }

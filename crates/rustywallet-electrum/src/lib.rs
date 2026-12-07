@@ -140,12 +140,13 @@ pub use types::{Balance, ClientConfig, ServerVersion, TxHistory, Utxo, DEFAULT_S
 // New v0.2 re-exports
 pub use batch::{BatchRequest, BatchResponse, GapLimitScanner, ParallelBatchExecutor};
 pub use discovery::{DiscoveredServer, ServerDiscovery, DNS_SEEDS};
-pub use pinning::{CertFingerprint, CertPinStore, PinningConfigBuilder};
+pub use pinning::{CertFingerprint, CertPinStore, PinningConfigBuilder, PinningVerifier};
 pub use pool::{ConnectionPool, PoolConfig, PoolStats, PooledClient};
 pub use subscription::{
     AddressStatusEvent, AddressWatcher, BlockHeaderEvent, ConnectionStatus, SubscriptionClient,
     SubscriptionEvent, SubscriptionManager,
 };
+pub use transport::MAX_RESPONSE_BYTES;
 
 // New v0.3 re-exports - Silent Payment scanning
 pub use silent_payment::{

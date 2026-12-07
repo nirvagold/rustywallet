@@ -137,7 +137,9 @@ pub mod types;
 pub mod websocket;
 
 // Re-exports
-pub use client::{MempoolClient, MAINNET_URL, SIGNET_URL, TESTNET_URL};
+pub use client::{
+    MempoolClient, MAINNET_URL, MAX_RESPONSE_BYTES, SIGNET_URL, TESTNET4_URL, TESTNET_URL,
+};
 pub use error::{MempoolError, Result};
 pub use types::{
     AddressInfo, BlockInfo, ChainStats, FeeEstimates, MempoolStats, Transaction, TxStatus, Utxo,

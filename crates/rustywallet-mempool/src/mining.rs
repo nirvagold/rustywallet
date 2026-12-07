@@ -5,8 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::client::MempoolClient;
-use crate::error::Result;
+use crate::client::{is_safe_path_param, MempoolClient};
+use crate::error::{MempoolError, Result};
 
 /// Mining pool statistics.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -240,18 +240,30 @@ impl MempoolClient {
     /// # Arguments
     /// * `period` - Time period: "24h", "3d", "1w", "1m", "3m", "6m", "1y", "2y", "3y", "all"
     pub async fn get_hashrate_distribution(&self, period: &str) -> Result<HashrateDistribution> {
-        self.get_mining(&format!("/v1/mining/hashrate/pools/{}", period))
+        if !is_safe_path_param(period) {
+            return Err(MempoolError::MiningError(format!(
+                "Invalid period: {}",
+                period
+            )));
+        }
+        self.get_json(&format!("/v1/mining/hashrate/pools/{}", period))
             .await
     }
 
     /// Get difficulty adjustment information.
     pub async fn get_difficulty_adjustment(&self) -> Result<DifficultyAdjustment> {
-        self.get_mining("/v1/difficulty-adjustment").await
+        self.get_json("/v1/difficulty-adjustment").await
     }
 
     /// Get mining pool information by slug.
     pub async fn get_mining_pool(&self, slug: &str) -> Result<MiningPoolStats> {
-        self.get_mining(&format!("/v1/mining/pool/{}", slug)).await
+        if !is_safe_path_param(slug) {
+            return Err(MempoolError::MiningError(format!(
+                "Invalid pool slug: {}",
+                slug
+            )));
+        }
+        self.get_json(&format!("/v1/mining/pool/{}", slug)).await
     }
 
     /// Get blocks mined by a pool.
@@ -264,11 +276,17 @@ impl MempoolClient {
         slug: &str,
         block_height: Option<u64>,
     ) -> Result<Vec<PoolBlock>> {
+        if !is_safe_path_param(slug) {
+            return Err(MempoolError::MiningError(format!(
+                "Invalid pool slug: {}",
+                slug
+            )));
+        }
         let endpoint = match block_height {
             Some(h) => format!("/v1/mining/pool/{}/blocks/{}", slug, h),
             None => format!("/v1/mining/pool/{}/blocks", slug),
         };
-        self.get_mining(&endpoint).await
+        self.get_json(&endpoint).await
     }
 
     /// Get block reward statistics.
@@ -276,33 +294,14 @@ impl MempoolClient {
     /// # Arguments
     /// * `period` - Time period: "24h", "3d", "1w", "1m", "3m", "6m", "1y", "2y", "3y", "all"
     pub async fn get_block_rewards(&self, period: &str) -> Result<BlockRewardStats> {
-        self.get_mining(&format!("/v1/mining/reward-stats/{}", period))
-            .await
-    }
-
-    /// Internal GET method for mining endpoints.
-    async fn get_mining<T: serde::de::DeserializeOwned>(&self, endpoint: &str) -> Result<T> {
-        let url = format!("{}{}", self.base_url(), endpoint);
-
-        let response = self.http_client().get(&url).send().await?;
-
-        let status = response.status();
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            return Err(crate::error::MempoolError::RateLimited);
+        if !is_safe_path_param(period) {
+            return Err(MempoolError::MiningError(format!(
+                "Invalid period: {}",
+                period
+            )));
         }
-
-        if !status.is_success() {
-            let message = response.text().await.unwrap_or_default();
-            return Err(crate::error::MempoolError::ApiError {
-                status: status.as_u16(),
-                message,
-            });
-        }
-
-        response
-            .json()
+        self.get_json(&format!("/v1/mining/reward-stats/{}", period))
             .await
-            .map_err(|e| crate::error::MempoolError::ParseError(e.to_string()))
     }
 }
 

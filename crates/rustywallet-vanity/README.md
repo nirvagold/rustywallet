@@ -1,18 +1,12 @@
 # rustywallet-vanity
 
-High-performance vanity address generator for Bitcoin and Ethereum.
+High-performance vanity address generator for Bitcoin (`P2PKH`, `P2WPKH`, `P2TR`) and Ethereum.
 
-## Features
+## Engine Architecture
 
-- **Prefix/Suffix/Contains Matching**: Find addresses with custom patterns
-- **Multi-Pattern Search**: Search for multiple patterns simultaneously
-- **Case-Insensitive Matching**: Find more matches faster
-- **Difficulty Estimation**: Know how long a search will take
-- **Progress Callbacks**: Track search progress in real-time
-- **Parallel Processing**: Utilize all CPU cores
-- **Multiple Address Types**: P2PKH, P2WPKH, P2TR (Taproot), Ethereum
-- **Regex Patterns**: Full regex support for flexible matching
-- **Distributed Search**: Multi-worker coordination for large searches
+- **Per-Thread EC Point Addition (`P += G`) + Montgomery Batch Z-Inversion**: Each worker thread starts from an independent 256-bit `OsRng` secret scalar and steps via `rustywallet-batch`'s `EcBatchStepper`, avoiding per-key scalar multiplications and amortizing modular inversions across batches.
+- **Zero-Allocation Case-Insensitive Matching**: ASCII byte-level prefix/suffix/contains matching with no per-attempt `String` allocations.
+- **Batched Atomic Counters**: Per-batch atomic updates eliminate cache-line bouncing across threads while strictly enforcing `max_attempts`, `timeout`, and `threads`.
 
 ## Quick Start
 
@@ -20,118 +14,24 @@ High-performance vanity address generator for Bitcoin and Ethereum.
 use rustywallet_vanity::prelude::*;
 use rustywallet_keys::prelude::Network;
 
-// Search for an address starting with "1Love"
 let result = VanityGenerator::new()
     .pattern("1Love")
+    .address_type(AddressType::P2PKH)
     .search_parallel()
     .unwrap();
 
 println!("Address: {}", result.address);
-println!("Private Key: {}", result.private_key.to_wif(Network::Mainnet));
+println!("WIF: {}", result.private_key.to_wif(Network::Mainnet));
 ```
 
-## Taproot (P2TR) Addresses
+## Benchmarks
 
-Generate vanity Taproot addresses starting with `bc1p`:
+Run reproducible parallel scan benchmarks locally:
 
-```rust
-use rustywallet_vanity::prelude::*;
-
-// Search for a Taproot address
-let result = VanityGenerator::new()
-    .pattern("bc1ptest")
-    .address_type(AddressType::P2TR)
-    .search_parallel()
-    .unwrap();
-
-println!("Taproot Address: {}", result.address);  // bc1ptest...
-
-// Testnet Taproot (tb1p...)
-let result = VanityGenerator::new()
-    .pattern("tb1p")
-    .address_type(AddressType::P2TR)
-    .testnet()
-    .search();
+```bash
+cargo bench -p rustywallet-vanity
 ```
-
-## Difficulty Estimation
-
-```rust
-use rustywallet_vanity::prelude::*;
-
-let gen = VanityGenerator::new()
-    .pattern("bc1ptest")
-    .address_type(AddressType::P2TR);
-
-for est in gen.estimate_difficulty() {
-    println!("{}", est);
-}
-```
-
-## Address Types
-
-```rust
-use rustywallet_vanity::prelude::*;
-
-// Legacy P2PKH (1...)
-let result = VanityGenerator::new()
-    .pattern("1BTC")
-    .address_type(AddressType::P2PKH)
-    .search();
-
-// Native SegWit P2WPKH (bc1q...)
-let result = VanityGenerator::new()
-    .pattern("bc1qtest")
-    .address_type(AddressType::P2WPKH)
-    .search();
-
-// Taproot P2TR (bc1p...)
-let result = VanityGenerator::new()
-    .pattern("bc1ptest")
-    .address_type(AddressType::P2TR)
-    .search();
-
-// Ethereum (0x...)
-let result = VanityGenerator::new()
-    .pattern("0xdead")
-    .address_type(AddressType::Ethereum)
-    .case_insensitive()
-    .search();
-```
-
-## Regex Patterns
-
-```rust
-use rustywallet_vanity::prelude::*;
-
-// Use regex for flexible matching
-let result = VanityGenerator::new()
-    .regex_pattern(r"^1[A-Z]{3}")  // 1 followed by 3 uppercase letters
-    .search();
-
-// Common pattern helpers
-let pattern = CommonPatterns::repeated_char('A', 3);  // AAA
-let pattern = CommonPatterns::numeric_sequence(4);    // 4 digits
-```
-
-## Distributed Search
-
-```rust
-use rustywallet_vanity::prelude::*;
-
-// Run distributed search across multiple threads
-let result = run_distributed_search(
-    DistributedConfig::new()
-        .pattern("1Love")
-        .workers(4),
-    |progress| println!("Progress: {:?}", progress),
-)?;
-```
-
-## Performance
-
-Leverages `rustywallet-batch` for high-speed key generation (1M+ keys/sec).
 
 ## License
 
-MIT
+MIT — see [LICENSE](../../LICENSE).

@@ -2,10 +2,12 @@
 name = "rustywallet-electrum"
 version = "0.3.0"
 edition = "2021"
+rust-version.workspace = true
 authors = ["NirvaGold"]
 description = "Electrum protocol client for Bitcoin balance checking and UTXO fetching"
 license = "MIT"
-repository = "https://github.com/nirvagold/rustywallet"
+repository.workspace = true
+homepage.workspace = true
 documentation = "https://docs.rs/rustywallet-electrum"
 keywords = ["bitcoin", "electrum", "blockchain", "cryptocurrency", "wallet"]
 categories = ["cryptography::cryptocurrencies", "network-programming"]
@@ -36,6 +38,7 @@ bitcoin = { version = "0.32", features = ["base64"] }
 rustywallet-silent = { version = "0.1", path = "../rustywallet-silent" }
 rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
 secp256k1 = "0.29"
+zeroize = { workspace = true }
 
 [dev-dependencies]
 tokio = { version = "1.0", features = ["full", "test-util"] }

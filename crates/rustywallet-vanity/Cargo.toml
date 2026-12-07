@@ -4,8 +4,10 @@ description = "Vanity address generator for Bitcoin and Ethereum"
 readme = "README.md"
 version = "0.3.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 keywords = ["crypto", "bitcoin", "vanity", "address", "wallet"]
 categories = ["cryptography"]
@@ -22,3 +24,7 @@ serde_json = "1.0"
 
 [dev-dependencies]
 proptest.workspace = true
+
+[[bench]]
+name = "vanity_bench"
+harness = false

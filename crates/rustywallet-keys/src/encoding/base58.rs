@@ -37,21 +37,23 @@ fn checksum(data: &[u8]) -> [u8; 4] {
 
 /// Encode data with Base58Check (adds 4-byte checksum)
 pub fn encode(data: &[u8]) -> String {
+    use zeroize::Zeroizing;
     let check = checksum(data);
-    let mut payload = Vec::with_capacity(data.len() + 4);
+    let mut payload = Zeroizing::new(Vec::with_capacity(data.len() + 4));
     payload.extend_from_slice(data);
     payload.extend_from_slice(&check);
-    bs58::encode(payload).into_string()
+    bs58::encode(&*payload).into_string()
 }
 
 /// Decode Base58Check string and verify checksum
 pub fn decode(encoded: &str) -> Result<Vec<u8>, Base58Error> {
-    let decoded = bs58::decode(encoded).into_vec().map_err(|e| match e {
+    use zeroize::Zeroizing;
+    let decoded = Zeroizing::new(bs58::decode(encoded).into_vec().map_err(|e| match e {
         bs58::decode::Error::InvalidCharacter { character, .. } => {
             Base58Error::InvalidCharacter(character)
         }
         _ => Base58Error::InvalidCharacter('\0'),
-    })?;
+    })?);
 
     if decoded.len() < 4 {
         return Err(Base58Error::TooShort);

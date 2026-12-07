@@ -1,11 +1,13 @@
 [package]
 name = "rustywallet-mnemonic"
 version = "0.2.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 authors = ["RustyWallet Contributors"]
 description = "BIP39 mnemonic (seed phrase) generation and management for cryptocurrency wallets"
-license = "MIT"
-repository = "https://github.com/wfrfrfwrf/rustywallet"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 documentation = "https://docs.rs/rustywallet-mnemonic"
 readme = "README.md"
 keywords = ["bitcoin", "ethereum", "mnemonic", "bip39", "cryptocurrency"]

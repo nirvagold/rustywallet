@@ -65,7 +65,9 @@ impl WorkUnit {
 }
 
 /// Result from processing a work unit.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// The `private_key_wif` field is redacted in [`std::fmt::Debug`].
+#[derive(Clone, Serialize, Deserialize)]
 pub struct WorkResult {
     /// Work unit ID
     pub work_id: u64,
@@ -81,6 +83,23 @@ pub struct WorkResult {
     pub keys_checked: u64,
     /// Time taken in milliseconds
     pub duration_ms: u64,
+}
+
+impl std::fmt::Debug for WorkResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkResult")
+            .field("work_id", &self.work_id)
+            .field("worker_id", &self.worker_id)
+            .field("found", &self.found)
+            .field("address", &self.address)
+            .field(
+                "private_key_wif",
+                &self.private_key_wif.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("keys_checked", &self.keys_checked)
+            .field("duration_ms", &self.duration_ms)
+            .finish()
+    }
 }
 
 impl WorkResult {
@@ -261,43 +280,53 @@ impl SearchWorker {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    /// Process a work unit.
+    /// Process a work unit using EC point addition + Montgomery batch inversion.
     pub fn process(&self, work: &WorkUnit) -> Result<WorkResult, VanityError> {
+        use crate::generator::check_batch_with_stepper;
         use crate::pattern::Pattern;
+        use rustywallet_batch::EcBatchStepper;
 
         let start = Instant::now();
         let address_type = work.get_address_type()?;
         let pattern = Pattern::prefix(&work.pattern)?;
+        let patterns = [pattern];
 
-        // Search with limit
+        let mut stepper = EcBatchStepper::random();
         let mut checked = 0u64;
-        while checked < work.key_count as u64 {
+        let total = work.key_count as u64;
+
+        while checked < total {
             if self.stop.load(Ordering::Relaxed) {
                 break;
             }
 
-            // Generate and check a batch
-            let batch_size = 1000.min((work.key_count as u64 - checked) as usize);
+            let batch_size = 128usize.min((total - checked) as usize);
+            let (step_checked, found_match) = check_batch_with_stepper(
+                &mut stepper,
+                batch_size,
+                address_type,
+                work.testnet,
+                &patterns,
+                !work.case_insensitive,
+            )?;
+            checked += step_checked;
 
-            for _ in 0..batch_size {
-                let key = PrivateKey::random();
-                let address = address_type
-                    .derive_address(&key, work.testnet)
-                    .map_err(VanityError::AddressError)?;
-
-                if pattern.matches(&address, !work.case_insensitive) {
-                    let duration_ms = start.elapsed().as_millis() as u64;
-                    let wif = key.to_wif(rustywallet_keys::network::Network::Mainnet);
-                    return Ok(WorkResult::found(
-                        work.id,
-                        &self.id,
-                        &address,
-                        &wif,
-                        checked + 1,
-                        duration_ms,
-                    ));
-                }
-                checked += 1;
+            if let Some((key, address, _matched)) = found_match {
+                let duration_ms = start.elapsed().as_millis() as u64;
+                let wif_net = if work.testnet {
+                    rustywallet_keys::network::Network::Testnet
+                } else {
+                    rustywallet_keys::network::Network::Mainnet
+                };
+                let wif = key.to_wif(wif_net);
+                return Ok(WorkResult::found(
+                    work.id,
+                    &self.id,
+                    &address,
+                    &wif,
+                    checked,
+                    duration_ms,
+                ));
             }
         }
 

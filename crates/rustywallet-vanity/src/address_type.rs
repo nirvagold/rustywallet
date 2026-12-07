@@ -52,26 +52,42 @@ impl AddressType {
             return Err(PatternError::EmptyPattern);
         }
 
+        // Reject non-ASCII characters early so all byte slicing is guaranteed UTF-8 safe.
+        if let Some(c) = pattern.chars().find(|c| !c.is_ascii()) {
+            return Err(PatternError::InvalidCharacter(c));
+        }
+
         let fixed_prefix = self.fixed_prefix(testnet);
         let valid_chars = self.valid_chars();
 
+        let prefix_ok = |prefix_slice: &str, expected: &str| -> bool {
+            if matches!(self, AddressType::P2PKH) && testnet {
+                prefix_slice.eq_ignore_ascii_case("m") || prefix_slice.eq_ignore_ascii_case("n")
+            } else {
+                prefix_slice.eq_ignore_ascii_case(expected)
+            }
+        };
+
         // Check if pattern conflicts with fixed prefix
         if pattern.len() <= fixed_prefix.len() {
-            // Pattern must match the beginning of fixed prefix
-            let prefix_start = &fixed_prefix[..pattern.len().min(fixed_prefix.len())];
-            if !prefix_start.eq_ignore_ascii_case(pattern) && !pattern.starts_with(prefix_start) {
+            let prefix_start = &fixed_prefix[..pattern.len()];
+            if !prefix_ok(pattern, prefix_start) {
                 return Err(PatternError::ConflictsWithPrefix(
                     pattern.to_string(),
                     fixed_prefix.to_string(),
                 ));
             }
-        }
+        } else {
+            let pat_prefix = &pattern[..fixed_prefix.len()];
+            if !prefix_ok(pat_prefix, fixed_prefix) {
+                return Err(PatternError::ConflictsWithPrefix(
+                    pattern.to_string(),
+                    fixed_prefix.to_string(),
+                ));
+            }
 
-        // For patterns longer than fixed prefix, validate remaining chars
-        if pattern.len() > fixed_prefix.len() {
             let variable_part = &pattern[fixed_prefix.len()..];
             for c in variable_part.chars() {
-                // For case-insensitive matching, check both cases
                 let c_lower = c.to_ascii_lowercase();
                 let c_upper = c.to_ascii_uppercase();
                 if !valid_chars.contains(c_lower) && !valid_chars.contains(c_upper) {
@@ -147,6 +163,18 @@ mod tests {
 
         // Invalid character (0 not in Base58)
         assert!(AddressType::P2PKH.validate_pattern("10", false).is_err());
+
+        // Multi-byte UTF-8 must return Err, never panic
+        assert!(AddressType::P2PKH.validate_pattern("🚀🔥", false).is_err());
+        assert!(AddressType::P2WPKH
+            .validate_pattern("bc1q🚀", false)
+            .is_err());
+
+        // Conflicting prefix on longer pattern must be rejected
+        assert!(AddressType::P2PKH.validate_pattern("2ABC", false).is_err());
+        // Testnet P2PKH accepts both 'm' and 'n'
+        assert!(AddressType::P2PKH.validate_pattern("mABC", true).is_ok());
+        assert!(AddressType::P2PKH.validate_pattern("nABC", true).is_ok());
     }
 
     #[test]

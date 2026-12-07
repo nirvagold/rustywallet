@@ -89,36 +89,42 @@ impl<'a> BatchRequest<'a> {
     pub async fn execute(self) -> Result<BatchResponse> {
         let mut response = BatchResponse::new();
 
-        // Execute balance queries
-        if !self.balance_addresses.is_empty() {
-            let addresses: Vec<&str> = self.balance_addresses.iter().map(|s| s.as_str()).collect();
+        // Execute balance queries in batches
+        for chunk in self.balance_addresses.chunks(MAX_BATCH_SIZE) {
+            let addresses: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
             let balances = self.client.get_balances(&addresses).await?;
 
-            for (addr, bal) in self.balance_addresses.into_iter().zip(balances) {
-                response.balances.insert(addr, bal);
+            for (addr, bal) in chunk.iter().zip(balances) {
+                response.balances.insert(addr.clone(), bal);
             }
         }
 
-        // Execute UTXO queries in batches
+        // Execute UTXO queries in batches over transport.batch_request
         for chunk in self.utxo_addresses.chunks(MAX_BATCH_SIZE) {
-            for addr in chunk {
-                let utxos = self.client.list_unspent(addr).await?;
+            let addresses: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
+            let utxos_list = self.client.list_unspent_batch(&addresses).await?;
+
+            for (addr, utxos) in chunk.iter().zip(utxos_list) {
                 response.utxos.insert(addr.clone(), utxos);
             }
         }
 
-        // Execute history queries in batches
+        // Execute history queries in batches over transport.batch_request
         for chunk in self.history_addresses.chunks(MAX_BATCH_SIZE) {
-            for addr in chunk {
-                let history = self.client.get_history(addr).await?;
+            let addresses: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
+            let histories = self.client.get_histories(&addresses).await?;
+
+            for (addr, history) in chunk.iter().zip(histories) {
                 response.histories.insert(addr.clone(), history);
             }
         }
 
-        // Execute transaction queries in batches
+        // Execute transaction queries in batches over transport.batch_request
         for chunk in self.transactions.chunks(MAX_BATCH_SIZE) {
-            for txid in chunk {
-                let tx = self.client.get_transaction(txid).await?;
+            let txids: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
+            let txs = self.client.get_transactions(&txids).await?;
+
+            for (txid, tx) in chunk.iter().zip(txs) {
                 response.transactions.insert(txid.clone(), tx);
             }
         }
@@ -168,12 +174,16 @@ impl BatchResponse {
 
     /// Get total confirmed balance across all addresses.
     pub fn total_confirmed(&self) -> u64 {
-        self.balances.values().map(|b| b.confirmed).sum()
+        self.balances
+            .values()
+            .fold(0u64, |acc, b| acc.saturating_add(b.confirmed))
     }
 
     /// Get total unconfirmed balance across all addresses.
     pub fn total_unconfirmed(&self) -> i64 {
-        self.balances.values().map(|b| b.unconfirmed).sum()
+        self.balances
+            .values()
+            .fold(0i64, |acc, b| acc.saturating_add(b.unconfirmed))
     }
 
     /// Get all UTXOs across all addresses.
@@ -189,8 +199,7 @@ impl BatchResponse {
         self.utxos
             .values()
             .flat_map(|v| v.iter())
-            .map(|u| u.value)
-            .sum()
+            .fold(0u64, |acc, u| acc.saturating_add(u.value))
     }
 
     /// Get addresses with non-zero balance.
@@ -225,7 +234,7 @@ impl<'a> ParallelBatchExecutor<'a> {
 
     /// Set the chunk size for parallel execution.
     pub fn chunk_size(mut self, size: usize) -> Self {
-        self.chunk_size = size.min(MAX_BATCH_SIZE);
+        self.chunk_size = size.clamp(1, MAX_BATCH_SIZE);
         self
     }
 
@@ -244,28 +253,32 @@ impl<'a> ParallelBatchExecutor<'a> {
         Ok(results)
     }
 
-    /// Get UTXOs for many addresses.
+    /// Get UTXOs for many addresses in batched chunks.
     pub async fn list_unspent(&self, addresses: &[&str]) -> Result<HashMap<String, Vec<Utxo>>> {
         let mut results = HashMap::new();
 
-        for addr in addresses {
-            let utxos = self.client.list_unspent(addr).await?;
-            results.insert(addr.to_string(), utxos);
+        for chunk in addresses.chunks(self.chunk_size) {
+            let utxos_list = self.client.list_unspent_batch(chunk).await?;
+            for (addr, utxos) in chunk.iter().zip(utxos_list) {
+                results.insert(addr.to_string(), utxos);
+            }
         }
 
         Ok(results)
     }
 
-    /// Get history for many addresses.
+    /// Get history for many addresses in batched chunks.
     pub async fn get_histories(
         &self,
         addresses: &[&str],
     ) -> Result<HashMap<String, Vec<TxHistory>>> {
         let mut results = HashMap::new();
 
-        for addr in addresses {
-            let history = self.client.get_history(addr).await?;
-            results.insert(addr.to_string(), history);
+        for chunk in addresses.chunks(self.chunk_size) {
+            let histories = self.client.get_histories(chunk).await?;
+            for (addr, history) in chunk.iter().zip(histories) {
+                results.insert(addr.to_string(), history);
+            }
         }
 
         Ok(results)
@@ -322,6 +335,7 @@ impl<'a> GapLimitScanner<'a> {
     where
         F: FnMut(usize) -> String,
     {
+        let batch_size = batch_size.max(1);
         let mut results = Vec::new();
         let mut consecutive_empty = 0;
         let mut index = 0;
@@ -423,5 +437,90 @@ mod tests {
     fn test_max_batch_size() {
         // Compile-time invariant: MAX_BATCH_SIZE in (0, 1000]
         const _: () = assert!(MAX_BATCH_SIZE > 0 && MAX_BATCH_SIZE <= 1000);
+    }
+
+    #[tokio::test]
+    async fn test_batch_request_batches_utxos_histories_and_txs() {
+        use crate::types::ClientConfig;
+        use serde_json::json;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let batch_frames_seen = Arc::new(AtomicUsize::new(0));
+        let frames_counter = Arc::clone(&batch_frames_seen);
+
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let (r, mut w) = socket.into_split();
+            let mut br = BufReader::new(r);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match br.read_line(&mut line).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let reqs: Vec<serde_json::Value> = serde_json::from_str(&line).unwrap();
+                        frames_counter.fetch_add(1, Ordering::SeqCst);
+                        // Reply in reverse order to also verify ID-matching!
+                        let resps: Vec<serde_json::Value> = reqs
+                            .iter()
+                            .rev()
+                            .map(|req| {
+                                let id = req["id"].as_u64().unwrap();
+                                let method = req["method"].as_str().unwrap();
+                                let result = match method {
+                                    "blockchain.scripthash.listunspent" => json!([
+                                        {"tx_hash": format!("utxo_{}", id), "tx_pos": 0, "value": 1000, "height": 100}
+                                    ]),
+                                    "blockchain.scripthash.get_history" => json!([
+                                        {"tx_hash": format!("hist_{}", id), "height": 100}
+                                    ]),
+                                    "blockchain.transaction.get" => json!(format!("rawtx_{}", req["params"][0].as_str().unwrap())),
+                                    _ => json!({"confirmed": 500, "unconfirmed": 0}),
+                                };
+                                json!({"jsonrpc": "2.0", "id": id, "result": result})
+                            })
+                            .collect();
+                        let _ = w
+                            .write_all(format!("{}\n", serde_json::Value::Array(resps)).as_bytes())
+                            .await;
+                    }
+                }
+            }
+        });
+
+        let client = ElectrumClient::with_config(
+            ClientConfig::tcp("127.0.0.1")
+                .with_port(port)
+                .with_timeout(Duration::from_secs(5)),
+        )
+        .await
+        .unwrap();
+
+        let addr1 = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa";
+        let addr2 = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy";
+
+        let resp = BatchRequest::new(&client)
+            .utxos([addr1, addr2])
+            .histories([addr1, addr2])
+            .transactions(["tx_a", "tx_b"])
+            .execute()
+            .await
+            .unwrap();
+
+        // 3 batched JSON-RPC round-trips total (1 for utxos, 1 for histories, 1 for txs)
+        // instead of 6 individual round-trips!
+        assert_eq!(batch_frames_seen.load(Ordering::SeqCst), 3);
+        assert_eq!(resp.get_utxos(addr1).unwrap().len(), 1);
+        assert_eq!(resp.get_utxos(addr2).unwrap().len(), 1);
+        assert_eq!(resp.get_history(addr1).unwrap().len(), 1);
+        assert_eq!(resp.get_history(addr2).unwrap().len(), 1);
+        assert_eq!(resp.get_transaction("tx_a"), Some("rawtx_tx_a"));
+        assert_eq!(resp.get_transaction("tx_b"), Some("rawtx_tx_b"));
     }
 }

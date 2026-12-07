@@ -4,10 +4,12 @@
 //! Electrum servers to query balances, UTXOs, and transactions.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use serde_json::json;
 
 use crate::error::{ElectrumError, Result};
+use crate::pinning::CertPinStore;
 use crate::scripthash::address_to_scripthash;
 use crate::transport::Transport;
 use crate::types::{Balance, ClientConfig, ServerVersion, TxHistory, Utxo};
@@ -48,6 +50,35 @@ impl ElectrumClient {
     /// Create a new client with custom configuration.
     pub async fn with_config(config: ClientConfig) -> Result<Self> {
         let transport = Transport::connect(config).await?;
+        Ok(Self {
+            transport,
+            request_id: AtomicU64::new(1),
+        })
+    }
+
+    /// Create a new TLS client with certificate pinning.
+    ///
+    /// When `allow_unpinned` is `false`, connections to servers without pins
+    /// in `pin_store` are rejected. When `true`, unpinned servers are verified
+    /// against trusted WebPKI root CAs.
+    pub async fn with_pinning(
+        config: ClientConfig,
+        pin_store: CertPinStore,
+        allow_unpinned: bool,
+    ) -> Result<Self> {
+        let transport = Transport::connect_with_pinning(config, pin_store, allow_unpinned).await?;
+        Ok(Self {
+            transport,
+            request_id: AtomicU64::new(1),
+        })
+    }
+
+    /// Create a new TLS client with a custom `rustls::ClientConfig`.
+    pub async fn with_tls_config(
+        config: ClientConfig,
+        tls_config: Arc<rustls::ClientConfig>,
+    ) -> Result<Self> {
+        let transport = Transport::connect_with_tls_config(config, tls_config).await?;
         Ok(Self {
             transport,
             request_id: AtomicU64::new(1),
@@ -177,6 +208,49 @@ impl ElectrumClient {
         serde_json::from_value(result).map_err(|e| ElectrumError::InvalidResponse(e.to_string()))
     }
 
+    /// List unspent outputs (UTXOs) for multiple addresses in a single batch request.
+    pub async fn list_unspent_batch(&self, addresses: &[&str]) -> Result<Vec<Vec<Utxo>>> {
+        if addresses.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let scripthashes: Vec<String> = addresses
+            .iter()
+            .map(|a| address_to_scripthash(a))
+            .collect::<Result<Vec<_>>>()?;
+
+        self.list_unspent_scripthash_batch(&scripthashes).await
+    }
+
+    /// List unspent outputs for multiple scripthashes in a single batch request.
+    pub async fn list_unspent_scripthash_batch(
+        &self,
+        scripthashes: &[String],
+    ) -> Result<Vec<Vec<Utxo>>> {
+        if scripthashes.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let requests: Vec<(u64, &str, Vec<serde_json::Value>)> = scripthashes
+            .iter()
+            .map(|sh| {
+                (
+                    self.next_id(),
+                    "blockchain.scripthash.listunspent",
+                    vec![json!(sh)],
+                )
+            })
+            .collect();
+
+        let results = self.transport.batch_request(requests).await?;
+        results
+            .into_iter()
+            .map(|r| {
+                serde_json::from_value(r).map_err(|e| ElectrumError::InvalidResponse(e.to_string()))
+            })
+            .collect()
+    }
+
     // ========== Transaction Methods ==========
 
     /// Get raw transaction by txid.
@@ -197,6 +271,34 @@ impl ElectrumClient {
             .as_str()
             .map(|s| s.to_string())
             .ok_or_else(|| ElectrumError::InvalidResponse("Expected string".into()))
+    }
+
+    /// Get multiple raw transactions by txid in a single batch request.
+    pub async fn get_transactions(&self, txids: &[&str]) -> Result<Vec<String>> {
+        if txids.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let requests: Vec<(u64, &str, Vec<serde_json::Value>)> = txids
+            .iter()
+            .map(|txid| {
+                (
+                    self.next_id(),
+                    "blockchain.transaction.get",
+                    vec![json!(txid)],
+                )
+            })
+            .collect();
+
+        let results = self.transport.batch_request(requests).await?;
+        results
+            .into_iter()
+            .map(|r| {
+                r.as_str()
+                    .map(|s| s.to_string())
+                    .ok_or_else(|| ElectrumError::InvalidResponse("Expected string".into()))
+            })
+            .collect()
     }
 
     /// Broadcast a signed transaction.
@@ -244,6 +346,49 @@ impl ElectrumClient {
             .await?;
 
         serde_json::from_value(result).map_err(|e| ElectrumError::InvalidResponse(e.to_string()))
+    }
+
+    /// Get transaction histories for multiple addresses in a single batch request.
+    pub async fn get_histories(&self, addresses: &[&str]) -> Result<Vec<Vec<TxHistory>>> {
+        if addresses.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let scripthashes: Vec<String> = addresses
+            .iter()
+            .map(|a| address_to_scripthash(a))
+            .collect::<Result<Vec<_>>>()?;
+
+        self.get_histories_scripthash(&scripthashes).await
+    }
+
+    /// Get transaction histories for multiple scripthashes in a single batch request.
+    pub async fn get_histories_scripthash(
+        &self,
+        scripthashes: &[String],
+    ) -> Result<Vec<Vec<TxHistory>>> {
+        if scripthashes.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let requests: Vec<(u64, &str, Vec<serde_json::Value>)> = scripthashes
+            .iter()
+            .map(|sh| {
+                (
+                    self.next_id(),
+                    "blockchain.scripthash.get_history",
+                    vec![json!(sh)],
+                )
+            })
+            .collect();
+
+        let results = self.transport.batch_request(requests).await?;
+        results
+            .into_iter()
+            .map(|r| {
+                serde_json::from_value(r).map_err(|e| ElectrumError::InvalidResponse(e.to_string()))
+            })
+            .collect()
     }
 
     // ========== Server Methods ==========

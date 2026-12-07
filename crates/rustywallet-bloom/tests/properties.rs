@@ -1,7 +1,7 @@
 //! Property-based tests for rustywallet-bloom.
 
 use proptest::prelude::*;
-use rustywallet_bloom::{CountingBloomError, CountingBloomFilter};
+use rustywallet_bloom::{BlockedBloomFilter, BloomFilter, CountingBloomError, CountingBloomFilter};
 
 /// Generate a random string for testing
 fn arb_item() -> impl Strategy<Value = String> {
@@ -64,6 +64,32 @@ proptest! {
 
         // Filter should be empty
         prop_assert_eq!(filter.len(), 0, "Filter should be empty after removing all items");
+    }
+
+    // Atomic try_insert + remove roundtrip even with heavy intra-item bucket collisions
+    #[test]
+    fn prop_counting_bloom_small_bucket_try_insert_remove(
+        items in arb_unique_items(10),
+    ) {
+        let mut filter = CountingBloomFilter::with_params(64, 12);
+        let empty_snapshot = filter.clone();
+        let mut inserted = Vec::new();
+
+        for item in &items {
+            if filter.try_insert(item).is_ok() {
+                inserted.push(item);
+            }
+        }
+
+        for item in &inserted {
+            prop_assert!(filter.contains(item));
+        }
+
+        for item in inserted.iter().rev() {
+            prop_assert!(filter.remove(item).is_ok());
+        }
+
+        prop_assert_eq!(filter, empty_snapshot);
     }
 
     // Test that multiple insertions require multiple removals
@@ -161,23 +187,26 @@ proptest! {
     #[test]
     fn prop_counting_bloom_count_estimate(
         item in arb_item(),
-        insert_count in 1usize..10,
+        insert_count in 1usize..7,
     ) {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
 
-        // Insert item multiple times
+        // Insert item multiple times (using try_insert so we don't saturate)
+        let mut inserted = 0usize;
         for _ in 0..insert_count {
-            filter.insert(&item);
+            if filter.try_insert(&item).is_ok() {
+                inserted += 1;
+            }
         }
 
         let estimate = filter.count_estimate(&item);
 
         // Estimate should be at least the insert count (may be higher due to collisions)
         prop_assert!(
-            estimate as usize >= insert_count,
+            estimate as usize >= inserted,
             "Count estimate {} should be >= insert count {}",
             estimate,
-            insert_count
+            inserted
         );
     }
 
@@ -200,6 +229,84 @@ proptest! {
                 "Inserted item {} must be found (no false negatives allowed)",
                 item
             );
+        }
+    }
+
+    // BloomFilter: no false negatives, serialization roundtrip, merge & intersect
+    #[test]
+    fn prop_bloom_filter_roundtrip_and_set_ops(
+        left in arb_unique_items(30),
+        right in arb_unique_items(30),
+        shared in arb_unique_items(10),
+    ) {
+        let mut a = BloomFilter::new(500, 0.01);
+        let mut b = BloomFilter::new(500, 0.01);
+
+        for item in left.iter().chain(&shared) {
+            a.insert(item);
+        }
+        for item in right.iter().chain(&shared) {
+            b.insert(item);
+        }
+
+        // Serialization roundtrip
+        let a_bytes = a.to_bytes();
+        let a_restored = BloomFilter::from_bytes(&a_bytes).unwrap();
+        prop_assert_eq!(&a, &a_restored);
+
+        // Union contains every item from left, right, and shared
+        let mut union = a.clone();
+        union.merge(&b).unwrap();
+        for item in left.iter().chain(&right).chain(&shared) {
+            prop_assert!(union.contains(item));
+        }
+
+        // Intersection contains every shared item
+        let mut inter = a.clone();
+        inter.intersect(&b).unwrap();
+        for item in &shared {
+            prop_assert!(inter.contains(item));
+        }
+    }
+
+    // BlockedBloomFilter: no false negatives, serialization roundtrip, merge & intersect
+    #[test]
+    fn prop_blocked_bloom_roundtrip_and_set_ops(
+        left in arb_unique_items(30),
+        right in arb_unique_items(30),
+        shared in arb_unique_items(10),
+    ) {
+        let mut a = BlockedBloomFilter::new(500, 0.01);
+        let mut b = BlockedBloomFilter::new(500, 0.01);
+
+        for item in left.iter().chain(&shared) {
+            a.insert(item);
+        }
+        for item in right.iter().chain(&shared) {
+            b.insert(item);
+        }
+
+        for item in left.iter().chain(&shared) {
+            prop_assert!(a.contains(item));
+        }
+
+        // Serialization roundtrip
+        let bytes = a.to_bytes();
+        let restored = BlockedBloomFilter::from_bytes(&bytes).unwrap();
+        prop_assert_eq!(&a, &restored);
+
+        // Union
+        let mut union = a.clone();
+        union.merge(&b).unwrap();
+        for item in left.iter().chain(&right).chain(&shared) {
+            prop_assert!(union.contains(item));
+        }
+
+        // Intersection
+        let mut inter = a.clone();
+        inter.intersect(&b).unwrap();
+        for item in &shared {
+            prop_assert!(inter.contains(item));
         }
     }
 }

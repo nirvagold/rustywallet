@@ -5,7 +5,7 @@
 use crate::encoding::hex;
 use crate::error::PublicKeyError;
 use crate::private_key::PrivateKey;
-use secp256k1::{PublicKey as Secp256k1PublicKey, Secp256k1};
+use secp256k1::{PublicKey as Secp256k1PublicKey, SECP256K1};
 
 /// Public key serialization format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -58,10 +58,10 @@ impl PublicKey {
     /// let public_key = PublicKey::from_private_key(&private_key);
     /// ```
     pub fn from_private_key(private_key: &PrivateKey) -> Self {
-        let secp = Secp256k1::new();
-        let secret_key = secp256k1::SecretKey::from_slice(&private_key.to_bytes())
+        let mut secret_key = secp256k1::SecretKey::from_slice(private_key.as_bytes())
             .expect("PrivateKey should always contain valid bytes");
-        let public_key = Secp256k1PublicKey::from_secret_key(&secp, &secret_key);
+        let public_key = Secp256k1PublicKey::from_secret_key(SECP256K1, &secret_key);
+        secret_key.non_secure_erase();
         Self { inner: public_key }
     }
 

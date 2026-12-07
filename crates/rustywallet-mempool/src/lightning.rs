@@ -5,8 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::client::MempoolClient;
-use crate::error::Result;
+use crate::client::{is_safe_path_param, MempoolClient};
+use crate::error::{MempoolError, Result};
 
 /// Lightning Network statistics.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,7 +197,7 @@ pub struct TopNodes {
 impl MempoolClient {
     /// Get Lightning Network statistics.
     pub async fn get_lightning_stats(&self) -> Result<LightningStats> {
-        self.get_internal("/v1/lightning/statistics/latest").await
+        self.get_json("/v1/lightning/statistics/latest").await
     }
 
     /// Get top Lightning nodes by capacity.
@@ -206,7 +206,7 @@ impl MempoolClient {
         limit: Option<u32>,
     ) -> Result<Vec<LightningNode>> {
         let limit = limit.unwrap_or(100);
-        self.get_internal(&format!(
+        self.get_json(&format!(
             "/v1/lightning/nodes/rankings/connectivity?limit={}",
             limit
         ))
@@ -215,46 +215,38 @@ impl MempoolClient {
 
     /// Get Lightning node by public key.
     pub async fn get_lightning_node(&self, pubkey: &str) -> Result<LightningNode> {
-        self.get_internal(&format!("/v1/lightning/nodes/{}", pubkey))
+        if !is_safe_path_param(pubkey) {
+            return Err(MempoolError::LightningError(format!(
+                "Invalid node pubkey: {}",
+                pubkey
+            )));
+        }
+        self.get_json(&format!("/v1/lightning/nodes/{}", pubkey))
             .await
     }
 
     /// Get channels for a Lightning node.
     pub async fn get_node_channels(&self, pubkey: &str) -> Result<Vec<LightningChannel>> {
-        self.get_internal(&format!("/v1/lightning/nodes/{}/channels", pubkey))
+        if !is_safe_path_param(pubkey) {
+            return Err(MempoolError::LightningError(format!(
+                "Invalid node pubkey: {}",
+                pubkey
+            )));
+        }
+        self.get_json(&format!("/v1/lightning/nodes/{}/channels", pubkey))
             .await
     }
 
     /// Get Lightning channel by ID.
     pub async fn get_lightning_channel(&self, channel_id: &str) -> Result<LightningChannel> {
-        self.get_internal(&format!("/v1/lightning/channels/{}", channel_id))
-            .await
-    }
-
-    /// Internal GET method (to avoid duplicate code).
-    async fn get_internal<T: serde::de::DeserializeOwned>(&self, endpoint: &str) -> Result<T> {
-        // Use the existing get method from client
-        let url = format!("{}{}", self.base_url(), endpoint);
-
-        let response = self.http_client().get(&url).send().await?;
-
-        let status = response.status();
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            return Err(crate::error::MempoolError::RateLimited);
+        if !is_safe_path_param(channel_id) {
+            return Err(MempoolError::LightningError(format!(
+                "Invalid channel ID: {}",
+                channel_id
+            )));
         }
-
-        if !status.is_success() {
-            let message = response.text().await.unwrap_or_default();
-            return Err(crate::error::MempoolError::ApiError {
-                status: status.as_u16(),
-                message,
-            });
-        }
-
-        response
-            .json()
+        self.get_json(&format!("/v1/lightning/channels/{}", channel_id))
             .await
-            .map_err(|e| crate::error::MempoolError::ParseError(e.to_string()))
     }
 }
 

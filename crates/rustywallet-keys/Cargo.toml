@@ -4,8 +4,10 @@ description = "Type-safe private and public key management for cryptocurrency wa
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 keywords = ["crypto", "bitcoin", "ethereum", "wallet", "secp256k1"]
 categories = ["cryptography", "authentication"]
@@ -16,7 +18,12 @@ bs58.workspace = true
 sha2.workspace = true
 rand.workspace = true
 zeroize.workspace = true
+subtle = "2.6"
 thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+
+[[bench]]
+name = "keys_bench"
+harness = false

@@ -2,10 +2,12 @@
 name = "rustywallet-mempool"
 version = "0.2.1"
 edition = "2021"
+rust-version.workspace = true
 authors = ["NirvaGold"]
 description = "Mempool.space API client for fee estimation, address info, and transaction tracking"
 license = "MIT"
-repository = "https://github.com/nirvagold/rustywallet"
+repository.workspace = true
+homepage.workspace = true
 documentation = "https://docs.rs/rustywallet-mempool"
 keywords = ["bitcoin", "mempool", "blockchain", "cryptocurrency", "fee"]
 categories = ["cryptography::cryptocurrencies", "web-programming::http-client"]

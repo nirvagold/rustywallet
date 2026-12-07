@@ -4,10 +4,17 @@
 //! using DNS seed queries, similar to how Bitcoin nodes discover peers.
 
 use std::net::{SocketAddr, ToSocketAddrs};
+use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 use crate::error::{ElectrumError, Result};
 use crate::types::ClientConfig;
+
+/// Maximum number of concurrent DNS + TCP server probes during discovery.
+const MAX_CONCURRENT_PROBES: usize = 8;
 
 /// DNS seeds for discovering Electrum servers.
 pub const DNS_SEEDS: &[&str] = &[
@@ -168,27 +175,59 @@ impl ServerDiscovery {
         servers
     }
 
-    /// Discover and test servers for connectivity.
+    /// Discover and test servers for connectivity asynchronously.
     ///
-    /// This performs actual TCP connections to verify reachability.
+    /// Resolves DNS asynchronously via `tokio::net::lookup_host` (never blocking
+    /// runtime worker threads) and probes servers concurrently with bounded
+    /// parallelism.
     pub async fn discover_and_test(&self) -> Vec<DiscoveredServer> {
-        let mut servers = self.discover();
+        let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_PROBES));
+        let mut join_set = JoinSet::new();
 
-        for server in &mut servers {
-            if server.addresses.is_empty() {
-                continue;
+        for (idx, seed) in self.seeds.iter().enumerate() {
+            let seed = seed.clone();
+            let timeout = self.timeout;
+            let prefer_ssl = self.prefer_ssl;
+            let sem = Arc::clone(&sem);
+
+            join_set.spawn(async move {
+                let _permit = sem.acquire_owned().await;
+                let server = Self::probe_seed(&seed, timeout, prefer_ssl).await;
+                (idx, server)
+            });
+        }
+
+        let mut indexed = Vec::with_capacity(self.seeds.len());
+        while let Some(res) = join_set.join_next().await {
+            if let Ok(item) = res {
+                indexed.push(item);
             }
+        }
+        indexed.sort_by_key(|(idx, _)| *idx);
+        indexed.into_iter().map(|(_, s)| s).collect()
+    }
 
-            let port = if self.prefer_ssl {
-                server.ssl_port
-            } else {
-                server.tcp_port
-            };
-            let addr = format!("{}:{}", server.hostname, port);
+    /// Resolve a single seed asynchronously and test TCP connectivity.
+    async fn probe_seed(seed: &str, timeout: Duration, prefer_ssl: bool) -> DiscoveredServer {
+        let mut server = DiscoveredServer::new(seed);
+        if seed.contains("bluewallet") {
+            server = server.with_ports(443, 50001);
+        }
 
+        let port = if prefer_ssl {
+            server.ssl_port
+        } else {
+            server.tcp_port
+        };
+
+        let resolved = tokio::time::timeout(timeout, tokio::net::lookup_host((seed, port))).await;
+        if let Ok(Ok(addrs)) = resolved {
+            server.addresses = addrs.collect();
+        }
+
+        if let Some(&first_addr) = server.addresses.first() {
             let start = std::time::Instant::now();
-
-            match tokio::time::timeout(self.timeout, tokio::net::TcpStream::connect(&addr)).await {
+            match tokio::time::timeout(timeout, tokio::net::TcpStream::connect(first_addr)).await {
                 Ok(Ok(_)) => {
                     server.reachable = true;
                     server.latency_ms = Some(start.elapsed().as_millis() as u64);
@@ -199,7 +238,7 @@ impl ServerDiscovery {
             }
         }
 
-        servers
+        server
     }
 
     /// Get the best server based on latency.
@@ -295,5 +334,24 @@ mod tests {
         let servers = hardcoded_servers();
         assert!(!servers.is_empty());
         assert!(servers.iter().any(|s| s.hostname.contains("blockstream")));
+    }
+
+    #[tokio::test]
+    async fn test_discover_and_test_async_preserves_order() {
+        let seeds = vec![
+            "nonexistent-1.invalid".to_string(),
+            "nonexistent-2.invalid".to_string(),
+            "nonexistent-3.invalid".to_string(),
+        ];
+        let discovery = ServerDiscovery::with_seeds(seeds.clone())
+            .with_timeout(Duration::from_millis(200))
+            .prefer_ssl(false);
+
+        let servers = discovery.discover_and_test().await;
+        assert_eq!(servers.len(), 3);
+        assert_eq!(servers[0].hostname, seeds[0]);
+        assert_eq!(servers[1].hostname, seeds[1]);
+        assert_eq!(servers[2].hostname, seeds[2]);
+        assert!(servers.iter().all(|s| !s.reachable));
     }
 }

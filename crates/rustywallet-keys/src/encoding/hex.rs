@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+const HEX_CHARS: &[u8; 16] = b"0123456789abcdef";
+
 /// Error type for hex decoding operations
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HexError {
@@ -22,18 +24,21 @@ impl fmt::Display for HexError {
 
 impl std::error::Error for HexError {}
 
-/// Encode bytes to lowercase hex string
+/// Encode bytes to lowercase hex string using a zero-intermediate-allocation lookup table.
 pub fn encode(bytes: &[u8]) -> String {
-    let mut hex = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        hex.push_str(&format!("{:02x}", byte));
+    let mut out = Vec::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        out.push(HEX_CHARS[(byte >> 4) as usize]);
+        out.push(HEX_CHARS[(byte & 0x0f) as usize]);
     }
-    hex
+    // SAFETY: `HEX_CHARS` contains only valid ASCII bytes.
+    String::from_utf8(out).expect("hex chars are valid UTF-8")
 }
 
 /// Decode hex string to bytes (case-insensitive)
+#[allow(clippy::manual_is_multiple_of)] // Keep MSRV 1.85 compatibility
 pub fn decode(hex: &str) -> Result<Vec<u8>, HexError> {
-    if !hex.len().is_multiple_of(2) {
+    if hex.len() % 2 != 0 {
         return Err(HexError::OddLength);
     }
 
@@ -50,6 +55,7 @@ pub fn decode(hex: &str) -> Result<Vec<u8>, HexError> {
 }
 
 /// Convert a hex character to its nibble value
+#[inline]
 fn hex_char_to_nibble(c: char) -> Result<u8, HexError> {
     match c {
         '0'..='9' => Ok(c as u8 - b'0'),

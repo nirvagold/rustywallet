@@ -3,7 +3,7 @@
 [![Crates.io](https://img.shields.io/crates/v/rustywallet-mnemonic.svg)](https://crates.io/crates/rustywallet-mnemonic)
 [![Documentation](https://docs.rs/rustywallet-mnemonic/badge.svg)](https://docs.rs/rustywallet-mnemonic)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Build Status](https://github.com/rustywallet/rustywallet-mnemonic/workflows/CI/badge.svg)](https://github.com/rustywallet/rustywallet-mnemonic/actions)
+[![CI](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg)](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml)
 
 BIP39 mnemonic (seed phrase) generation and management for cryptocurrency wallets with secure memory handling and comprehensive validation.
 

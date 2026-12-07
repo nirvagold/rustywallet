@@ -19,7 +19,9 @@ pub use crate::address::{AddressStream, BatchAddressGenerator, BatchAddressType}
 pub use crate::checkpoint::{Checkpoint, GenerationMode, ResumableBatchGenerator};
 pub use crate::config::BatchConfig;
 pub use crate::error::BatchError;
-pub use crate::fast_gen::{FastKeyGenerator, IncrementalKeyGenerator};
+pub use crate::fast_gen::{
+    BatchKeypairGenerator, EcBatchStepper, FastKeyGenerator, IncrementalKeyGenerator,
+};
 pub use crate::generator::BatchGenerator;
 pub use crate::mmap::{MmapBatchGenerator, MmapWriter, OutputFormat};
 pub use crate::scanner::{KeyScanner, ScanDirection};

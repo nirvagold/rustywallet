@@ -4,8 +4,10 @@ description = "High-performance batch key and address generation for cryptocurre
 readme = "README.md"
 version = "0.3.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
 keywords = ["crypto", "bitcoin", "batch", "wallet", "performance"]
 categories = ["cryptography", "concurrency"]
@@ -14,7 +16,13 @@ categories = ["cryptography", "concurrency"]
 rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
 rustywallet-address = { path = "../rustywallet-address", version = "0.3" }
 secp256k1.workspace = true
+k256 = { version = "0.13", features = ["arithmetic"] }
 rand.workspace = true
+zeroize.workspace = true
+sha2.workspace = true
+ripemd = "0.1"
+bs58.workspace = true
+bech32 = "0.11"
 thiserror.workspace = true
 rayon = "1.10"
 rand_chacha = "0.3"
@@ -25,3 +33,7 @@ serde_json = "1.0"
 [dev-dependencies]
 proptest.workspace = true
 tempfile = "3.14"
+
+[[bench]]
+name = "batch_bench"
+harness = false

@@ -65,12 +65,28 @@ impl Pattern {
         }
     }
 
+    #[inline]
     fn matches_case_insensitive(&self, address: &str) -> bool {
-        let addr_lower = address.to_lowercase();
+        let addr_bytes = address.as_bytes();
         match self {
-            Pattern::Prefix(p) => addr_lower.starts_with(&p.to_lowercase()),
-            Pattern::Suffix(s) => addr_lower.ends_with(&s.to_lowercase()),
-            Pattern::Contains(c) => addr_lower.contains(&c.to_lowercase()),
+            Pattern::Prefix(p) => {
+                let pb = p.as_bytes();
+                addr_bytes.len() >= pb.len() && addr_bytes[..pb.len()].eq_ignore_ascii_case(pb)
+            }
+            Pattern::Suffix(s) => {
+                let sb = s.as_bytes();
+                addr_bytes.len() >= sb.len()
+                    && addr_bytes[addr_bytes.len() - sb.len()..].eq_ignore_ascii_case(sb)
+            }
+            Pattern::Contains(c) => {
+                let cb = c.as_bytes();
+                if cb.is_empty() {
+                    return true;
+                }
+                addr_bytes
+                    .windows(cb.len())
+                    .any(|window| window.eq_ignore_ascii_case(cb))
+            }
         }
     }
 

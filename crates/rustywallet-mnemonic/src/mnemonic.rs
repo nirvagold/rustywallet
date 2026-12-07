@@ -118,7 +118,7 @@ impl Mnemonic {
     /// ```
     pub fn generate_with_language(word_count: WordCount, language: Language) -> Self {
         let entropy_bytes = word_count.entropy_bytes();
-        let mut entropy = vec![0u8; entropy_bytes];
+        let mut entropy = Zeroizing::new(vec![0u8; entropy_bytes]);
         rand::rngs::OsRng.fill_bytes(&mut entropy);
 
         Self::from_entropy_internal(&entropy, language)
@@ -146,17 +146,17 @@ impl Mnemonic {
         let hash = Sha256::digest(entropy);
         let checksum_bits = word_count.checksum_bits();
 
-        // Combine entropy + checksum into bits
-        let mut bits = Vec::with_capacity(entropy_bits + checksum_bits);
+        // Combine entropy + checksum into zeroized bit buffer (1 byte per bit)
+        let mut bits = Zeroizing::new(Vec::with_capacity(entropy_bits + checksum_bits));
         for byte in entropy {
             for i in (0..8).rev() {
-                bits.push((byte >> i) & 1 == 1);
+                bits.push((byte >> i) & 1);
             }
         }
         for i in (0..checksum_bits).rev() {
             let byte_idx = (checksum_bits - 1 - i) / 8;
             let bit_idx = 7 - ((checksum_bits - 1 - i) % 8);
-            bits.push((hash[byte_idx] >> bit_idx) & 1 == 1);
+            bits.push((hash[byte_idx] >> bit_idx) & 1);
         }
 
         // Convert to words (11 bits per word)
@@ -165,7 +165,7 @@ impl Mnemonic {
         for chunk in bits.chunks(11) {
             let mut index = 0usize;
             for (i, &bit) in chunk.iter().enumerate() {
-                if bit {
+                if bit != 0 {
                     index |= 1 << (10 - i);
                 }
             }
@@ -201,20 +201,27 @@ impl Mnemonic {
         let word_count = WordCount::from_word_count(words.len())?;
 
         // Validate all words exist in wordlist and get indices
-        let mut indices = Vec::with_capacity(words.len());
+        let mut indices = Zeroizing::new(Vec::with_capacity(words.len()));
         for word in &words {
             match language.get_index(word) {
                 Some(idx) => indices.push(idx),
-                None => return Err(MnemonicError::InvalidWord(word.clone())),
+                None => {
+                    let invalid = word.clone();
+                    let mut words = words;
+                    for w in &mut words {
+                        w.zeroize();
+                    }
+                    return Err(MnemonicError::InvalidWord(invalid));
+                }
             }
         }
 
-        // Convert indices to bits
+        // Convert indices to zeroized bit buffer
         let total_bits = words.len() * 11;
-        let mut bits = Vec::with_capacity(total_bits);
-        for idx in &indices {
+        let mut bits = Zeroizing::new(Vec::with_capacity(total_bits));
+        for &idx in indices.iter() {
             for i in (0..11).rev() {
-                bits.push((idx >> i) & 1 == 1);
+                bits.push(((idx >> i) & 1) as u8);
             }
         }
 
@@ -222,27 +229,31 @@ impl Mnemonic {
         let entropy_bits = word_count.entropy_bits();
         let checksum_bits = word_count.checksum_bits();
 
-        // Extract entropy bytes
-        let mut entropy = vec![0u8; entropy_bits / 8];
-        for (i, bit) in bits[..entropy_bits].iter().enumerate() {
-            if *bit {
+        // Extract entropy bytes (zeroized even on error path)
+        let mut entropy = Zeroizing::new(vec![0u8; entropy_bits / 8]);
+        for (i, &bit) in bits[..entropy_bits].iter().enumerate() {
+            if bit != 0 {
                 entropy[i / 8] |= 1 << (7 - (i % 8));
             }
         }
 
         // Verify checksum
-        let hash = Sha256::digest(&entropy);
+        let hash = Sha256::digest(&*entropy);
         for i in 0..checksum_bits {
-            let expected_bit = (hash[i / 8] >> (7 - (i % 8))) & 1 == 1;
+            let expected_bit = (hash[i / 8] >> (7 - (i % 8))) & 1;
             let actual_bit = bits[entropy_bits + i];
             if expected_bit != actual_bit {
+                let mut words = words;
+                for w in &mut words {
+                    w.zeroize();
+                }
                 return Err(MnemonicError::InvalidChecksum);
             }
         }
 
         Ok(Self {
             words,
-            entropy: Zeroizing::new(entropy),
+            entropy,
             language,
         })
     }

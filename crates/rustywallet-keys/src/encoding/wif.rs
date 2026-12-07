@@ -62,9 +62,10 @@ impl From<base58::Base58Error> for WifError {
 /// # Returns
 /// Base58Check encoded WIF string
 pub fn encode(key: &[u8; 32], network: Network, compressed: bool) -> String {
+    use zeroize::Zeroizing;
     let version = network.wif_version_byte();
 
-    let mut payload = Vec::with_capacity(if compressed { 34 } else { 33 });
+    let mut payload = Zeroizing::new(Vec::with_capacity(if compressed { 34 } else { 33 }));
     payload.push(version);
     payload.extend_from_slice(key);
 
@@ -83,7 +84,8 @@ pub fn encode(key: &[u8; 32], network: Network, compressed: bool) -> String {
 /// # Returns
 /// Tuple of (32-byte key, network, compressed flag)
 pub fn decode(wif: &str) -> Result<([u8; 32], Network, bool), WifError> {
-    let decoded = base58::decode(wif)?;
+    use zeroize::Zeroizing;
+    let decoded = Zeroizing::new(base58::decode(wif)?);
 
     // WIF format: version (1) + key (32) + optional compression flag (1)
     // So valid lengths are 33 (uncompressed) or 34 (compressed)

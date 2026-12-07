@@ -1,172 +1,43 @@
 # rustywallet-batch
 
-High-performance batch key and address generation for cryptocurrency wallets.
+High-performance batch key, EC keypair, and Bitcoin address generation for `rustywallet`.
 
 ## Features
 
-- **Batch Generation**: Generate millions of keys and addresses efficiently
-- **Address Generation**: Support for P2PKH, P2WPKH, and P2TR address types
-- **Parallel Processing**: Utilize all CPU cores with rayon
-- **Memory Streaming**: Process unlimited keys/addresses without memory exhaustion
-- **Incremental Scanning**: Scan key ranges using EC point addition
-- **SIMD Optimization**: Platform-aware SIMD for faster processing
-- **Memory-Mapped Output**: Direct file writes without buffering overhead
-- **Resume Capability**: Checkpoint and resume long-running operations
-- **Configurable**: Flexible configuration for different use cases
-
-## Batch Address Generation
-
-```rust
-use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
-use rustywallet_address::Network;
-
-// Generate 1000 P2WPKH addresses in parallel
-let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
-let addresses = generator.generate_vec(1000).unwrap();
-
-for (key, addr) in &addresses {
-    println!("{}: {}", key.to_hex(), addr);
-}
-```
-
-### Supported Address Types
-
-- **P2PKH** - Legacy addresses (1...)
-- **P2WPKH** - SegWit addresses (bc1q...)
-- **P2TR** - Taproot addresses (bc1p...)
-
-### Streaming Address Generation
-
-```rust
-use rustywallet_batch::address::{BatchAddressGenerator, BatchAddressType};
-use rustywallet_address::Network;
-
-// Stream 1 million addresses without storing all in memory
-let generator = BatchAddressGenerator::new(BatchAddressType::P2TR, Network::BitcoinMainnet);
-
-for (key, addr) in generator.generate_stream(1_000_000).take(100) {
-    println!("{}", addr);
-}
-```
+- **Per-Thread ChaCha20 CSPRNG (`FastKeyGenerator` / `BatchGenerator`)**: Generates cryptographically independent 256-bit private keys seeded from `OsRng` without wasted EC scalar multiplications.
+- **Genuine EC Point Addition + Montgomery Batch Inversion (`EcBatchStepper` / `BatchKeypairGenerator`)**: Computes `P_0 = k_0 * G` once per worker partition, steps via projective mixed point addition (`P_{i+1} = P_i + step*G`), and normalizes batches of 256 points with **one** modular inversion (`k256::ProjectivePoint::batch_normalize`).
+- **Batch Bitcoin Addresses (`BatchAddressGenerator`)**: Supports `P2PKH`, `P2WPKH`, and `P2TR` in both independent random mode (`generate_vec` / `generate_stream`) and Montgomery batch-inversion incremental mode (`generate_incremental_vec`).
+- **Incremental Scanning (`KeyScanner`)**: Forward/backward range scanning with `scan_range`, `scan_until`, `scan_keypairs`, and `scan_compressed`.
+- **Zero-Alloc Memory-Mapped Output (`MmapWriter` / `MmapBatchGenerator`)**: Direct raw/hex writes into `mmap` with safe unmap-before-truncate.
+- **Resumable Checkpoints (`ResumableBatchGenerator`)**: Supports both `Random` and `Incremental` resumable jobs with redacted `Debug` output.
 
 ## Quick Start
 
 ```rust
 use rustywallet_batch::prelude::*;
-
-// Generate 1000 keys in parallel
-let keys = BatchGenerator::new()
-    .count(1000)
-    .parallel()
-    .generate_vec()
-    .unwrap();
-
-println!("Generated {} keys", keys.len());
-```
-
-## Memory-Mapped File Output
-
-```rust,no_run
-use rustywallet_batch::mmap::{MmapBatchGenerator, OutputFormat};
-
-// Generate keys directly to file
-let count = MmapBatchGenerator::new("keys.txt", 1_000_000)
-    .format(OutputFormat::Hex)
-    .parallel(true)
-    .generate()
-    .unwrap();
-
-println!("Generated {} keys to file", count);
-```
-
-## Resumable Generation
-
-```rust,no_run
-use rustywallet_batch::checkpoint::ResumableBatchGenerator;
-
-// Start or resume generation with checkpoints
-let mut generator = ResumableBatchGenerator::new(
-    "my-job",
-    10_000_000,
-    "keys.txt",
-    "checkpoint.json",
-);
-
-generator.generate_with_progress(|progress| {
-    println!("Progress: {:.1}%", progress);
-}).unwrap();
-```
-
-## SIMD Optimization
-
-```rust
-use rustywallet_batch::simd::SimdBatchProcessor;
-
-// Check SIMD availability
-println!("SIMD: {} ({})", 
-    SimdBatchProcessor::is_available(),
-    SimdBatchProcessor::feature_name()
-);
-
-// Generate with SIMD optimization
-let processor = SimdBatchProcessor::new();
-let keys = processor.parallel_generate(10_000);
-```
-
-## Streaming Large Batches
-
-```rust
-use rustywallet_batch::prelude::*;
-
-// Stream keys without storing all in memory
-let stream = BatchGenerator::new()
-    .count(1_000_000)
-    .generate()
-    .unwrap();
-
-for key in stream.take(100) {
-    println!("{}", key.unwrap().to_hex());
-}
-```
-
-## Incremental Key Scanning
-
-```rust
-use rustywallet_batch::prelude::*;
 use rustywallet_keys::prelude::PrivateKey;
 
-// Scan from a base key
+// 1. Cryptographically independent random private keys (parallel ChaCha20 CSPRNG)
+let keys = FastKeyGenerator::new(100_000).parallel(true).generate();
+
+// 2. Genuine secp256k1 EC keypairs via P += G + Montgomery batch Z-inversion
 let base = PrivateKey::from_hex(
     "0000000000000000000000000000000000000000000000000000000000000001"
 ).unwrap();
-
-let scanner = KeyScanner::new(base)
-    .direction(ScanDirection::Forward);
-
-for key in scanner.scan_range(10) {
-    println!("{}", key.unwrap().to_hex());
-}
+let pairs = BatchKeypairGenerator::from_key(&base, 10_000)
+    .parallel(true)
+    .generate_compressed();
+assert_eq!(pairs.len(), 10_000);
 ```
 
-## Configuration Presets
+## Benchmarks
 
-```rust
-use rustywallet_batch::prelude::*;
+Run the reproducible release benchmark suite locally:
 
-// Fast mode - maximum speed
-let config = BatchConfig::fast();
-
-// Balanced mode - good speed with reasonable memory
-let config = BatchConfig::balanced();
-
-// Memory efficient - minimal memory usage
-let config = BatchConfig::memory_efficient();
+```bash
+cargo bench -p rustywallet-batch
 ```
-
-## Performance
-
-Target performance: **1M+ keys per second** with parallel processing enabled.
 
 ## License
 
-MIT
+MIT — see [LICENSE](../../LICENSE).

@@ -1,13 +1,16 @@
 //! Memory-mapped file output for batch key generation.
 //!
-//! This module provides efficient file output using memory-mapped files,
-//! allowing direct writes without buffering overhead.
+//! This module provides efficient zero-allocation file output using memory-mapped
+//! files, writing raw and hex keys directly into the mapped region and safely
+//! unmapping before truncating to final size.
 
 use crate::error::BatchError;
+use crate::simd::encode_hex_into;
 use memmap2::MmapMut;
 use rustywallet_keys::private_key::PrivateKey;
 use std::fs::OpenOptions;
 use std::path::Path;
+use zeroize::Zeroizing;
 
 /// Output format for memory-mapped file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,20 +24,17 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
-    /// Get the size in bytes per key for this format.
+    /// Get the maximum size in bytes per key for this format.
     pub fn bytes_per_key(&self) -> usize {
         match self {
             OutputFormat::Raw => 32,
             OutputFormat::Hex => 65, // 64 hex chars + newline
-            OutputFormat::Wif => 53, // ~52 chars + newline (compressed WIF)
+            OutputFormat::Wif => 53, // up to 52 chars + newline (compressed WIF)
         }
     }
 }
 
 /// Memory-mapped file writer for batch key output.
-///
-/// This writer uses memory-mapped files for efficient output,
-/// avoiding buffering overhead and enabling direct disk writes.
 ///
 /// # Example
 ///
@@ -52,8 +52,8 @@ impl OutputFormat {
 /// writer.finish().unwrap();
 /// ```
 pub struct MmapWriter {
-    /// Memory-mapped region
-    mmap: MmapMut,
+    /// Memory-mapped region (`None` when capacity == 0)
+    mmap: Option<MmapMut>,
     /// Current write position
     position: usize,
     /// Output format
@@ -68,21 +68,16 @@ pub struct MmapWriter {
 
 impl MmapWriter {
     /// Create a new memory-mapped file writer.
-    ///
-    /// # Arguments
-    ///
-    /// * `path` - Path to the output file
-    /// * `capacity` - Maximum number of keys to write
-    /// * `format` - Output format for keys
     pub fn create<P: AsRef<Path>>(
         path: P,
         capacity: usize,
         format: OutputFormat,
     ) -> Result<Self, BatchError> {
         let path_str = path.as_ref().to_string_lossy().to_string();
-        let file_size = capacity * format.bytes_per_key();
+        let file_size = capacity
+            .checked_mul(format.bytes_per_key())
+            .ok_or_else(|| BatchError::invalid_config("mmap file size overflow"))?;
 
-        // Create and size the file
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -94,10 +89,16 @@ impl MmapWriter {
         file.set_len(file_size as u64)
             .map_err(|e| BatchError::io_error(format!("Failed to set file size: {}", e)))?;
 
-        // Memory-map the file
-        let mmap = unsafe {
-            MmapMut::map_mut(&file)
-                .map_err(|e| BatchError::io_error(format!("Failed to mmap file: {}", e)))?
+        let mmap = if file_size > 0 {
+            // SAFETY: File is newly created and exclusively owned by this writer; we flush and
+            // drop the mapping before truncating in `finish`.
+            let m = unsafe {
+                MmapMut::map_mut(&file)
+                    .map_err(|e| BatchError::io_error(format!("Failed to mmap file: {}", e)))?
+            };
+            Some(m)
+        } else {
+            None
         };
 
         Ok(Self {
@@ -110,39 +111,49 @@ impl MmapWriter {
         })
     }
 
-    /// Write a single key to the file.
+    /// Write a single key directly into the memory-mapped region (zero heap allocation for Raw/Hex).
     pub fn write_key(&mut self, key: &PrivateKey) -> Result<(), BatchError> {
         if self.written >= self.capacity {
             return Err(BatchError::io_error("Writer capacity exceeded"));
         }
 
-        let bytes = match self.format {
+        let mmap = self
+            .mmap
+            .as_mut()
+            .ok_or_else(|| BatchError::io_error("Writer has zero capacity"))?;
+
+        match self.format {
             OutputFormat::Raw => {
-                let b = key.to_bytes();
-                self.mmap[self.position..self.position + 32].copy_from_slice(&b);
-                self.position += 32;
-                32
+                let end = self.position + 32;
+                if end > mmap.len() {
+                    return Err(BatchError::io_error("Mmap buffer bounds exceeded"));
+                }
+                mmap[self.position..end].copy_from_slice(key.as_bytes());
+                self.position = end;
             }
             OutputFormat::Hex => {
-                let hex = key.to_hex();
-                let line = format!("{}\n", hex);
-                let bytes = line.as_bytes();
-                self.mmap[self.position..self.position + bytes.len()].copy_from_slice(bytes);
-                self.position += bytes.len();
-                bytes.len()
+                let end = self.position + 65;
+                if end > mmap.len() {
+                    return Err(BatchError::io_error("Mmap buffer bounds exceeded"));
+                }
+                encode_hex_into(key.as_bytes(), &mut mmap[self.position..self.position + 64]);
+                mmap[self.position + 64] = b'\n';
+                self.position = end;
             }
             OutputFormat::Wif => {
-                let wif = key.to_wif(rustywallet_keys::network::Network::Mainnet);
-                let line = format!("{}\n", wif);
-                let bytes = line.as_bytes();
-                self.mmap[self.position..self.position + bytes.len()].copy_from_slice(bytes);
-                self.position += bytes.len();
-                bytes.len()
+                let wif = Zeroizing::new(key.to_wif(rustywallet_keys::network::Network::Mainnet));
+                let len = wif.len() + 1;
+                let end = self.position + len;
+                if end > mmap.len() {
+                    return Err(BatchError::io_error("Mmap buffer bounds exceeded"));
+                }
+                mmap[self.position..self.position + wif.len()].copy_from_slice(wif.as_bytes());
+                mmap[self.position + wif.len()] = b'\n';
+                self.position = end;
             }
-        };
+        }
 
         self.written += 1;
-        let _ = bytes; // suppress unused warning
         Ok(())
     }
 
@@ -174,14 +185,15 @@ impl MmapWriter {
         &self.path
     }
 
-    /// Finish writing and truncate file to actual size.
-    pub fn finish(self) -> Result<usize, BatchError> {
-        // Flush the mmap
-        self.mmap
-            .flush()
-            .map_err(|e| BatchError::io_error(format!("Failed to flush mmap: {}", e)))?;
+    /// Flush, unmap, and safely truncate the file to its exact written size.
+    pub fn finish(mut self) -> Result<usize, BatchError> {
+        if let Some(mmap) = self.mmap.take() {
+            mmap.flush()
+                .map_err(|e| BatchError::io_error(format!("Failed to flush mmap: {}", e)))?;
+            // Explicitly unmap before truncating the underlying file.
+            drop(mmap);
+        }
 
-        // Truncate file to actual written size
         let file = OpenOptions::new()
             .write(true)
             .open(&self.path)
@@ -197,19 +209,11 @@ impl MmapWriter {
 }
 
 /// Batch file generator using memory-mapped output.
-///
-/// Combines batch generation with memory-mapped file output
-/// for maximum throughput.
 pub struct MmapBatchGenerator {
-    /// Output path
     path: String,
-    /// Number of keys to generate
     count: usize,
-    /// Output format
     format: OutputFormat,
-    /// Chunk size for parallel generation
     chunk_size: usize,
-    /// Use parallel generation
     parallel: bool,
 }
 
@@ -233,7 +237,7 @@ impl MmapBatchGenerator {
 
     /// Set the chunk size for parallel generation.
     pub fn chunk_size(mut self, size: usize) -> Self {
-        self.chunk_size = size;
+        self.chunk_size = size.max(1);
         self
     }
 
@@ -249,7 +253,6 @@ impl MmapBatchGenerator {
 
         let mut writer = MmapWriter::create(&self.path, self.count, self.format)?;
 
-        // Generate in chunks to balance memory and parallelism
         let mut remaining = self.count;
         while remaining > 0 {
             let chunk_count = remaining.min(self.chunk_size);
@@ -277,7 +280,6 @@ mod tests {
         let path = dir.path().join("keys.txt");
 
         let mut writer = MmapWriter::create(&path, 100, OutputFormat::Hex).unwrap();
-
         for _ in 0..100 {
             let key = PrivateKey::random();
             writer.write_key(&key).unwrap();
@@ -286,7 +288,6 @@ mod tests {
         let written = writer.finish().unwrap();
         assert_eq!(written, 100);
 
-        // Verify file content
         let content = fs::read_to_string(&path).unwrap();
         let lines: Vec<_> = content.lines().collect();
         assert_eq!(lines.len(), 100);
@@ -299,7 +300,6 @@ mod tests {
         let path = dir.path().join("keys.bin");
 
         let mut writer = MmapWriter::create(&path, 50, OutputFormat::Raw).unwrap();
-
         for _ in 0..50 {
             let key = PrivateKey::random();
             writer.write_key(&key).unwrap();
@@ -308,9 +308,25 @@ mod tests {
         let written = writer.finish().unwrap();
         assert_eq!(written, 50);
 
-        // Verify file size
         let metadata = fs::metadata(&path).unwrap();
         assert_eq!(metadata.len(), 50 * 32);
+    }
+
+    #[test]
+    fn test_mmap_writer_zero_capacity() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("empty.txt");
+        let writer = MmapWriter::create(&path, 0, OutputFormat::Hex).unwrap();
+        let written = writer.finish().unwrap();
+        assert_eq!(written, 0);
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_mmap_writer_size_overflow_rejected() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("overflow.txt");
+        assert!(MmapWriter::create(&path, usize::MAX, OutputFormat::Hex).is_err());
     }
 
     #[test]

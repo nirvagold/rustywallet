@@ -38,16 +38,14 @@ impl Seed {
     /// Uses PBKDF2-HMAC-SHA512 with 2048 iterations.
     /// Salt is "mnemonic" + passphrase.
     pub fn new(mnemonic: &Mnemonic, passphrase: &str) -> Self {
-        let phrase = mnemonic.to_phrase();
-        let salt = format!("mnemonic{}", passphrase);
+        let phrase = Zeroizing::new(mnemonic.to_phrase());
+        let salt = Zeroizing::new(format!("mnemonic{}", passphrase));
 
-        let mut seed = [0u8; 64];
-        pbkdf2::<Hmac<Sha512>>(phrase.as_bytes(), salt.as_bytes(), 2048, &mut seed)
+        let mut seed = Zeroizing::new([0u8; 64]);
+        pbkdf2::<Hmac<Sha512>>(phrase.as_bytes(), salt.as_bytes(), 2048, &mut *seed)
             .expect("PBKDF2 should not fail with valid parameters");
 
-        Self {
-            bytes: Zeroizing::new(seed),
-        }
+        Self { bytes: seed }
     }
 
     /// Get the seed bytes.
@@ -61,17 +59,22 @@ impl Seed {
     pub fn to_private_key(
         &self,
     ) -> Result<rustywallet_keys::private_key::PrivateKey, MnemonicError> {
-        let key_bytes: [u8; 32] = self.bytes[..32]
-            .try_into()
-            .expect("Slice is exactly 32 bytes");
+        let mut key_bytes = Zeroizing::new([0u8; 32]);
+        key_bytes.copy_from_slice(&self.bytes[..32]);
 
-        rustywallet_keys::private_key::PrivateKey::from_bytes(key_bytes)
+        rustywallet_keys::private_key::PrivateKey::from_bytes(*key_bytes)
             .map_err(|_| MnemonicError::InvalidPrivateKey)
     }
 
     /// Get seed as hex string.
     pub fn to_hex(&self) -> String {
-        self.bytes.iter().map(|b| format!("{:02x}", b)).collect()
+        const HEX_CHARS: &[u8; 16] = b"0123456789abcdef";
+        let mut out = Vec::with_capacity(self.bytes.len() * 2);
+        for &b in self.bytes.iter() {
+            out.push(HEX_CHARS[(b >> 4) as usize]);
+            out.push(HEX_CHARS[(b & 0x0f) as usize]);
+        }
+        String::from_utf8(out).expect("hex chars are valid UTF-8")
     }
 }
 

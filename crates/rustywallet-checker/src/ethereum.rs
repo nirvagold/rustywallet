@@ -86,7 +86,7 @@ pub async fn check_eth_balance(address: &str) -> Result<EthereumBalance, Checker
 }
 
 async fn fetch_balance(endpoint: &str, address: &str) -> Result<EthereumBalance, CheckerError> {
-    let client = reqwest::Client::new();
+    let client = crate::shared_http_client();
 
     let request = JsonRpcRequest {
         jsonrpc: "2.0",
@@ -101,7 +101,6 @@ async fn fetch_balance(endpoint: &str, address: &str) -> Result<EthereumBalance,
     let response = client
         .post(endpoint)
         .header("Content-Type", "application/json")
-        .header("User-Agent", "rustywallet-checker/0.1")
         .json(&request)
         .timeout(std::time::Duration::from_secs(10))
         .send()
