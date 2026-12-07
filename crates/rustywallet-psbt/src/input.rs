@@ -1,8 +1,8 @@
 //! PSBT input map
 
-use std::collections::BTreeMap;
 use crate::error::PsbtError;
-use crate::types::{KeySource, PsbtSighashType, ProprietaryFields, UnknownFields};
+use crate::types::{KeySource, ProprietaryFields, PsbtSighashType, UnknownFields};
+use std::collections::BTreeMap;
 
 /// Transaction output (for witness_utxo)
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,7 +16,10 @@ pub struct TxOut {
 impl TxOut {
     /// Create a new TxOut
     pub fn new(value: u64, script_pubkey: Vec<u8>) -> Self {
-        Self { value, script_pubkey }
+        Self {
+            value,
+            script_pubkey,
+        }
     }
 
     /// Serialize to bytes
@@ -45,8 +48,7 @@ impl TxOut {
         }
 
         let value = u64::from_le_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3],
-            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
         ]);
 
         let (script_len, offset) = read_compact_size(&bytes[8..])?;
@@ -59,7 +61,13 @@ impl TxOut {
 
         let script_pubkey = bytes[start..end].to_vec();
 
-        Ok((Self { value, script_pubkey }, end))
+        Ok((
+            Self {
+                value,
+                script_pubkey,
+            },
+            end,
+        ))
     }
 }
 
@@ -196,7 +204,9 @@ impl InputMap {
 
     /// Get the script pubkey of the UTXO being spent
     pub fn utxo_script(&self) -> Option<&[u8]> {
-        self.witness_utxo.as_ref().map(|utxo| utxo.script_pubkey.as_slice())
+        self.witness_utxo
+            .as_ref()
+            .map(|utxo| utxo.script_pubkey.as_slice())
     }
 
     /// Clear non-final fields (called after finalization)
@@ -242,8 +252,7 @@ pub fn read_compact_size(bytes: &[u8]) -> Result<(usize, usize), PsbtError> {
                 return Err(PsbtError::InvalidFormat("Truncated compact size".into()));
             }
             let value = u64::from_le_bytes([
-                bytes[1], bytes[2], bytes[3], bytes[4],
-                bytes[5], bytes[6], bytes[7], bytes[8],
+                bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
             ]) as usize;
             Ok((value, 9))
         }
@@ -274,9 +283,10 @@ mod tests {
     fn test_txout_roundtrip() {
         let txout = TxOut::new(
             100_000_000,
-            vec![0x00, 0x14, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-                 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12,
-                 0x13, 0x14],
+            vec![
+                0x00, 0x14, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+                0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14,
+            ],
         );
 
         let bytes = txout.to_bytes();

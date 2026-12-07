@@ -54,8 +54,8 @@ pub use counting::{CountingBloomError, CountingBloomFilter};
 
 /// Prelude module for convenient imports
 pub mod prelude {
-    pub use crate::BloomFilter;
     pub use crate::counting::{CountingBloomError, CountingBloomFilter};
+    pub use crate::BloomFilter;
 }
 
 #[cfg(test)]
@@ -65,10 +65,10 @@ mod tests {
     #[test]
     fn test_basic_operations() {
         let mut bloom = BloomFilter::new(1000, 0.01);
-        
+
         bloom.insert("hello");
         bloom.insert("world");
-        
+
         assert!(bloom.contains("hello"));
         assert!(bloom.contains("world"));
     }
@@ -78,37 +78,41 @@ mod tests {
         let items = 10_000usize;
         let fpr = 0.01;
         let mut bloom = BloomFilter::new(items, fpr);
-        
+
         // Insert items
         for i in 0..items {
-            bloom.insert(&format!("item_{}", i));
+            bloom.insert(format!("item_{}", i));
         }
-        
+
         // Check inserted items - should all be found
         for i in 0..items {
-            assert!(bloom.contains(&format!("item_{}", i)));
+            assert!(bloom.contains(format!("item_{}", i)));
         }
-        
+
         // Check non-existent items - count false positives
         let test_count = 10_000;
         let mut false_positives = 0;
         for i in 0..test_count {
-            if bloom.contains(&format!("nonexistent_{}", i)) {
+            if bloom.contains(format!("nonexistent_{}", i)) {
                 false_positives += 1;
             }
         }
-        
+
         let actual_fpr = false_positives as f64 / test_count as f64;
         // Allow 3x tolerance for statistical variance
-        assert!(actual_fpr < fpr * 3.0, 
-            "FPR too high: {} (expected < {})", actual_fpr, fpr * 3.0);
+        assert!(
+            actual_fpr < fpr * 3.0,
+            "FPR too high: {} (expected < {})",
+            actual_fpr,
+            fpr * 3.0
+        );
     }
 
     #[test]
     fn test_memory_estimate() {
         let bloom = BloomFilter::new(1_000_000, 0.01);
         let bytes = bloom.memory_usage();
-        
+
         // Should be around 1.2MB for 1M items at 1% FPR
         assert!(bytes > 1_000_000, "Too small: {} bytes", bytes);
         assert!(bytes < 2_000_000, "Too large: {} bytes", bytes);
@@ -117,12 +121,12 @@ mod tests {
     #[test]
     fn test_counting_bloom_insert_remove() {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
-        
+
         filter.insert("test1");
         filter.insert("test2");
         assert!(filter.contains("test1"));
         assert!(filter.contains("test2"));
-        
+
         filter.remove("test1").unwrap();
         assert!(!filter.contains("test1"));
         assert!(filter.contains("test2"));

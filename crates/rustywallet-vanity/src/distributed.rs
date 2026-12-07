@@ -193,7 +193,8 @@ impl SearchCoordinator {
     ///
     /// Returns `true` if this result contains the winning match.
     pub fn submit_result(&self, result: &WorkResult) -> bool {
-        self.total_checked.fetch_add(result.keys_checked, Ordering::Relaxed);
+        self.total_checked
+            .fetch_add(result.keys_checked, Ordering::Relaxed);
 
         if result.found {
             self.found.store(true, Ordering::Relaxed);
@@ -277,10 +278,11 @@ impl SearchWorker {
 
             // Generate and check a batch
             let batch_size = 1000.min((work.key_count as u64 - checked) as usize);
-            
+
             for _ in 0..batch_size {
                 let key = PrivateKey::random();
-                let address = address_type.derive_address(&key, work.testnet)
+                let address = address_type
+                    .derive_address(&key, work.testnet)
                     .map_err(VanityError::AddressError)?;
 
                 if pattern.matches(&address, !work.case_insensitive) {
@@ -300,7 +302,12 @@ impl SearchWorker {
         }
 
         let duration_ms = start.elapsed().as_millis() as u64;
-        Ok(WorkResult::not_found(work.id, &self.id, checked, duration_ms))
+        Ok(WorkResult::not_found(
+            work.id,
+            &self.id,
+            checked,
+            duration_ms,
+        ))
     }
 }
 
@@ -351,12 +358,10 @@ where
     use std::sync::mpsc;
     use std::thread;
 
-    let coordinator = Arc::new(SearchCoordinator::new(
-        pattern,
-        address_type,
-        case_insensitive,
-        testnet,
-    ).keys_per_unit(config.keys_per_unit));
+    let coordinator = Arc::new(
+        SearchCoordinator::new(pattern, address_type, case_insensitive, testnet)
+            .keys_per_unit(config.keys_per_unit),
+    );
 
     let (tx, rx) = mpsc::channel::<WorkResult>();
     let mut handles = Vec::new();
@@ -461,8 +466,8 @@ mod tests {
 
     #[test]
     fn test_coordinator_work_distribution() {
-        let coord = SearchCoordinator::new("1A", AddressType::P2PKH, false, false)
-            .keys_per_unit(1000);
+        let coord =
+            SearchCoordinator::new("1A", AddressType::P2PKH, false, false).keys_per_unit(1000);
 
         let work1 = coord.next_work_unit().unwrap();
         let work2 = coord.next_work_unit().unwrap();

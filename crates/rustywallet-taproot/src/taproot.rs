@@ -79,7 +79,7 @@ impl TaprootOutput {
     pub fn from_output_key(output_key: XOnlyPublicKey) -> Self {
         Self {
             output_key,
-            parity: Parity::Even, // Unknown, default to even
+            parity: Parity::Even,     // Unknown, default to even
             internal_key: output_key, // Unknown, use output key
             merkle_root: None,
         }
@@ -96,8 +96,8 @@ impl TaprootOutput {
 
     /// Get the bech32m address
     pub fn address(&self, network: Network) -> Result<String, TaprootError> {
-        let hrp = Hrp::parse(network.hrp())
-            .map_err(|e| TaprootError::InvalidScript(e.to_string()))?;
+        let hrp =
+            Hrp::parse(network.hrp()).map_err(|e| TaprootError::InvalidScript(e.to_string()))?;
 
         // Witness version 1 + 32-byte key
         let mut data = Vec::with_capacity(33);
@@ -116,8 +116,8 @@ impl TaprootOutput {
 
 /// Parse a P2TR address
 pub fn parse_address(address: &str) -> Result<XOnlyPublicKey, TaprootError> {
-    let (_hrp, version, program) = bech32::segwit::decode(address)
-        .map_err(|e| TaprootError::InvalidScript(e.to_string()))?;
+    let (_hrp, version, program) =
+        bech32::segwit::decode(address).map_err(|e| TaprootError::InvalidScript(e.to_string()))?;
 
     // Check witness version
     if version != bech32::segwit::VERSION_1 {
@@ -157,10 +157,9 @@ mod tests {
     fn get_test_internal_key() -> XOnlyPublicKey {
         let secp = Secp256k1::new();
         let secret = [
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x01,
         ];
         let sk = SecretKey::from_slice(&secret).unwrap();
         let pk = sk.public_key(&secp);
@@ -238,7 +237,9 @@ mod tests {
         let address = output.address(Network::Mainnet).unwrap();
 
         assert!(is_p2tr_address(&address));
-        assert!(!is_p2tr_address("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")); // P2WPKH
+        assert!(!is_p2tr_address(
+            "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        )); // P2WPKH
         assert!(!is_p2tr_address("invalid"));
     }
 }

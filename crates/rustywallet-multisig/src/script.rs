@@ -97,7 +97,7 @@ pub fn parse_multisig_script(script: &[u8]) -> Option<(u8, u8, Vec<[u8; 33]>)> {
 
     while pos < script.len() {
         let byte = script[pos];
-        
+
         // Check if this is OP_N (end of pubkeys)
         if (opcodes::OP_1..=opcodes::OP_16).contains(&byte) {
             break;
@@ -187,7 +187,7 @@ mod tests {
     fn test_p2sh_script_pubkey() {
         let hash = [0xab; 20];
         let script = build_p2sh_script_pubkey(&hash);
-        
+
         assert_eq!(script.len(), 23);
         assert_eq!(script[0], opcodes::OP_HASH160);
         assert_eq!(script[1], 20);
@@ -198,7 +198,7 @@ mod tests {
     fn test_p2wsh_script_pubkey() {
         let hash = [0xcd; 32];
         let script = build_p2wsh_script_pubkey(&hash);
-        
+
         assert_eq!(script.len(), 34);
         assert_eq!(script[0], opcodes::OP_0);
         assert_eq!(script[1], 32);

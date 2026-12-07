@@ -184,7 +184,7 @@ mod tests {
         use rustywallet_keys::private_key::PrivateKey;
 
         let key = PrivateKey::random();
-        let pk: [u8; 33] = key.public_key().to_compressed().try_into().unwrap();
+        let pk: [u8; 33] = key.public_key().to_compressed();
 
         let label = Label::new(1);
         let labeled = label.apply_to_pubkey(&pk).unwrap();

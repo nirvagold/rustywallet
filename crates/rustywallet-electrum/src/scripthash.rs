@@ -72,8 +72,7 @@ mod tests {
     #[test]
     fn test_p2pkh_address() {
         // Satoshi's genesis address
-        let scripthash =
-            address_to_scripthash("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa").unwrap();
+        let scripthash = address_to_scripthash("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa").unwrap();
         assert_eq!(scripthash.len(), 64);
         // Known scripthash for this address
         assert_eq!(
@@ -85,8 +84,7 @@ mod tests {
     #[test]
     fn test_p2sh_address() {
         // Example P2SH address
-        let scripthash =
-            address_to_scripthash("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy").unwrap();
+        let scripthash = address_to_scripthash("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy").unwrap();
         assert_eq!(scripthash.len(), 64);
     }
 
@@ -101,10 +99,9 @@ mod tests {
     #[test]
     fn test_p2tr_address() {
         // Example Taproot address
-        let scripthash = address_to_scripthash(
-            "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297",
-        )
-        .unwrap();
+        let scripthash =
+            address_to_scripthash("bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297")
+                .unwrap();
         assert_eq!(scripthash.len(), 64);
     }
 

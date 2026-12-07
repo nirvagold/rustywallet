@@ -113,9 +113,10 @@ impl DkgParticipant {
 
     /// Execute Round 2: Generate shares for all participants.
     pub fn round2(&self) -> Result<Vec<Round2Package>> {
-        let poly = self.polynomial.as_ref().ok_or_else(|| {
-            FrostError::DkgError("Round 1 not completed".into())
-        })?;
+        let poly = self
+            .polynomial
+            .as_ref()
+            .ok_or_else(|| FrostError::DkgError("Round 1 not completed".into()))?;
 
         let mut packages = Vec::with_capacity(self.num_participants);
 
@@ -136,13 +137,18 @@ impl DkgParticipant {
     /// Receive Round 2 package (share) from another participant.
     pub fn receive_round2(&mut self, package: Round2Package) -> Result<()> {
         // Verify the share against sender's commitments
-        let sender_package = self.round1_packages.get(&package.sender.value())
-            .ok_or_else(|| FrostError::MissingData(format!(
-                "No Round 1 package from {}",
-                package.sender
-            )))?;
+        let sender_package = self
+            .round1_packages
+            .get(&package.sender.value())
+            .ok_or_else(|| {
+                FrostError::MissingData(format!("No Round 1 package from {}", package.sender))
+            })?;
 
-        let valid = verify_share(&package.share, &package.receiver, &sender_package.commitments)?;
+        let valid = verify_share(
+            &package.share,
+            &package.receiver,
+            &sender_package.commitments,
+        )?;
         if !valid {
             return Err(FrostError::MaliciousParticipant(format!(
                 "Invalid share from {}",
@@ -150,7 +156,8 @@ impl DkgParticipant {
             )));
         }
 
-        self.received_shares.insert(package.sender.value(), package.share);
+        self.received_shares
+            .insert(package.sender.value(), package.share);
         Ok(())
     }
 
@@ -180,15 +187,18 @@ impl DkgParticipant {
         // Compute group public key (sum of all constant term commitments)
         let mut group_pk: Option<PublicKey> = None;
         for package in self.round1_packages.values() {
-            let commitment = package.verification_share_commitment()
+            let commitment = package
+                .verification_share_commitment()
                 .ok_or_else(|| FrostError::InvalidCommitment("Empty commitments".into()))?;
             let pk = PublicKey::from_slice(commitment)
                 .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
             group_pk = match group_pk {
                 None => Some(pk),
-                Some(acc) => Some(acc.combine(&pk)
-                    .map_err(|e| FrostError::CryptoError(e.to_string()))?),
+                Some(acc) => Some(
+                    acc.combine(&pk)
+                        .map_err(|e| FrostError::CryptoError(e.to_string()))?,
+                ),
             };
         }
 
@@ -212,11 +222,8 @@ impl DkgParticipant {
             self.num_participants,
         );
 
-        let public_key_package = PublicKeyPackage::new(
-            verification_shares,
-            group_public_key,
-            self.threshold,
-        );
+        let public_key_package =
+            PublicKeyPackage::new(verification_shares, group_public_key, self.threshold);
 
         Ok((key_package, public_key_package))
     }
@@ -244,21 +251,25 @@ fn compute_verification_share(
             // C_j^(x^j)
             let x_power_sk = SecretKey::from_slice(&x_power)
                 .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-            let scaled = c_j.mul_tweak(&secp, &x_power_sk.into())
+            let scaled = c_j
+                .mul_tweak(&secp, &x_power_sk.into())
                 .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
             term = match term {
                 None => Some(scaled),
-                Some(acc) => Some(acc.combine(&scaled)
-                    .map_err(|e| FrostError::CryptoError(e.to_string()))?),
+                Some(acc) => Some(
+                    acc.combine(&scaled)
+                        .map_err(|e| FrostError::CryptoError(e.to_string()))?,
+                ),
             };
 
             // x_power = x_power * x
-            let x_sk = SecretKey::from_slice(&x)
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+            let x_sk =
+                SecretKey::from_slice(&x).map_err(|e| FrostError::CryptoError(e.to_string()))?;
             let x_power_sk = SecretKey::from_slice(&x_power)
                 .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-            x_power = x_power_sk.mul_tweak(&x_sk.into())
+            x_power = x_power_sk
+                .mul_tweak(&x_sk.into())
                 .map_err(|e| FrostError::CryptoError(e.to_string()))?
                 .secret_bytes();
         }
@@ -267,8 +278,10 @@ fn compute_verification_share(
 
         result = match result {
             None => Some(term),
-            Some(acc) => Some(acc.combine(&term)
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?),
+            Some(acc) => Some(
+                acc.combine(&term)
+                    .map_err(|e| FrostError::CryptoError(e.to_string()))?,
+            ),
         };
     }
 
@@ -288,12 +301,11 @@ fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok(*a);
     }
 
-    let sk_a = SecretKey::from_slice(a)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let sk_b = SecretKey::from_slice(b)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-    let result = sk_a.add_tweak(&sk_b.into())
+    let result = sk_a
+        .add_tweak(&sk_b.into())
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     Ok(result.secret_bytes())
@@ -309,9 +321,12 @@ mod tests {
         let num_participants = 3;
 
         // Create participants
-        let mut p1 = DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
-        let mut p2 = DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
-        let mut p3 = DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
+        let mut p1 =
+            DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
+        let mut p2 =
+            DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
+        let mut p3 =
+            DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
 
         // Round 1
         let r1_p1 = p1.round1().unwrap();

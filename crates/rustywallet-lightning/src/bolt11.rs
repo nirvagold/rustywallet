@@ -27,7 +27,7 @@ impl Bolt11Invoice {
     /// For full BOLT11 compliance, consider using a dedicated library.
     pub fn parse(invoice: &str) -> Result<Self, LightningError> {
         let invoice = invoice.to_lowercase();
-        
+
         // Check prefix
         if !invoice.starts_with("ln") {
             return Err(LightningError::InvalidInvoice(
@@ -36,12 +36,12 @@ impl Bolt11Invoice {
         }
 
         // Extract HRP (everything before '1')
-        let separator_pos = invoice.rfind('1').ok_or_else(|| {
-            LightningError::InvalidInvoice("Missing separator '1'".into())
-        })?;
+        let separator_pos = invoice
+            .rfind('1')
+            .ok_or_else(|| LightningError::InvalidInvoice("Missing separator '1'".into()))?;
 
         let hrp = invoice[..separator_pos].to_string();
-        
+
         // Determine network from HRP
         let network = if hrp.starts_with("lnbc") {
             Network::Mainnet
@@ -104,11 +104,11 @@ impl Bolt11Invoice {
         // Parse amount with multiplier
         let (num_str, multiplier) = if let Some(last) = amount_str.chars().last() {
             match last {
-                'm' => (&amount_str[..amount_str.len()-1], 100_000_000u64), // milli-BTC
-                'u' => (&amount_str[..amount_str.len()-1], 100_000u64),     // micro-BTC
-                'n' => (&amount_str[..amount_str.len()-1], 100u64),         // nano-BTC
-                'p' => (&amount_str[..amount_str.len()-1], 1u64),           // pico-BTC (0.1 msat)
-                _ => (amount_str, 100_000_000_000u64),                       // BTC
+                'm' => (&amount_str[..amount_str.len() - 1], 100_000_000u64), // milli-BTC
+                'u' => (&amount_str[..amount_str.len() - 1], 100_000u64),     // micro-BTC
+                'n' => (&amount_str[..amount_str.len() - 1], 100u64),         // nano-BTC
+                'p' => (&amount_str[..amount_str.len() - 1], 1u64),           // pico-BTC (0.1 msat)
+                _ => (amount_str, 100_000_000_000u64),                        // BTC
             }
         } else {
             return Ok(None);
@@ -157,7 +157,7 @@ impl Bolt11Invoice {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        
+
         now > self.data.timestamp + self.data.expiry
     }
 
@@ -291,9 +291,9 @@ impl InvoiceBuilder {
     /// Note: This creates the invoice data structure but does not
     /// encode it to a full BOLT11 string (which requires signing).
     pub fn build(self) -> Result<InvoiceData, LightningError> {
-        let payment_hash = self.payment_hash.ok_or_else(|| {
-            LightningError::InvalidInvoice("Payment hash is required".into())
-        })?;
+        let payment_hash = self
+            .payment_hash
+            .ok_or_else(|| LightningError::InvalidInvoice("Payment hash is required".into()))?;
 
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -324,7 +324,7 @@ mod tests {
     fn test_parse_mainnet_invoice() {
         // Simple mainnet invoice prefix
         let invoice = "lnbc1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygshp58yjmdan79s6qqdhdzgynm4zwqd5d7xmw5fk98klysy043l2ahrqspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq9qrsgq357wnc5r2ueh7ck6q93dj32dlqnls087fxdwk8qakdyafkq3yap9us6v52vjjsrvywa6rt52cm9r9zqt8r2t7mlcwspyetp5h2tztugp9lfyql";
-        
+
         let parsed = Bolt11Invoice::parse(invoice).unwrap();
         assert_eq!(parsed.network(), Network::Mainnet);
     }
@@ -339,11 +339,17 @@ mod tests {
     #[test]
     fn test_parse_amount() {
         // 1 mBTC = 100,000,000 msat
-        assert_eq!(Bolt11Invoice::parse_amount("lnbc1m").unwrap(), Some(100_000_000));
-        
+        assert_eq!(
+            Bolt11Invoice::parse_amount("lnbc1m").unwrap(),
+            Some(100_000_000)
+        );
+
         // 1 uBTC = 100,000 msat
-        assert_eq!(Bolt11Invoice::parse_amount("lnbc1u").unwrap(), Some(100_000));
-        
+        assert_eq!(
+            Bolt11Invoice::parse_amount("lnbc1u").unwrap(),
+            Some(100_000)
+        );
+
         // 1 nBTC = 100 msat
         assert_eq!(Bolt11Invoice::parse_amount("lnbc1n").unwrap(), Some(100));
     }

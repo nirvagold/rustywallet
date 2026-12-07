@@ -63,11 +63,13 @@ impl CoinJoinSession {
     fn generate_session_id() -> [u8; 32] {
         use sha2::Sha256;
         let mut hasher = Sha256::new();
-        hasher.update(std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-            .to_le_bytes());
+        hasher.update(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+                .to_le_bytes(),
+        );
         let result = hasher.finalize();
         let mut id = [0u8; 32];
         id.copy_from_slice(&result);
@@ -127,9 +129,7 @@ impl CoinJoinSession {
 
         // Check for duplicate
         if self.participants.iter().any(|p| p.id == participant.id) {
-            return Err(CoinJoinError::InvalidParticipant(
-                "Already joined".into(),
-            ));
+            return Err(CoinJoinError::InvalidParticipant("Already joined".into()));
         }
 
         self.participants.push(participant.clone());
@@ -193,7 +193,8 @@ impl CoinJoinSession {
             ));
         }
 
-        self.signatures.push((participant_id.to_string(), signature));
+        self.signatures
+            .push((participant_id.to_string(), signature));
 
         // Check if all signatures collected
         if self.signatures.len() == self.participants.len() {
@@ -270,10 +271,7 @@ impl From<&CoinJoinSession> for SessionAnnouncement {
 }
 
 /// Verify a participant's commitment.
-pub fn verify_commitment(
-    participant: &Participant,
-    commitment: &[u8; 32],
-) -> bool {
+pub fn verify_commitment(participant: &Participant, commitment: &[u8; 32]) -> bool {
     let computed = compute_commitment(participant);
     &computed == commitment
 }
@@ -330,8 +328,12 @@ mod tests {
     fn test_session_ready() {
         let mut session = CoinJoinSession::new(50_000);
 
-        session.join(create_test_participant("alice", 100_000)).unwrap();
-        let response = session.join(create_test_participant("bob", 100_000)).unwrap();
+        session
+            .join(create_test_participant("alice", 100_000))
+            .unwrap();
+        let response = session
+            .join(create_test_participant("bob", 100_000))
+            .unwrap();
 
         assert!(response.ready);
         assert_eq!(session.state(), SessionState::Ready);
@@ -341,8 +343,12 @@ mod tests {
     fn test_build_transaction() {
         let mut session = CoinJoinSession::new(50_000);
 
-        session.join(create_test_participant("alice", 100_000)).unwrap();
-        session.join(create_test_participant("bob", 100_000)).unwrap();
+        session
+            .join(create_test_participant("alice", 100_000))
+            .unwrap();
+        session
+            .join(create_test_participant("bob", 100_000))
+            .unwrap();
 
         let tx = session.build_transaction().unwrap();
         assert_eq!(tx.participant_count, 2);
@@ -353,8 +359,12 @@ mod tests {
     fn test_submit_signatures() {
         let mut session = CoinJoinSession::new(50_000);
 
-        session.join(create_test_participant("alice", 100_000)).unwrap();
-        session.join(create_test_participant("bob", 100_000)).unwrap();
+        session
+            .join(create_test_participant("alice", 100_000))
+            .unwrap();
+        session
+            .join(create_test_participant("bob", 100_000))
+            .unwrap();
         session.build_transaction().unwrap();
 
         session.submit_signature("alice", vec![1, 2, 3]).unwrap();
@@ -371,7 +381,10 @@ mod tests {
         let poor = create_test_participant("poor", 10_000);
         let result = session.join(poor);
 
-        assert!(matches!(result, Err(CoinJoinError::InsufficientFunds { .. })));
+        assert!(matches!(
+            result,
+            Err(CoinJoinError::InsufficientFunds { .. })
+        ));
     }
 
     #[test]

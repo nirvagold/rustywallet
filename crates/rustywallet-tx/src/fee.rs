@@ -40,13 +40,13 @@ pub fn estimate_vsize(
     num_p2wpkh_inputs: usize,
     num_outputs: usize,
 ) -> usize {
-    let input_size = num_p2pkh_inputs * input_vsize::P2PKH
-        + num_p2wpkh_inputs * input_vsize::P2WPKH;
+    let input_size =
+        num_p2pkh_inputs * input_vsize::P2PKH + num_p2wpkh_inputs * input_vsize::P2WPKH;
     let output_size = num_outputs * output_size::P2PKH; // Assume P2PKH outputs
-    
+
     let has_segwit = num_p2wpkh_inputs > 0;
     let overhead = TX_OVERHEAD + if has_segwit { SEGWIT_OVERHEAD } else { 0 };
-    
+
     overhead + input_size + output_size
 }
 

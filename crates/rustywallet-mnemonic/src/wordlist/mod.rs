@@ -188,14 +188,23 @@ mod tests {
 
     #[test]
     fn test_detect_from_word() {
-        assert_eq!(Language::detect_from_word("abandon"), Some(Language::English));
+        assert_eq!(
+            Language::detect_from_word("abandon"),
+            Some(Language::English)
+        );
         // Use actual words from wordlists to avoid Unicode normalization issues
         let jp_word = Language::Japanese.get_word(0).unwrap();
-        assert_eq!(Language::detect_from_word(jp_word), Some(Language::Japanese));
+        assert_eq!(
+            Language::detect_from_word(jp_word),
+            Some(Language::Japanese)
+        );
         let sp_word = Language::Spanish.get_word(0).unwrap();
         assert_eq!(Language::detect_from_word(sp_word), Some(Language::Spanish));
         let cn_word = Language::ChineseSimplified.get_word(0).unwrap();
-        assert_eq!(Language::detect_from_word(cn_word), Some(Language::ChineseSimplified));
+        assert_eq!(
+            Language::detect_from_word(cn_word),
+            Some(Language::ChineseSimplified)
+        );
         let kr_word = Language::Korean.get_word(0).unwrap();
         assert_eq!(Language::detect_from_word(kr_word), Some(Language::Korean));
         assert_eq!(Language::detect_from_word("notaword"), None);
@@ -204,7 +213,10 @@ mod tests {
     #[test]
     fn test_detect_from_phrase() {
         let english_phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-        assert_eq!(Language::detect_from_phrase(english_phrase), Some(Language::English));
+        assert_eq!(
+            Language::detect_from_phrase(english_phrase),
+            Some(Language::English)
+        );
     }
 
     #[test]

@@ -281,7 +281,6 @@ impl ExtendedPrivateKey {
     }
 }
 
-
 impl Clone for ExtendedPrivateKey {
     fn clone(&self) -> Self {
         Self {
@@ -600,15 +599,15 @@ mod tests {
     fn test_public_key_derivation_consistency() {
         let seed = get_test_seed_64();
         let master = ExtendedPrivateKey::from_seed(&seed, Network::Mainnet).unwrap();
-        
+
         // Derive child private key then get public
         let child_priv = master.derive_child(0).unwrap();
         let pub_from_priv = child_priv.extended_public_key();
-        
+
         // Derive child public key directly
         let master_pub = master.extended_public_key();
         let pub_direct = master_pub.derive_child(0).unwrap();
-        
+
         assert_eq!(pub_from_priv.to_xpub(), pub_direct.to_xpub());
     }
 }

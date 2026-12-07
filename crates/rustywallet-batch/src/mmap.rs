@@ -185,7 +185,9 @@ impl MmapWriter {
         let file = OpenOptions::new()
             .write(true)
             .open(&self.path)
-            .map_err(|e| BatchError::io_error(format!("Failed to open file for truncate: {}", e)))?;
+            .map_err(|e| {
+                BatchError::io_error(format!("Failed to open file for truncate: {}", e))
+            })?;
 
         file.set_len(self.position as u64)
             .map_err(|e| BatchError::io_error(format!("Failed to truncate file: {}", e)))?;

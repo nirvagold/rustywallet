@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn test_key_path_workflow() {
-        let (secret, internal_key) = get_test_keypair();
+        let (_secret, internal_key) = get_test_keypair();
 
         // Create output
         let output = TaprootOutput::key_path_only(internal_key).unwrap();

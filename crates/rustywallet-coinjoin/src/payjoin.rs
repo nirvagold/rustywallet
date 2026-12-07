@@ -129,7 +129,10 @@ impl PayJoinReceiver {
     pub fn verify_proposal(&self, request: &PayJoinRequest) -> Result<()> {
         // Check receiver inputs are from our UTXOs
         for input in &request.receiver_inputs {
-            let found = self.utxos.iter().any(|u| u.txid == input.txid && u.vout == input.vout);
+            let found = self
+                .utxos
+                .iter()
+                .any(|u| u.txid == input.txid && u.vout == input.vout);
             if !found {
                 return Err(CoinJoinError::VerificationFailed(
                     "Unknown input in proposal".into(),
@@ -309,7 +312,9 @@ mod tests {
 
         let mut request = PayJoinRequest::new("cHNidP8...".into());
         request.add_input(InputRef::from_outpoint([1u8; 32], 0, 50_000));
-        request.outputs.push(OutputDef::new(140_000, vec![0x00, 0x14]));
+        request
+            .outputs
+            .push(OutputDef::new(140_000, vec![0x00, 0x14]));
 
         let proposal = sender.process_request(&request).unwrap();
         assert_eq!(proposal.input_count(), 2);

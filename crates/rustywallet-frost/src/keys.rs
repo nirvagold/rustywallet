@@ -203,7 +203,9 @@ impl PublicKeyPackage {
 
     /// Get verification share for a participant.
     pub fn verification_share(&self, id: Identifier) -> Option<&VerificationShare> {
-        self.verification_shares.iter().find(|vs| vs.identifier == id)
+        self.verification_shares
+            .iter()
+            .find(|vs| vs.identifier == id)
     }
 }
 
@@ -238,14 +240,7 @@ mod tests {
         let secp = Secp256k1::new();
         let pk = PublicKey::from_secret_key(&secp, &sk);
 
-        let kp = KeyPackage::new(
-            id,
-            sk.secret_bytes(),
-            pk.serialize(),
-            pk.serialize(),
-            2,
-            3,
-        );
+        let kp = KeyPackage::new(id, sk.secret_bytes(), pk.serialize(), pk.serialize(), 2, 3);
 
         assert_eq!(kp.identifier(), id);
         assert_eq!(kp.threshold(), 2);

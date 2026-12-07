@@ -80,7 +80,9 @@ impl Psbt {
         sig_bytes.push(sighash.to_u32() as u8);
 
         // Add to partial signatures
-        self.inputs[index].partial_sigs.insert(pubkey_bytes.to_vec(), sig_bytes);
+        self.inputs[index]
+            .partial_sigs
+            .insert(pubkey_bytes.to_vec(), sig_bytes);
 
         // Set sighash type if not already set
         if self.inputs[index].sighash_type.is_none() {
@@ -186,9 +188,15 @@ impl Psbt {
         script: &[u8],
         sighash: PsbtSighashType,
     ) -> Result<[u8; 32], PsbtError> {
-        let tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
         let input = &self.inputs[index];
-        let value = input.witness_utxo.as_ref()
+        let value = input
+            .witness_utxo
+            .as_ref()
             .ok_or(PsbtError::MissingUtxo(index))?
             .value;
 
@@ -207,7 +215,10 @@ impl Psbt {
         preimage.extend_from_slice(&hash_prevouts);
 
         // 3. hashSequence
-        let hash_sequence = if sighash.to_u32() & 0x80 == 0 && sighash != PsbtSighashType::Single && sighash != PsbtSighashType::None {
+        let hash_sequence = if sighash.to_u32() & 0x80 == 0
+            && sighash != PsbtSighashType::Single
+            && sighash != PsbtSighashType::None
+        {
             self.hash_sequence()?
         } else {
             [0u8; 32]
@@ -264,7 +275,11 @@ impl Psbt {
     ) -> Result<[u8; 32], PsbtError> {
         // For legacy, we need to modify the transaction
         // This is a simplified implementation
-        let tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
 
         let mut modified_tx = tx.clone();
 
@@ -301,7 +316,11 @@ impl Psbt {
 
     /// Hash all outputs
     fn hash_outputs(&self) -> Result<[u8; 32], PsbtError> {
-        let tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
         // Extract outputs from transaction
         // This is simplified - would need proper tx parsing
         let outputs_data = extract_outputs_data(tx)?;
@@ -310,7 +329,11 @@ impl Psbt {
 
     /// Hash single output
     fn hash_single_output(&self, index: usize) -> Result<[u8; 32], PsbtError> {
-        let tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
         let output_data = extract_single_output_data(tx, index)?;
         Ok(double_sha256(&output_data))
     }
@@ -328,7 +351,11 @@ impl Psbt {
         }
 
         // PSBT v0 - extract from unsigned tx
-        let tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
         extract_outpoint(tx, index)
     }
 
@@ -342,7 +369,11 @@ impl Psbt {
         }
 
         // PSBT v0 - extract from unsigned tx
-        let tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
         extract_sequence(tx, index)
     }
 
@@ -354,7 +385,11 @@ impl Psbt {
         }
 
         // PSBT v0 - extract from unsigned tx
-        let tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
         if tx.len() < 4 {
             return Err(PsbtError::InvalidFormat("Transaction too short".into()));
         }

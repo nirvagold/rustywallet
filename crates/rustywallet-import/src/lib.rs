@@ -51,45 +51,65 @@
 //! let result = import_wallet_auto(json);
 //! ```
 
+pub mod descriptor;
 pub mod error;
 pub mod types;
-pub mod descriptor;
 pub mod wallet_format;
 
-mod wif;
+mod bip38;
+mod detect;
 mod hex_import;
 mod mini_key;
 mod mnemonic_import;
-mod bip38;
-mod detect;
+mod wif;
 
 pub use error::{ImportError, Result};
-pub use types::{ImportFormat, ImportResult, ImportMetadata};
+pub use types::{ImportFormat, ImportMetadata, ImportResult};
 
-pub use wif::import_wif;
+pub use bip38::import_bip38;
+pub use descriptor::{
+    import_descriptor, import_taproot_descriptor, is_descriptor, DescriptorImport, ExtractedKey,
+    KeyType,
+};
+pub use detect::{detect_format, import_any};
 pub use hex_import::import_hex;
 pub use mini_key::import_mini_key;
-pub use mnemonic_import::{import_mnemonic, MnemonicImport, paths};
-pub use bip38::import_bip38;
-pub use detect::{detect_format, import_any};
-pub use descriptor::{import_descriptor, import_taproot_descriptor, is_descriptor, DescriptorImport, ExtractedKey, KeyType};
+pub use mnemonic_import::{import_mnemonic, paths, MnemonicImport};
 pub use wallet_format::{
-    import_wallet_auto, import_electrum_wallet, import_sparrow_wallet, import_bitcoin_core_wallet,
+    import_bitcoin_core_wallet, import_electrum_wallet, import_sparrow_wallet, import_wallet_auto,
     WalletFormat, WalletImport, WalletMetadata,
 };
+pub use wif::import_wif;
 
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
-        import_any, import_wif, import_hex, import_mini_key,
-        import_mnemonic, import_bip38, detect_format,
-        ImportError, ImportFormat, ImportResult, ImportMetadata,
-        MnemonicImport,
+        detect_format,
+        import_any,
+        import_bip38,
+        import_bitcoin_core_wallet,
         // Descriptor imports
-        import_descriptor, import_taproot_descriptor, is_descriptor,
-        DescriptorImport, ExtractedKey, KeyType,
+        import_descriptor,
+        import_electrum_wallet,
+        import_hex,
+        import_mini_key,
+        import_mnemonic,
+        import_sparrow_wallet,
+        import_taproot_descriptor,
         // Wallet format imports
-        import_wallet_auto, import_electrum_wallet, import_sparrow_wallet, import_bitcoin_core_wallet,
-        WalletFormat, WalletImport, WalletMetadata,
+        import_wallet_auto,
+        import_wif,
+        is_descriptor,
+        DescriptorImport,
+        ExtractedKey,
+        ImportError,
+        ImportFormat,
+        ImportMetadata,
+        ImportResult,
+        KeyType,
+        MnemonicImport,
+        WalletFormat,
+        WalletImport,
+        WalletMetadata,
     };
 }

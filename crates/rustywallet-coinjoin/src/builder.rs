@@ -170,7 +170,9 @@ impl CoinJoinBuilder {
                 let fees: Vec<u64> = self
                     .participants
                     .iter()
-                    .map(|p| (p.total_input() as f64 / total_input as f64 * total_fee as f64) as u64)
+                    .map(|p| {
+                        (p.total_input() as f64 / total_input as f64 * total_fee as f64) as u64
+                    })
                     .collect();
                 Ok(fees)
             }
@@ -351,7 +353,10 @@ mod tests {
         builder.set_output_amount(50_000);
 
         let result = builder.build();
-        assert!(matches!(result, Err(CoinJoinError::InsufficientFunds { .. })));
+        assert!(matches!(
+            result,
+            Err(CoinJoinError::InsufficientFunds { .. })
+        ));
     }
 
     #[test]

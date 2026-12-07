@@ -126,38 +126,34 @@
 //! assert_eq!(recovered, secret);
 //! ```
 
-pub mod error;
-pub mod config;
-pub mod script;
 pub mod address;
-pub mod signer;
 pub mod combiner;
-pub mod shamir;
-pub mod psbt;
-pub mod musig;
+pub mod config;
+pub mod error;
 pub mod frost;
+pub mod musig;
+pub mod psbt;
+pub mod script;
+pub mod shamir;
+pub mod signer;
 
-pub use error::{MultisigError, Result};
-pub use config::MultisigConfig;
-pub use address::{MultisigWallet, Network, hash160, sha256};
-pub use script::{build_multisig_script, parse_multisig_script};
-pub use signer::{sign_p2sh_multisig, sign_p2wsh_multisig, PartialSignature};
+pub use address::{hash160, sha256, MultisigWallet, Network};
 pub use combiner::{combine_signatures, CombinedSignatures};
-pub use shamir::{split_secret, combine_shares, ShamirShare};
+pub use config::MultisigConfig;
+pub use error::{MultisigError, Result};
+pub use frost::{FrostMultisig, FrostParticipant, FrostPsbtBuilder, FrostSigningRound};
+pub use musig::{musig_to_p2tr_address, MuSigKeyAgg};
 pub use psbt::{MultisigPsbtBuilder, PsbtPartialSig};
-pub use musig::{MuSigKeyAgg, musig_to_p2tr_address};
-pub use frost::{FrostMultisig, FrostSigningRound, FrostParticipant, FrostPsbtBuilder};
+pub use script::{build_multisig_script, parse_multisig_script};
+pub use shamir::{combine_shares, split_secret, ShamirShare};
+pub use signer::{sign_p2sh_multisig, sign_p2wsh_multisig, PartialSignature};
 
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
-        MultisigConfig, MultisigWallet, Network,
-        MultisigError, Result,
-        sign_p2sh_multisig, sign_p2wsh_multisig,
-        combine_signatures, CombinedSignatures,
-        split_secret, combine_shares, ShamirShare,
-        MultisigPsbtBuilder, PsbtPartialSig,
-        MuSigKeyAgg, musig_to_p2tr_address,
-        FrostMultisig, FrostSigningRound, FrostParticipant, FrostPsbtBuilder,
+        combine_shares, combine_signatures, musig_to_p2tr_address, sign_p2sh_multisig,
+        sign_p2wsh_multisig, split_secret, CombinedSignatures, FrostMultisig, FrostParticipant,
+        FrostPsbtBuilder, FrostSigningRound, MuSigKeyAgg, MultisigConfig, MultisigError,
+        MultisigPsbtBuilder, MultisigWallet, Network, PsbtPartialSig, Result, ShamirShare,
     };
 }

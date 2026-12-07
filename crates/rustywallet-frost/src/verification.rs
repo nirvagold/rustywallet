@@ -15,8 +15,8 @@ pub fn verify(
 
     // Get x-only public key
     let xonly = group_public_key.to_xonly()?;
-    let xonly_pk = XOnlyPublicKey::from_slice(&xonly)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let xonly_pk =
+        XOnlyPublicKey::from_slice(&xonly).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     // Create Schnorr signature
     let sig = schnorr::Signature::from_slice(&signature.to_bytes())
@@ -39,11 +39,7 @@ pub fn verify(
 }
 
 /// Verify a signature against raw x-only public key bytes.
-pub fn verify_raw(
-    signature: &Signature,
-    xonly_pubkey: &[u8; 32],
-    msg: &[u8; 32],
-) -> Result<bool> {
+pub fn verify_raw(signature: &Signature, xonly_pubkey: &[u8; 32], msg: &[u8; 32]) -> Result<bool> {
     let secp = Secp256k1::new();
 
     let xonly_pk = XOnlyPublicKey::from_slice(xonly_pubkey)

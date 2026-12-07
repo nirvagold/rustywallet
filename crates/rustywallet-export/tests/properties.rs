@@ -4,18 +4,17 @@
 
 use proptest::prelude::*;
 use rustywallet_export::descriptor::{
-    export_descriptor, export_pubkey_descriptor, export_descriptor_with_metadata,
-    DescriptorType, DescriptorOptions, compute_checksum, add_checksum,
+    add_checksum, compute_checksum, export_descriptor, export_descriptor_with_metadata,
+    export_pubkey_descriptor, DescriptorOptions, DescriptorType,
 };
 use rustywallet_import::descriptor::{import_descriptor, is_descriptor};
 use rustywallet_keys::prelude::PrivateKey;
 
 /// Generate a random valid private key
 fn arb_private_key() -> impl Strategy<Value = PrivateKey> {
-    any::<[u8; 32]>()
-        .prop_filter_map("valid private key", |bytes| {
-            PrivateKey::from_bytes(bytes).ok()
-        })
+    any::<[u8; 32]>().prop_filter_map("valid private key", |bytes| {
+        PrivateKey::from_bytes(bytes).ok()
+    })
 }
 
 /// Generate a random descriptor type
@@ -45,13 +44,13 @@ proptest! {
         // Export descriptor with checksum
         let options = DescriptorOptions::new().with_checksum(true);
         let exported = export_descriptor(&key, desc_type, options.clone()).unwrap();
-        
+
         // Verify it's recognized as a descriptor
         prop_assert!(is_descriptor(&exported), "Exported string should be recognized as descriptor");
-        
+
         // Import the descriptor
         let imported = import_descriptor(&exported).unwrap();
-        
+
         // Verify descriptor type matches
         let expected_type = match desc_type {
             DescriptorType::Pk => "pk",
@@ -64,10 +63,10 @@ proptest! {
             imported.descriptor_type, expected_type,
             "Descriptor type should match after round-trip"
         );
-        
+
         // Verify checksum was present
         prop_assert!(imported.checksum.is_some(), "Imported descriptor should have checksum");
-        
+
         // Re-export and verify consistency
         let re_exported = export_descriptor(&key, desc_type, options).unwrap();
         prop_assert_eq!(
@@ -84,10 +83,10 @@ proptest! {
     ) {
         let options = DescriptorOptions::new().with_checksum(false);
         let desc_without_checksum = export_descriptor(&key, desc_type, options).unwrap();
-        
+
         let checksum1 = compute_checksum(&desc_without_checksum);
         let checksum2 = compute_checksum(&desc_without_checksum);
-        
+
         prop_assert_eq!(&checksum1, &checksum2, "Checksum should be deterministic");
         prop_assert_eq!(checksum1.len(), 8, "Checksum should be 8 characters");
     }
@@ -100,12 +99,12 @@ proptest! {
     ) {
         let options = DescriptorOptions::new().with_checksum(false);
         let desc_without_checksum = export_descriptor(&key, desc_type, options).unwrap();
-        
+
         let with_checksum = add_checksum(&desc_without_checksum);
-        
+
         // Should contain # separator
         prop_assert!(with_checksum.contains('#'), "Should contain checksum separator");
-        
+
         // Should be importable
         let imported = import_descriptor(&with_checksum).unwrap();
         prop_assert!(imported.checksum.is_some(), "Should have valid checksum");
@@ -118,10 +117,10 @@ proptest! {
         desc_type in arb_descriptor_type(),
     ) {
         let options = DescriptorOptions::new().with_checksum(true);
-        
+
         let simple_export = export_descriptor(&key, desc_type, options.clone()).unwrap();
         let metadata_export = export_descriptor_with_metadata(&key, desc_type, options).unwrap();
-        
+
         prop_assert_eq!(
             simple_export, metadata_export.descriptor,
             "Simple export and metadata export should produce same descriptor"
@@ -139,22 +138,22 @@ proptest! {
         desc_type in arb_descriptor_type(),
     ) {
         use rustywallet_keys::public_key::PublicKeyFormat;
-        
+
         let pubkey = key.public_key();
         let pubkey_hex = pubkey.to_hex(PublicKeyFormat::Compressed);
-        
+
         let options = DescriptorOptions::new().with_checksum(true);
         let exported = export_pubkey_descriptor(&pubkey_hex, desc_type, options).unwrap();
-        
+
         // Import and verify
         let imported = import_descriptor(&exported).unwrap();
-        
+
         // Verify the key is present
         prop_assert!(
-            imported.keys.len() >= 1,
+            !imported.keys.is_empty(),
             "Should have at least one key extracted"
         );
-        
+
         // For non-wrapped types, verify key data matches
         if desc_type != DescriptorType::ShWpkh {
             prop_assert!(

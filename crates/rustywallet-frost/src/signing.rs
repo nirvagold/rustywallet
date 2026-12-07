@@ -102,7 +102,10 @@ pub fn sign(
     // Compute Lagrange coefficient
     let lambda = compute_lagrange_coefficient(
         &identifier,
-        &commitment_list.iter().map(|cs| cs.identifier).collect::<Vec<_>>(),
+        &commitment_list
+            .iter()
+            .map(|cs| cs.identifier)
+            .collect::<Vec<_>>(),
     )?;
 
     // Get nonce values
@@ -148,10 +151,9 @@ fn compute_group_commitment(
             .iter()
             .find(|(id, _)| *id == cs.identifier)
             .map(|(_, b)| b)
-            .ok_or_else(|| FrostError::MissingData(format!(
-                "No binding factor for {}",
-                cs.identifier
-            )))?;
+            .ok_or_else(|| {
+                FrostError::MissingData(format!("No binding factor for {}", cs.identifier))
+            })?;
 
         let d = PublicKey::from_slice(&cs.commitments.hiding)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
@@ -159,17 +161,21 @@ fn compute_group_commitment(
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         // R_i = D_i + E_i * rho_i
-        let binding_sk = SecretKey::from_slice(binding)
+        let binding_sk =
+            SecretKey::from_slice(binding).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let e_scaled = e
+            .mul_tweak(&secp, &binding_sk.into())
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let e_scaled = e.mul_tweak(&secp, &binding_sk.into())
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let r_i = d.combine(&e_scaled)
+        let r_i = d
+            .combine(&e_scaled)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         result = match result {
             None => Some(r_i),
-            Some(acc) => Some(acc.combine(&r_i)
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?),
+            Some(acc) => Some(
+                acc.combine(&r_i)
+                    .map_err(|e| FrostError::CryptoError(e.to_string()))?,
+            ),
         };
     }
 
@@ -178,11 +184,7 @@ fn compute_group_commitment(
 }
 
 /// Compute challenge hash using x-only keys.
-fn compute_challenge(
-    r_xonly: &[u8; 32],
-    p_xonly: &[u8; 32],
-    msg: &[u8],
-) -> Result<[u8; 32]> {
+fn compute_challenge(r_xonly: &[u8; 32], p_xonly: &[u8; 32], msg: &[u8]) -> Result<[u8; 32]> {
     // BIP340-style challenge: H(R || P || m)
     let tag = Sha256::digest(b"BIP0340/challenge");
     let mut hasher = Sha256::new();
@@ -214,7 +216,9 @@ pub fn compute_lagrange_coefficient(
     }
 
     if den == 0 {
-        return Err(FrostError::InvalidParticipant("Duplicate participant".into()));
+        return Err(FrostError::InvalidParticipant(
+            "Duplicate participant".into(),
+        ));
     }
 
     // Handle sign
@@ -225,14 +229,14 @@ pub fn compute_lagrange_coefficient(
     // Create scalar for numerator
     let mut result = [0u8; 32];
     result[24..32].copy_from_slice(&num.to_be_bytes());
-    let num_sk = SecretKey::from_slice(&result)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let num_sk =
+        SecretKey::from_slice(&result).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     // Create scalar for denominator and compute inverse
     let mut den_bytes = [0u8; 32];
     den_bytes[24..32].copy_from_slice(&den.to_be_bytes());
-    let den_sk = SecretKey::from_slice(&den_bytes)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let den_sk =
+        SecretKey::from_slice(&den_bytes).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     // Compute modular inverse of denominator
     let den_inv = scalar_inverse(&den_sk.secret_bytes())?;
@@ -259,12 +263,11 @@ pub fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok(*a);
     }
 
-    let sk_a = SecretKey::from_slice(a)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let sk_b = SecretKey::from_slice(b)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-    let result = sk_a.add_tweak(&sk_b.into())
+    let result = sk_a
+        .add_tweak(&sk_b.into())
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     Ok(result.secret_bytes())
@@ -278,12 +281,11 @@ pub fn scalar_mul(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok([0u8; 32]);
     }
 
-    let sk_a = SecretKey::from_slice(a)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let sk_b = SecretKey::from_slice(b)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-    let result = sk_a.mul_tweak(&sk_b.into())
+    let result = sk_a
+        .mul_tweak(&sk_b.into())
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     Ok(result.secret_bytes())
@@ -296,8 +298,7 @@ pub fn scalar_negate(a: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok(*a);
     }
 
-    let sk = SecretKey::from_slice(a)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
     Ok(sk.negate().secret_bytes())
 }
 
@@ -310,10 +311,9 @@ pub fn scalar_inverse(a: &[u8; 32]) -> Result<[u8; 32]> {
 
     // secp256k1 order n - 2
     let n_minus_2: [u8; 32] = [
-        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
-        0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B,
-        0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x3F,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFE, 0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36,
+        0x41, 0x3F,
     ];
 
     // Use square-and-multiply for a^(n-2)

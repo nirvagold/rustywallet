@@ -50,20 +50,20 @@ impl BloomFilter {
     pub fn new(expected_items: usize, false_positive_rate: f64) -> Self {
         let fpr = false_positive_rate.clamp(1e-15, 0.5); // Allow ultra-low FPR
         let n = expected_items.max(1) as f64;
-        
+
         // Optimal number of bits: m = -n * ln(p) / (ln(2)^2)
         let ln2_sq = std::f64::consts::LN_2 * std::f64::consts::LN_2;
         let num_bits = ((-n * fpr.ln()) / ln2_sq).ceil() as usize;
         let num_bits = num_bits.max(64);
-        
+
         // Optimal number of hash functions: k = (m/n) * ln(2)
         // Allow up to 50 hashes for ultra-low FPR
         let num_hashes = ((num_bits as f64 / n) * std::f64::consts::LN_2).ceil() as usize;
         let num_hashes = num_hashes.clamp(3, 50);
-        
+
         // Allocate bit array (using u64 chunks)
         let num_words = num_bits.div_ceil(64);
-        
+
         Self {
             bits: vec![0u64; num_words],
             num_bits,
@@ -84,7 +84,7 @@ impl BloomFilter {
         let num_bits = num_bits.max(64);
         let num_hashes = num_hashes.clamp(1, 16);
         let num_words = num_bits.div_ceil(64);
-        
+
         Self {
             bits: vec![0u64; num_words],
             num_bits,
@@ -101,12 +101,12 @@ impl BloomFilter {
         let data = item.as_ref();
         let h1 = fnv1a_64(data);
         let h2 = fnv1a_64_seeded(data, 0x9e3779b97f4a7c15); // Golden ratio
-        
+
         for i in 0..self.num_hashes {
             let pos = double_hash(h1, h2, i, self.num_bits);
             self.set_bit(pos);
         }
-        
+
         self.count += 1;
     }
 
@@ -119,14 +119,14 @@ impl BloomFilter {
         let data = item.as_ref();
         let h1 = fnv1a_64(data);
         let h2 = fnv1a_64_seeded(data, 0x9e3779b97f4a7c15);
-        
+
         for i in 0..self.num_hashes {
             let pos = double_hash(h1, h2, i, self.num_bits);
             if !self.get_bit(pos) {
                 return false;
             }
         }
-        
+
         true
     }
 
@@ -157,7 +157,11 @@ impl BloomFilter {
 
     /// Returns the estimated false positive rate based on current fill.
     pub fn estimated_fpr(&self) -> f64 {
-        let bits_set = self.bits.iter().map(|w| w.count_ones() as usize).sum::<usize>();
+        let bits_set = self
+            .bits
+            .iter()
+            .map(|w| w.count_ones() as usize)
+            .sum::<usize>();
         let fill_ratio = bits_set as f64 / self.num_bits as f64;
         fill_ratio.powi(self.num_hashes as i32)
     }
@@ -201,11 +205,11 @@ mod tests {
     #[test]
     fn test_insert_and_contains() {
         let mut bloom = BloomFilter::new(100, 0.01);
-        
+
         bloom.insert("test1");
         bloom.insert("test2");
         bloom.insert(b"binary_data");
-        
+
         assert!(bloom.contains("test1"));
         assert!(bloom.contains("test2"));
         assert!(bloom.contains(b"binary_data"));
@@ -217,7 +221,7 @@ mod tests {
         let mut bloom = BloomFilter::new(100, 0.01);
         bloom.insert("test");
         assert!(bloom.contains("test"));
-        
+
         bloom.clear();
         assert!(!bloom.contains("test"));
         assert_eq!(bloom.len(), 0);
@@ -234,16 +238,16 @@ mod tests {
     fn test_large_dataset() {
         let n = 100_000;
         let mut bloom = BloomFilter::new(n, 0.01);
-        
+
         for i in 0..n {
             bloom.insert(format!("addr_{}", i));
         }
-        
+
         // All inserted items should be found
         for i in 0..n {
             assert!(bloom.contains(format!("addr_{}", i)));
         }
-        
+
         assert_eq!(bloom.len(), n);
     }
 }

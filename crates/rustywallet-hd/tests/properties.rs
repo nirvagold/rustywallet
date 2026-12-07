@@ -3,8 +3,8 @@
 //! These tests verify correctness properties using proptest.
 
 use proptest::prelude::*;
-use rustywallet_hd::path::{DerivationPath, DerivationPathBuilder, ChildNumber, MAX_CHILD_INDEX};
-use rustywallet_hd::slip39::{Slip39, Slip39MultiGroup, GroupConfig, MAX_SHARES, MIN_THRESHOLD};
+use rustywallet_hd::path::{ChildNumber, DerivationPath, DerivationPathBuilder, MAX_CHILD_INDEX};
+use rustywallet_hd::slip39::{GroupConfig, Slip39, Slip39MultiGroup, MAX_SHARES, MIN_THRESHOLD};
 
 /// Strategy for generating valid child indices (0 to MAX_CHILD_INDEX)
 fn valid_index() -> impl Strategy<Value = u32> {
@@ -14,8 +14,8 @@ fn valid_index() -> impl Strategy<Value = u32> {
 /// Strategy for generating a ChildNumber
 fn arb_child_number() -> impl Strategy<Value = ChildNumber> {
     prop_oneof![
-        valid_index().prop_map(|i| ChildNumber::Normal(i)),
-        valid_index().prop_map(|i| ChildNumber::Hardened(i)),
+        valid_index().prop_map(ChildNumber::Normal),
+        valid_index().prop_map(ChildNumber::Hardened),
     ]
 }
 
@@ -132,14 +132,12 @@ proptest! {
     }
 }
 
-
 // ========== SLIP39 Property Tests ==========
 
 /// Strategy for generating valid threshold and share count pairs
 fn valid_slip39_params() -> impl Strategy<Value = (u8, u8)> {
-    (MIN_THRESHOLD..=MAX_SHARES).prop_flat_map(|threshold| {
-        (Just(threshold), threshold..=MAX_SHARES)
-    })
+    (MIN_THRESHOLD..=MAX_SHARES)
+        .prop_flat_map(|threshold| (Just(threshold), threshold..=MAX_SHARES))
 }
 
 /// Strategy for generating valid secrets (16-64 bytes)
@@ -149,9 +147,8 @@ fn valid_secret() -> impl Strategy<Value = Vec<u8>> {
 
 /// Strategy for generating valid group configurations
 fn valid_group_config() -> impl Strategy<Value = GroupConfig> {
-    valid_slip39_params().prop_map(|(threshold, share_count)| {
-        GroupConfig::new(threshold, share_count).unwrap()
-    })
+    valid_slip39_params()
+        .prop_map(|(threshold, share_count)| GroupConfig::new(threshold, share_count).unwrap())
 }
 
 /// Strategy for generating valid multi-group configurations
@@ -159,9 +156,8 @@ fn valid_multi_group_params() -> impl Strategy<Value = (u8, Vec<GroupConfig>)> {
     // Generate 1-4 groups
     prop::collection::vec(valid_group_config(), 1..=4).prop_flat_map(|groups| {
         let group_count = groups.len() as u8;
-        (MIN_THRESHOLD..=group_count).prop_map(move |group_threshold| {
-            (group_threshold, groups.clone())
-        })
+        (MIN_THRESHOLD..=group_count)
+            .prop_map(move |group_threshold| (group_threshold, groups.clone()))
     })
 }
 
@@ -180,10 +176,10 @@ proptest! {
     ) {
         let slip39 = Slip39::new(threshold, share_count).unwrap();
         let shares = slip39.split(&secret).unwrap();
-        
+
         // Verify we got the expected number of shares
         prop_assert_eq!(shares.len(), share_count as usize);
-        
+
         // Recover using exactly threshold shares
         let recovered = Slip39::combine(&shares[0..threshold as usize]).unwrap();
         prop_assert_eq!(secret, recovered);
@@ -197,12 +193,12 @@ proptest! {
     ) {
         let slip39 = Slip39::new(threshold, share_count).unwrap();
         let shares = slip39.split(&secret).unwrap();
-        
+
         // Try recovering with different subsets of threshold shares
         // Use first threshold shares
         let recovered1 = Slip39::combine(&shares[0..threshold as usize]).unwrap();
         prop_assert_eq!(&secret, &recovered1);
-        
+
         // Use last threshold shares (if different from first)
         if share_count > threshold {
             let start = (share_count - threshold) as usize;
@@ -219,7 +215,7 @@ proptest! {
     ) {
         let slip39 = Slip39::new(threshold, share_count).unwrap();
         let shares = slip39.split(&secret).unwrap();
-        
+
         for share in &shares {
             prop_assert!(share.validate(), "Share checksum validation failed");
         }
@@ -233,7 +229,7 @@ proptest! {
     ) {
         let slip39 = Slip39::new(threshold, share_count).unwrap();
         let shares = slip39.split(&secret).unwrap();
-        
+
         let identifier = shares[0].identifier;
         for share in &shares {
             prop_assert_eq!(share.identifier, identifier);
@@ -248,17 +244,17 @@ proptest! {
     ) {
         let multi = Slip39MultiGroup::new(group_threshold, groups.clone()).unwrap();
         let all_shares = multi.split(&secret).unwrap();
-        
+
         // Verify we got the expected number of groups
         prop_assert_eq!(all_shares.len(), groups.len());
-        
+
         // Collect enough shares from enough groups
         let mut combined_shares = Vec::new();
         for (group_idx, group_shares) in all_shares.iter().enumerate().take(group_threshold as usize) {
             let member_threshold = groups[group_idx].threshold as usize;
             combined_shares.extend(group_shares[0..member_threshold].iter().cloned());
         }
-        
+
         let recovered = Slip39MultiGroup::combine(&combined_shares).unwrap();
         prop_assert_eq!(secret, recovered);
     }
@@ -274,7 +270,7 @@ proptest! {
     ) {
         let slip39 = Slip39::new(threshold, share_count).unwrap();
         let shares = slip39.split(&secret).unwrap();
-        
+
         // Try to recover with fewer than threshold shares
         let insufficient = threshold as usize - 1;
         let result = Slip39::combine(&shares[0..insufficient]);

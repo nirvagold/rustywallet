@@ -283,9 +283,8 @@ impl VanityGenerator {
         attempts: &AtomicU64,
         found: &AtomicBool,
     ) -> Result<Option<(rustywallet_keys::prelude::PrivateKey, String, Pattern)>, VanityError> {
-        let result: Option<(rustywallet_keys::prelude::PrivateKey, String, Pattern)> = keys
-            .par_iter()
-            .find_map_any(|key| {
+        let result: Option<(rustywallet_keys::prelude::PrivateKey, String, Pattern)> =
+            keys.par_iter().find_map_any(|key| {
                 if found.load(Ordering::Relaxed) {
                     return None;
                 }

@@ -50,7 +50,6 @@ pub enum HdError {
     InvalidBip85ByteCount(usize),
 
     // ========== SLIP39 Errors ==========
-
     /// Invalid SLIP39 threshold
     #[error("Invalid SLIP39 threshold: {0} (must be 1-16 and <= share_count)")]
     InvalidSlip39Threshold(u8),

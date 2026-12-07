@@ -97,10 +97,10 @@ pub fn export_descriptor(
     options: DescriptorOptions,
 ) -> Result<String> {
     use rustywallet_keys::public_key::PublicKeyFormat;
-    
+
     let pubkey = key.public_key();
     let pubkey_hex = pubkey.to_hex(PublicKeyFormat::Compressed);
-    
+
     let descriptor = match desc_type {
         DescriptorType::Pk => format!("pk({})", pubkey_hex),
         DescriptorType::Pkh => format!("pkh({})", pubkey_hex),
@@ -108,7 +108,7 @@ pub fn export_descriptor(
         DescriptorType::ShWpkh => format!("sh(wpkh({}))", pubkey_hex),
         DescriptorType::Tr => format!("tr({})", pubkey_hex),
     };
-    
+
     if options.include_checksum {
         Ok(add_checksum(&descriptor))
     } else {
@@ -135,10 +135,10 @@ pub fn export_pubkey_descriptor(
     // Validate pubkey hex
     if !is_valid_pubkey_hex(pubkey_hex) {
         return Err(ExportError::InvalidKey(
-            "Invalid public key hex".to_string()
+            "Invalid public key hex".to_string(),
         ));
     }
-    
+
     let descriptor = match desc_type {
         DescriptorType::Pk => format!("pk({})", pubkey_hex),
         DescriptorType::Pkh => format!("pkh({})", pubkey_hex),
@@ -146,7 +146,7 @@ pub fn export_pubkey_descriptor(
         DescriptorType::ShWpkh => format!("sh(wpkh({}))", pubkey_hex),
         DescriptorType::Tr => format!("tr({})", pubkey_hex),
     };
-    
+
     if options.include_checksum {
         Ok(add_checksum(&descriptor))
     } else {
@@ -175,24 +175,27 @@ pub fn export_multisig_descriptor(
     options: DescriptorOptions,
 ) -> Result<String> {
     if threshold == 0 || threshold > pubkeys.len() {
-        return Err(ExportError::InvalidKey(
-            format!("Invalid threshold: {} of {}", threshold, pubkeys.len())
-        ));
+        return Err(ExportError::InvalidKey(format!(
+            "Invalid threshold: {} of {}",
+            threshold,
+            pubkeys.len()
+        )));
     }
-    
+
     // Validate all pubkeys
     for pubkey in pubkeys {
         if !is_valid_pubkey_hex(pubkey) {
-            return Err(ExportError::InvalidKey(
-                format!("Invalid public key hex: {}", pubkey)
-            ));
+            return Err(ExportError::InvalidKey(format!(
+                "Invalid public key hex: {}",
+                pubkey
+            )));
         }
     }
-    
+
     let func_name = if sorted { "sortedmulti" } else { "multi" };
     let keys_str = pubkeys.join(",");
     let descriptor = format!("{}({},{})", func_name, threshold, keys_str);
-    
+
     if options.include_checksum {
         Ok(add_checksum(&descriptor))
     } else {
@@ -222,30 +225,33 @@ pub fn export_wrapped_multisig_descriptor(
     options: DescriptorOptions,
 ) -> Result<String> {
     if threshold == 0 || threshold > pubkeys.len() {
-        return Err(ExportError::InvalidKey(
-            format!("Invalid threshold: {} of {}", threshold, pubkeys.len())
-        ));
+        return Err(ExportError::InvalidKey(format!(
+            "Invalid threshold: {} of {}",
+            threshold,
+            pubkeys.len()
+        )));
     }
-    
+
     // Validate all pubkeys
     for pubkey in pubkeys {
         if !is_valid_pubkey_hex(pubkey) {
-            return Err(ExportError::InvalidKey(
-                format!("Invalid public key hex: {}", pubkey)
-            ));
+            return Err(ExportError::InvalidKey(format!(
+                "Invalid public key hex: {}",
+                pubkey
+            )));
         }
     }
-    
+
     let func_name = if sorted { "sortedmulti" } else { "multi" };
     let keys_str = pubkeys.join(",");
     let inner = format!("{}({},{})", func_name, threshold, keys_str);
-    
+
     let descriptor = if witness {
         format!("wsh({})", inner)
     } else {
         format!("sh({})", inner)
     };
-    
+
     if options.include_checksum {
         Ok(add_checksum(&descriptor))
     } else {
@@ -273,10 +279,10 @@ pub fn export_descriptor_with_metadata(
     options: DescriptorOptions,
 ) -> Result<DescriptorExport> {
     use rustywallet_keys::public_key::PublicKeyFormat;
-    
+
     let pubkey = key.public_key();
     let pubkey_hex = pubkey.to_hex(PublicKeyFormat::Compressed);
-    
+
     let descriptor_without_checksum = match desc_type {
         DescriptorType::Pk => format!("pk({})", pubkey_hex),
         DescriptorType::Pkh => format!("pkh({})", pubkey_hex),
@@ -284,7 +290,7 @@ pub fn export_descriptor_with_metadata(
         DescriptorType::ShWpkh => format!("sh(wpkh({}))", pubkey_hex),
         DescriptorType::Tr => format!("tr({})", pubkey_hex),
     };
-    
+
     let (descriptor, checksum) = if options.include_checksum {
         let cs = compute_checksum(&descriptor_without_checksum);
         let desc = format!("{}#{}", descriptor_without_checksum, cs);
@@ -292,7 +298,7 @@ pub fn export_descriptor_with_metadata(
     } else {
         (descriptor_without_checksum, None)
     };
-    
+
     Ok(DescriptorExport {
         descriptor,
         descriptor_type: desc_type,
@@ -306,10 +312,9 @@ fn is_valid_pubkey_hex(s: &str) -> bool {
     // Compressed: 02/03 + 64 hex = 66 chars
     // Uncompressed: 04 + 128 hex = 130 chars
     let len = s.len();
-    
+
     if len == 66 {
-        (s.starts_with("02") || s.starts_with("03")) && 
-        s.chars().all(|c| c.is_ascii_hexdigit())
+        (s.starts_with("02") || s.starts_with("03")) && s.chars().all(|c| c.is_ascii_hexdigit())
     } else if len == 130 {
         s.starts_with("04") && s.chars().all(|c| c.is_ascii_hexdigit())
     } else {
@@ -351,7 +356,7 @@ fn polymod(values: &[u8]) -> u64 {
 /// Convert descriptor string to checksum input values
 fn descriptor_to_values(desc: &str) -> Vec<u8> {
     let mut values = Vec::new();
-    
+
     for c in desc.chars() {
         let cp = c as u32;
         if cp > 127 {
@@ -363,25 +368,25 @@ fn descriptor_to_values(desc: &str) -> Vec<u8> {
             values.push(cp as u8 >> 5);
         }
     }
-    
+
     values
 }
 
 /// Compute the checksum for a descriptor string (without existing checksum)
 pub fn compute_checksum(descriptor: &str) -> String {
     let mut values = descriptor_to_values(descriptor);
-    
+
     // Append 8 zeros for checksum computation
     values.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
-    
+
     let plm = polymod(&values) ^ 1;
-    
+
     let mut checksum = String::with_capacity(8);
     for i in 0..8 {
         let idx = ((plm >> (5 * (7 - i))) & 31) as usize;
         checksum.push(CHECKSUM_CHARSET[idx] as char);
     }
-    
+
     checksum
 }
 
@@ -400,7 +405,7 @@ mod tests {
     fn test_export_wpkh_descriptor() {
         let key = PrivateKey::random();
         let desc = export_descriptor(&key, DescriptorType::Wpkh, DescriptorOptions::new()).unwrap();
-        
+
         assert!(desc.starts_with("wpkh("));
         assert!(desc.contains('#')); // Has checksum
     }
@@ -410,7 +415,7 @@ mod tests {
         let key = PrivateKey::random();
         let options = DescriptorOptions::new().with_checksum(false);
         let desc = export_descriptor(&key, DescriptorType::Wpkh, options).unwrap();
-        
+
         assert!(desc.starts_with("wpkh("));
         assert!(!desc.contains('#')); // No checksum
     }
@@ -419,15 +424,16 @@ mod tests {
     fn test_export_taproot_descriptor() {
         let key = PrivateKey::random();
         let desc = export_descriptor(&key, DescriptorType::Tr, DescriptorOptions::new()).unwrap();
-        
+
         assert!(desc.starts_with("tr("));
     }
 
     #[test]
     fn test_export_pubkey_descriptor() {
         let pubkey = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
-        let desc = export_pubkey_descriptor(pubkey, DescriptorType::Wpkh, DescriptorOptions::new()).unwrap();
-        
+        let desc = export_pubkey_descriptor(pubkey, DescriptorType::Wpkh, DescriptorOptions::new())
+            .unwrap();
+
         assert!(desc.contains(pubkey));
     }
 
@@ -437,8 +443,9 @@ mod tests {
             "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
             "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
         ];
-        let desc = export_multisig_descriptor(2, &pubkeys, false, DescriptorOptions::new()).unwrap();
-        
+        let desc =
+            export_multisig_descriptor(2, &pubkeys, false, DescriptorOptions::new()).unwrap();
+
         assert!(desc.starts_with("multi(2,"));
     }
 
@@ -449,7 +456,7 @@ mod tests {
             "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
         ];
         let desc = export_multisig_descriptor(2, &pubkeys, true, DescriptorOptions::new()).unwrap();
-        
+
         assert!(desc.starts_with("sortedmulti(2,"));
     }
 
@@ -459,24 +466,25 @@ mod tests {
             "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
             "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
         ];
-        let desc = export_wrapped_multisig_descriptor(2, &pubkeys, true, true, DescriptorOptions::new()).unwrap();
-        
+        let desc =
+            export_wrapped_multisig_descriptor(2, &pubkeys, true, true, DescriptorOptions::new())
+                .unwrap();
+
         assert!(desc.starts_with("wsh(sortedmulti(2,"));
     }
 
     #[test]
     fn test_invalid_threshold() {
-        let pubkeys = vec![
-            "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
-        ];
+        let pubkeys = vec!["02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"];
         let result = export_multisig_descriptor(2, &pubkeys, false, DescriptorOptions::new());
-        
+
         assert!(result.is_err());
     }
 
     #[test]
     fn test_invalid_pubkey() {
-        let result = export_pubkey_descriptor("invalid", DescriptorType::Wpkh, DescriptorOptions::new());
+        let result =
+            export_pubkey_descriptor("invalid", DescriptorType::Wpkh, DescriptorOptions::new());
         assert!(result.is_err());
     }
 
@@ -484,15 +492,17 @@ mod tests {
     fn test_checksum_computation() {
         let desc = "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)";
         let checksum = compute_checksum(desc);
-        
+
         assert_eq!(checksum.len(), 8);
     }
 
     #[test]
     fn test_descriptor_with_metadata() {
         let key = PrivateKey::random();
-        let export = export_descriptor_with_metadata(&key, DescriptorType::Wpkh, DescriptorOptions::new()).unwrap();
-        
+        let export =
+            export_descriptor_with_metadata(&key, DescriptorType::Wpkh, DescriptorOptions::new())
+                .unwrap();
+
         assert_eq!(export.descriptor_type, DescriptorType::Wpkh);
         assert!(export.checksum.is_some());
         assert_eq!(export.network, Network::Mainnet);

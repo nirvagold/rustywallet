@@ -2,8 +2,8 @@
 //!
 //! BIP125 RBF allows replacing unconfirmed transactions with higher fee versions.
 
+use crate::error::{Result, TxError};
 use crate::types::{Transaction, TxInput};
-use crate::error::{TxError, Result};
 
 /// RBF sequence number constants
 pub mod sequence {
@@ -17,7 +17,9 @@ pub mod sequence {
 
 /// Check if a transaction is RBF-enabled (BIP125)
 pub fn is_rbf_enabled(tx: &Transaction) -> bool {
-    tx.inputs.iter().any(|input| input.sequence < sequence::FINAL - 1)
+    tx.inputs
+        .iter()
+        .any(|input| input.sequence < sequence::FINAL - 1)
 }
 
 /// Enable RBF on all inputs of a transaction
@@ -37,7 +39,7 @@ pub fn disable_rbf(tx: &mut Transaction) {
 }
 
 /// Create a replacement transaction with higher fee
-/// 
+///
 /// # Arguments
 /// * `original` - The original transaction to replace
 /// * `new_fee_rate` - New fee rate in sat/vB (must be higher than original)
@@ -56,12 +58,12 @@ pub fn create_replacement(
     }
 
     let mut replacement = original.clone();
-    
+
     // Calculate current and new fees
     let current_vsize = original.vsize();
     let current_fee = calculate_current_fee(original);
     let new_fee = (current_vsize as u64) * new_fee_rate;
-    
+
     if new_fee <= current_fee {
         return Err(TxError::RbfFeeTooLow {
             current: current_fee,
@@ -70,7 +72,7 @@ pub fn create_replacement(
     }
 
     let fee_increase = new_fee - current_fee;
-    
+
     // Reduce change output
     if replacement.outputs[change_output_index].value < fee_increase {
         return Err(TxError::InsufficientFunds {
@@ -78,31 +80,27 @@ pub fn create_replacement(
             available: replacement.outputs[change_output_index].value,
         });
     }
-    
+
     replacement.outputs[change_output_index].value -= fee_increase;
-    
+
     // Decrement sequence numbers to signal replacement
     for input in &mut replacement.inputs {
         if input.sequence > 0 {
             input.sequence -= 1;
         }
     }
-    
+
     // Clear signatures (need to re-sign)
     for input in &mut replacement.inputs {
         input.script_sig.clear();
         input.witness.clear();
     }
-    
+
     Ok(replacement)
 }
 
 /// Bump fee by a specific amount
-pub fn bump_fee(
-    tx: &mut Transaction,
-    fee_increase: u64,
-    change_output_index: usize,
-) -> Result<()> {
+pub fn bump_fee(tx: &mut Transaction, fee_increase: u64, change_output_index: usize) -> Result<()> {
     if !is_rbf_enabled(tx) {
         return Err(TxError::RbfNotEnabled);
     }
@@ -119,7 +117,7 @@ pub fn bump_fee(
     }
 
     tx.outputs[change_output_index].value -= fee_increase;
-    
+
     // Decrement sequence
     for input in &mut tx.inputs {
         if input.sequence > 0 {
@@ -197,7 +195,7 @@ mod tests {
     fn test_is_rbf_enabled() {
         let mut tx = create_test_tx();
         assert!(is_rbf_enabled(&tx));
-        
+
         tx.inputs[0].sequence = sequence::FINAL;
         assert!(!is_rbf_enabled(&tx));
     }
@@ -206,12 +204,12 @@ mod tests {
     fn test_enable_disable_rbf() {
         let mut tx = Transaction::new();
         tx.inputs.push(TxInput::new([0u8; 32], 0));
-        
+
         assert!(!is_rbf_enabled(&tx)); // Default is FINAL
-        
+
         enable_rbf(&mut tx);
         assert!(is_rbf_enabled(&tx));
-        
+
         disable_rbf(&mut tx);
         assert!(!is_rbf_enabled(&tx));
     }
@@ -220,9 +218,9 @@ mod tests {
     fn test_bump_fee() {
         let mut tx = create_test_tx();
         let original_change = tx.outputs[1].value;
-        
+
         bump_fee(&mut tx, 1000, 1).unwrap();
-        
+
         assert_eq!(tx.outputs[1].value, original_change - 1000);
     }
 
@@ -230,7 +228,7 @@ mod tests {
     fn test_rbf_builder() {
         let builder = RbfBuilder::new();
         let input = builder.create_input([1u8; 32], 0);
-        
+
         assert_eq!(input.sequence, sequence::RBF_ENABLED);
     }
 }

@@ -1,7 +1,7 @@
 //! Property-based tests for rustywallet-bloom.
 
 use proptest::prelude::*;
-use rustywallet_bloom::{CountingBloomFilter, CountingBloomError};
+use rustywallet_bloom::{CountingBloomError, CountingBloomFilter};
 
 /// Generate a random string for testing
 fn arb_item() -> impl Strategy<Value = String> {
@@ -28,12 +28,12 @@ proptest! {
         items in arb_unique_items(50),
     ) {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
-        
+
         // Insert all items
         for item in &items {
             filter.insert(item);
         }
-        
+
         // Verify all items are present
         for item in &items {
             prop_assert!(
@@ -42,7 +42,7 @@ proptest! {
                 item
             );
         }
-        
+
         // Remove all items
         for item in &items {
             let result = filter.remove(item);
@@ -52,7 +52,7 @@ proptest! {
                 item
             );
         }
-        
+
         // Verify all items are gone
         for item in &items {
             prop_assert!(
@@ -61,7 +61,7 @@ proptest! {
                 item
             );
         }
-        
+
         // Filter should be empty
         prop_assert_eq!(filter.len(), 0, "Filter should be empty after removing all items");
     }
@@ -73,26 +73,26 @@ proptest! {
         insert_count in 1usize..5,  // Keep small to avoid counter saturation
     ) {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
-        
+
         // Insert item multiple times
         for _ in 0..insert_count {
             filter.insert(&item);
         }
-        
+
         prop_assert!(filter.contains(&item), "Item should be present");
-        
+
         // Remove all but one - should still be present
         for i in 0..(insert_count - 1) {
             let result = filter.remove(&item);
             prop_assert!(result.is_ok(), "Should be able to remove (iteration {})", i);
         }
-        
+
         // Item should still be present after partial removal
         // (unless counters saturated, which we avoid by keeping insert_count small)
         if insert_count <= 4 {
             prop_assert!(filter.contains(&item), "Item should still be present after partial removal");
         }
-        
+
         // Final removal - should be gone
         let result = filter.remove(&item);
         prop_assert!(result.is_ok(), "Should be able to remove final time");
@@ -105,7 +105,7 @@ proptest! {
         item in arb_item(),
     ) {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
-        
+
         // Try to remove item that was never inserted
         let result = filter.remove(&item);
         prop_assert_eq!(
@@ -113,11 +113,11 @@ proptest! {
             Err(CountingBloomError::CounterUnderflow),
             "Should get underflow error when removing non-existent item"
         );
-        
+
         // Insert and remove once
         filter.insert(&item);
         filter.remove(&item).unwrap();
-        
+
         // Try to remove again - should fail
         let result = filter.remove(&item);
         prop_assert_eq!(
@@ -133,20 +133,20 @@ proptest! {
         items in arb_unique_items(20),
     ) {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
-        
+
         // Insert items
         for item in &items {
             filter.insert(item);
         }
-        
+
         prop_assert!(!filter.is_empty(), "Filter should not be empty");
-        
+
         // Clear
         filter.clear();
-        
+
         prop_assert!(filter.is_empty(), "Filter should be empty after clear");
         prop_assert_eq!(filter.len(), 0, "Length should be 0 after clear");
-        
+
         // All items should be gone
         for item in &items {
             prop_assert!(
@@ -164,14 +164,14 @@ proptest! {
         insert_count in 1usize..10,
     ) {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
-        
+
         // Insert item multiple times
         for _ in 0..insert_count {
             filter.insert(&item);
         }
-        
+
         let estimate = filter.count_estimate(&item);
-        
+
         // Estimate should be at least the insert count (may be higher due to collisions)
         prop_assert!(
             estimate as usize >= insert_count,
@@ -187,12 +187,12 @@ proptest! {
         items in arb_unique_items(100),
     ) {
         let mut filter = CountingBloomFilter::new(1000, 0.01);
-        
+
         // Insert all items
         for item in &items {
             filter.insert(item);
         }
-        
+
         // All inserted items must be found
         for item in &items {
             prop_assert!(

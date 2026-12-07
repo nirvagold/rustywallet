@@ -70,56 +70,79 @@
 //! let result = export_psbt(&psbt_bytes, Some(&key), PsbtExportOptions::new());
 //! ```
 
-pub mod error;
-pub mod types;
 pub mod descriptor;
+pub mod error;
 pub mod psbt_export;
+pub mod types;
 
-mod wif;
+mod bip21;
+mod bip38;
+mod csv;
 mod hex_export;
 mod json;
-mod csv;
 mod paper_wallet;
-mod bip38;
-mod bip21;
+mod wif;
 
 pub use error::{ExportError, Result};
 pub use types::{
-    Network, HexOptions, KeyExport, CsvColumn, CsvOptions,
-    PaperWallet, AddressType, Bip21Options,
+    AddressType, Bip21Options, CsvColumn, CsvOptions, HexOptions, KeyExport, Network, PaperWallet,
 };
 
-pub use wif::export_wif;
+pub use bip21::to_bip21_uri;
+pub use bip38::export_bip38;
+pub use csv::export_csv;
+pub use descriptor::{
+    add_checksum, compute_checksum, export_descriptor, export_descriptor_with_metadata,
+    export_multisig_descriptor, export_pubkey_descriptor, export_wrapped_multisig_descriptor,
+    DescriptorExport, DescriptorOptions, DescriptorType,
+};
 pub use hex_export::export_hex;
 pub use json::{export_json, export_json_batch};
-pub use csv::export_csv;
 pub use paper_wallet::to_paper_wallet;
-pub use bip38::export_bip38;
-pub use bip21::to_bip21_uri;
-pub use descriptor::{
-    export_descriptor, export_pubkey_descriptor, export_multisig_descriptor,
-    export_wrapped_multisig_descriptor, export_descriptor_with_metadata,
-    compute_checksum, add_checksum,
-    DescriptorType, DescriptorOptions, DescriptorExport,
-};
 pub use psbt_export::{
-    export_psbt, export_psbt_json, export_psbt_for_file, export_descriptor_with_psbts,
-    PsbtExport, PsbtMetadata, PsbtExportOptions, PsbtFileExport, DescriptorPsbtBundle,
+    export_descriptor_with_psbts, export_psbt, export_psbt_for_file, export_psbt_json,
+    DescriptorPsbtBundle, PsbtExport, PsbtExportOptions, PsbtFileExport, PsbtMetadata,
 };
+pub use wif::export_wif;
 
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
-        export_wif, export_hex, export_json, export_json_batch,
-        export_csv, to_paper_wallet, export_bip38, to_bip21_uri,
-        ExportError, Network, HexOptions, KeyExport, CsvColumn, CsvOptions,
-        PaperWallet, AddressType, Bip21Options,
+        export_bip38,
+        export_csv,
         // Descriptor exports
-        export_descriptor, export_pubkey_descriptor, export_multisig_descriptor,
-        export_wrapped_multisig_descriptor, export_descriptor_with_metadata,
-        DescriptorType, DescriptorOptions, DescriptorExport,
+        export_descriptor,
+        export_descriptor_with_metadata,
+        export_descriptor_with_psbts,
+        export_hex,
+        export_json,
+        export_json_batch,
+        export_multisig_descriptor,
         // PSBT exports
-        export_psbt, export_psbt_json, export_psbt_for_file, export_descriptor_with_psbts,
-        PsbtExport, PsbtMetadata, PsbtExportOptions, PsbtFileExport, DescriptorPsbtBundle,
+        export_psbt,
+        export_psbt_for_file,
+        export_psbt_json,
+        export_pubkey_descriptor,
+        export_wif,
+        export_wrapped_multisig_descriptor,
+        to_bip21_uri,
+        to_paper_wallet,
+        AddressType,
+        Bip21Options,
+        CsvColumn,
+        CsvOptions,
+        DescriptorExport,
+        DescriptorOptions,
+        DescriptorPsbtBundle,
+        DescriptorType,
+        ExportError,
+        HexOptions,
+        KeyExport,
+        Network,
+        PaperWallet,
+        PsbtExport,
+        PsbtExportOptions,
+        PsbtFileExport,
+        PsbtMetadata,
     };
 }

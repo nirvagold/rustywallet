@@ -1,7 +1,7 @@
 //! PSBT output map
 
-use std::collections::BTreeMap;
 use crate::types::{KeySource, ProprietaryFields, UnknownFields};
+use std::collections::BTreeMap;
 
 /// PSBT output map
 #[derive(Debug, Clone, Default)]
@@ -60,7 +60,10 @@ mod tests {
 
         output.bip32_derivation.insert(
             vec![0x02; 33],
-            KeySource::new([0x01, 0x02, 0x03, 0x04], vec![84 | 0x80000000, 0x80000000, 0x80000000, 1, 0]),
+            KeySource::new(
+                [0x01, 0x02, 0x03, 0x04],
+                vec![84 | 0x80000000, 0x80000000, 0x80000000, 1, 0],
+            ),
         );
         assert!(output.is_change());
     }

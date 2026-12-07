@@ -113,8 +113,8 @@ pub use address_type::AddressType;
 pub use config::VanityConfig;
 pub use difficulty::{DifficultyEstimate, DifficultyLevel};
 pub use distributed::{
-    DistributedConfig, SearchCoordinator, SearchWorker, WorkResult, WorkUnit,
-    run_distributed_search,
+    run_distributed_search, DistributedConfig, SearchCoordinator, SearchWorker, WorkResult,
+    WorkUnit,
 };
 pub use error::{PatternError, VanityError};
 pub use generator::VanityGenerator;

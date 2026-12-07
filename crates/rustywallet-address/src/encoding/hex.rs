@@ -14,9 +14,11 @@ impl HexEncoder {
     /// Decode hex string to bytes.
     pub fn decode(s: &str) -> Result<Vec<u8>, AddressError> {
         let s = s.strip_prefix("0x").unwrap_or(s);
-        
+
         if !s.len().is_multiple_of(2) {
-            return Err(AddressError::InvalidFormat("Odd hex string length".to_string()));
+            return Err(AddressError::InvalidFormat(
+                "Odd hex string length".to_string(),
+            ));
         }
 
         (0..s.len())
@@ -38,7 +40,7 @@ mod tests {
         let data = [0xde, 0xad, 0xbe, 0xef];
         let encoded = HexEncoder::encode(&data);
         assert_eq!(encoded, "deadbeef");
-        
+
         let decoded = HexEncoder::decode(&encoded).unwrap();
         assert_eq!(decoded, data);
     }

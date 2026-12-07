@@ -1,11 +1,11 @@
 //! Transaction signing.
 
-use crate::error::{TxError, Result};
-use crate::types::Transaction;
-use crate::sighash::{sighash_legacy, sighash_segwit, sighash_type};
+use crate::error::{Result, TxError};
 use crate::script::{build_p2pkh_script, hash160, is_p2pkh, is_p2wpkh};
+use crate::sighash::{sighash_legacy, sighash_segwit, sighash_type};
+use crate::types::Transaction;
 use rustywallet_keys::prelude::PrivateKey;
-use secp256k1::{Secp256k1, Message, SecretKey};
+use secp256k1::{Message, Secp256k1, SecretKey};
 
 /// Sign a P2PKH input.
 ///
@@ -112,10 +112,7 @@ pub fn sign_p2wpkh(
 /// # Arguments
 /// * `tx` - The transaction to sign
 /// * `utxo_info` - List of (script_pubkey, value, private_key) for each input
-pub fn sign_all(
-    tx: &mut Transaction,
-    utxo_info: &[(Vec<u8>, u64, &PrivateKey)],
-) -> Result<()> {
+pub fn sign_all(tx: &mut Transaction, utxo_info: &[(Vec<u8>, u64, &PrivateKey)]) -> Result<()> {
     if utxo_info.len() != tx.inputs.len() {
         return Err(TxError::SigningFailed(format!(
             "Expected {} UTXO infos, got {}",
@@ -154,7 +151,8 @@ mod tests {
 
         let mut tx = Transaction::new();
         tx.inputs.push(TxInput::new([0u8; 32], 0));
-        tx.outputs.push(TxOutput::new(50_000, script_pubkey.clone()));
+        tx.outputs
+            .push(TxOutput::new(50_000, script_pubkey.clone()));
 
         let result = sign_p2pkh(&mut tx, 0, &script_pubkey, &private_key);
         assert!(result.is_ok());

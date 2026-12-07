@@ -127,17 +127,30 @@ fn main() {
             passphrase,
             validate,
             show_seed,
-        } => commands::mnemonic::run(&words, passphrase.as_deref(), validate.as_deref(), show_seed),
-        Commands::Address { key, r#type, network } => {
-            commands::address::run(&key, &r#type, &network)
-        }
+        } => commands::mnemonic::run(
+            &words,
+            passphrase.as_deref(),
+            validate.as_deref(),
+            show_seed,
+        ),
+        Commands::Address {
+            key,
+            r#type,
+            network,
+        } => commands::address::run(&key, &r#type, &network),
         Commands::Hd {
             mnemonic,
             passphrase,
             path,
             address_type,
             network,
-        } => commands::hd::run(&mnemonic, passphrase.as_deref(), &path, &address_type, &network),
+        } => commands::hd::run(
+            &mnemonic,
+            passphrase.as_deref(),
+            &path,
+            &address_type,
+            &network,
+        ),
         Commands::Sign {
             key,
             message,

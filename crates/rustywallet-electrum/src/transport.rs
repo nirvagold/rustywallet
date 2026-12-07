@@ -162,10 +162,11 @@ impl Transport {
         let server_name = ServerName::try_from(config.server.as_str())
             .map_err(|e| ElectrumError::TlsError(format!("Invalid server name: {}", e)))?;
 
-        let tls_stream = tokio::time::timeout(config.timeout, connector.connect(server_name, stream))
-            .await
-            .map_err(|_| ElectrumError::Timeout)?
-            .map_err(|e| ElectrumError::TlsError(e.to_string()))?;
+        let tls_stream =
+            tokio::time::timeout(config.timeout, connector.connect(server_name, stream))
+                .await
+                .map_err(|_| ElectrumError::Timeout)?
+                .map_err(|e| ElectrumError::TlsError(e.to_string()))?;
 
         Ok(Connection::Tls(Box::new(BufReader::new(tls_stream))))
     }

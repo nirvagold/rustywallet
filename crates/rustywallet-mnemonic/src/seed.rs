@@ -58,7 +58,9 @@ impl Seed {
     /// Derive a private key from the seed.
     ///
     /// Takes the first 32 bytes of the seed as the private key.
-    pub fn to_private_key(&self) -> Result<rustywallet_keys::private_key::PrivateKey, MnemonicError> {
+    pub fn to_private_key(
+        &self,
+    ) -> Result<rustywallet_keys::private_key::PrivateKey, MnemonicError> {
         let key_bytes: [u8; 32] = self.bytes[..32]
             .try_into()
             .expect("Slice is exactly 32 bytes");
@@ -69,10 +71,7 @@ impl Seed {
 
     /// Get seed as hex string.
     pub fn to_hex(&self) -> String {
-        self.bytes
-            .iter()
-            .map(|b| format!("{:02x}", b))
-            .collect()
+        self.bytes.iter().map(|b| format!("{:02x}", b)).collect()
     }
 }
 

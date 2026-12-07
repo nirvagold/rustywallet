@@ -18,7 +18,10 @@ impl std::fmt::Display for CountingBloomError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CountingBloomError::CounterUnderflow => {
-                write!(f, "Counter underflow: item not in filter or already removed")
+                write!(
+                    f,
+                    "Counter underflow: item not in filter or already removed"
+                )
             }
             CountingBloomError::CounterOverflow => {
                 write!(f, "Counter overflow: too many insertions of same item")
@@ -446,14 +449,14 @@ mod tests {
         let mut filter = CountingBloomFilter::with_params(100, 1);
 
         // Test that nibble storage works correctly
-        for i in 0..16 {
+        for _i in 0..16 {
             filter.increment_counter(0);
         }
         // Counter should saturate at 15
         assert_eq!(filter.get_counter(0), 15);
 
         // Test second nibble
-        for i in 0..10 {
+        for _i in 0..10 {
             filter.increment_counter(1);
         }
         assert_eq!(filter.get_counter(1), 10);

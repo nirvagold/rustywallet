@@ -14,8 +14,8 @@
 
 use crate::error::{MultisigError, Result};
 use rustywallet_frost::prelude::{
-    aggregate, sign, CommitmentShare, GroupPublicKey, Identifier, KeyPackage,
-    PublicKeyPackage, Signature, SignatureShare, SigningCommitments, SigningNonces,
+    aggregate, sign, CommitmentShare, GroupPublicKey, Identifier, KeyPackage, PublicKeyPackage,
+    Signature, SignatureShare, SigningCommitments, SigningNonces,
 };
 
 /// FROST threshold multisig wallet.
@@ -135,11 +135,7 @@ impl FrostMultisig {
     ///
     /// A new `FrostSigningRound` that can collect commitments and partial signatures.
     pub fn start_signing(&self, message: [u8; 32]) -> FrostSigningRound {
-        FrostSigningRound::new(
-            message,
-            self.threshold,
-            self.public_key_package.clone(),
-        )
+        FrostSigningRound::new(message, self.threshold, self.public_key_package.clone())
     }
 
     /// Generate a P2TR address for this FROST multisig.
@@ -149,7 +145,7 @@ impl FrostMultisig {
     /// * `network` - The Bitcoin network (mainnet or testnet)
     pub fn p2tr_address(&self, network: crate::address::Network) -> Result<String> {
         let xonly = self.xonly_public_key()?;
-        
+
         // Use bech32m encoding for P2TR
         let hrp = match network {
             crate::address::Network::Mainnet => bech32::Hrp::parse("bc").unwrap(),
@@ -157,9 +153,8 @@ impl FrostMultisig {
         };
 
         // Convert x-only pubkey to 5-bit groups for bech32m
-        let converted = convert_bits(&xonly, 8, 5, true)
-            .map_err(|e| MultisigError::AddressFailed(e))?;
-        
+        let converted = convert_bits(&xonly, 8, 5, true).map_err(MultisigError::AddressFailed)?;
+
         // Prepend witness version 1 for Taproot
         let mut data = vec![1u8]; // witness version 1
         data.extend(converted);
@@ -237,14 +232,19 @@ impl FrostSigningRound {
         }
 
         // Verify participant exists
-        if self.public_key_package.verification_share(identifier).is_none() {
+        if self
+            .public_key_package
+            .verification_share(identifier)
+            .is_none()
+        {
             return Err(MultisigError::SigningFailed(format!(
                 "Unknown participant {}",
                 identifier
             )));
         }
 
-        self.commitments.push(CommitmentShare::new(identifier, commitments));
+        self.commitments
+            .push(CommitmentShare::new(identifier, commitments));
         Ok(())
     }
 
@@ -287,7 +287,11 @@ impl FrostSigningRound {
         }
 
         // Check for duplicate
-        if self.partial_signatures.iter().any(|s| s.identifier == signature_share.identifier) {
+        if self
+            .partial_signatures
+            .iter()
+            .any(|s| s.identifier == signature_share.identifier)
+        {
             return Err(MultisigError::SigningFailed(format!(
                 "Duplicate signature from {}",
                 signature_share.identifier
@@ -295,7 +299,11 @@ impl FrostSigningRound {
         }
 
         // Verify participant has a commitment
-        if !self.commitments.iter().any(|c| c.identifier == signature_share.identifier) {
+        if !self
+            .commitments
+            .iter()
+            .any(|c| c.identifier == signature_share.identifier)
+        {
             return Err(MultisigError::SigningFailed(format!(
                 "No commitment from {}",
                 signature_share.identifier
@@ -381,10 +389,11 @@ impl FrostParticipant {
     pub fn generate_nonces(&mut self) -> Result<SigningCommitments> {
         let nonces = SigningNonces::generate(self.key_package.signing_share())
             .map_err(|e| MultisigError::SigningFailed(e.to_string()))?;
-        
-        let commitments = nonces.commitments()
+
+        let commitments = nonces
+            .commitments()
             .map_err(|e| MultisigError::SigningFailed(e.to_string()))?;
-        
+
         self.nonces = Some(nonces);
         Ok(commitments)
     }
@@ -404,9 +413,10 @@ impl FrostParticipant {
         commitment_list: &[CommitmentShare],
         message: &[u8],
     ) -> Result<SignatureShare> {
-        let nonces = self.nonces.as_mut().ok_or_else(|| {
-            MultisigError::SigningFailed("No nonces generated".to_string())
-        })?;
+        let nonces = self
+            .nonces
+            .as_mut()
+            .ok_or_else(|| MultisigError::SigningFailed("No nonces generated".to_string()))?;
 
         let signature_share = sign(&self.key_package, nonces, commitment_list, message)
             .map_err(|e| MultisigError::SigningFailed(e.to_string()))?;
@@ -424,7 +434,12 @@ impl FrostParticipant {
 }
 
 /// Convert bits between different bases.
-fn convert_bits(data: &[u8], from_bits: u32, to_bits: u32, pad: bool) -> std::result::Result<Vec<u8>, String> {
+fn convert_bits(
+    data: &[u8],
+    from_bits: u32,
+    to_bits: u32,
+    pad: bool,
+) -> std::result::Result<Vec<u8>, String> {
     let mut acc: u32 = 0;
     let mut bits: u32 = 0;
     let mut ret = Vec::new();
@@ -462,11 +477,17 @@ mod tests {
     fn run_dkg(threshold: usize, num_participants: usize) -> (Vec<KeyPackage>, PublicKeyPackage) {
         // Create participants
         let mut participants: Vec<DkgParticipant> = (1..=num_participants as u32)
-            .map(|i| DkgParticipant::new(Identifier::new(i).unwrap(), threshold, num_participants).unwrap())
+            .map(|i| {
+                DkgParticipant::new(Identifier::new(i).unwrap(), threshold, num_participants)
+                    .unwrap()
+            })
             .collect();
 
         // Round 1
-        let r1_packages: Vec<_> = participants.iter_mut().map(|p| p.round1().unwrap()).collect();
+        let r1_packages: Vec<_> = participants
+            .iter_mut()
+            .map(|p| p.round1().unwrap())
+            .collect();
 
         // Distribute Round 1 packages
         for p in &mut participants {
@@ -482,7 +503,9 @@ mod tests {
         for pkgs in &r2_packages {
             for pkg in pkgs {
                 let receiver_idx = pkg.receiver.value() as usize - 1;
-                participants[receiver_idx].receive_round2(pkg.clone()).unwrap();
+                participants[receiver_idx]
+                    .receive_round2(pkg.clone())
+                    .unwrap();
             }
         }
 
@@ -552,16 +575,27 @@ mod tests {
         let (_, public_key_package) = run_dkg(2, 3);
         let frost_multisig = FrostMultisig::from_dkg(public_key_package);
 
-        let address = frost_multisig.p2tr_address(crate::address::Network::Mainnet).unwrap();
+        let address = frost_multisig
+            .p2tr_address(crate::address::Network::Mainnet)
+            .unwrap();
         println!("Generated address: {}", address);
-        assert!(address.starts_with("bc1p"), "Address should start with bc1p, got: {}", address);
+        assert!(
+            address.starts_with("bc1p"),
+            "Address should start with bc1p, got: {}",
+            address
+        );
 
-        let testnet_address = frost_multisig.p2tr_address(crate::address::Network::Testnet).unwrap();
+        let testnet_address = frost_multisig
+            .p2tr_address(crate::address::Network::Testnet)
+            .unwrap();
         println!("Generated testnet address: {}", testnet_address);
-        assert!(testnet_address.starts_with("tb1p"), "Testnet address should start with tb1p, got: {}", testnet_address);
+        assert!(
+            testnet_address.starts_with("tb1p"),
+            "Testnet address should start with tb1p, got: {}",
+            testnet_address
+        );
     }
 }
-
 
 /// FROST PSBT builder for hardware wallet compatibility.
 ///
@@ -651,7 +685,9 @@ impl FrostPsbtBuilder {
 
     /// Get commitments for an input.
     pub fn commitments(&self, input_index: usize) -> Option<&[CommitmentShare]> {
-        self.input_commitments.get(input_index).map(|v| v.as_slice())
+        self.input_commitments
+            .get(input_index)
+            .map(|v| v.as_slice())
     }
 
     /// Check if an input has enough commitments.
@@ -751,9 +787,8 @@ impl FrostPsbtBuilder {
             });
         }
 
-        let message = self.input_messages[input_index].ok_or_else(|| {
-            MultisigError::SigningFailed("No message set for input".to_string())
-        })?;
+        let message = self.input_messages[input_index]
+            .ok_or_else(|| MultisigError::SigningFailed("No message set for input".to_string()))?;
 
         aggregate(
             &self.input_commitments[input_index],
@@ -782,10 +817,16 @@ mod psbt_tests {
 
     fn run_dkg(threshold: usize, num_participants: usize) -> (Vec<KeyPackage>, PublicKeyPackage) {
         let mut participants: Vec<DkgParticipant> = (1..=num_participants as u32)
-            .map(|i| DkgParticipant::new(Identifier::new(i).unwrap(), threshold, num_participants).unwrap())
+            .map(|i| {
+                DkgParticipant::new(Identifier::new(i).unwrap(), threshold, num_participants)
+                    .unwrap()
+            })
             .collect();
 
-        let r1_packages: Vec<_> = participants.iter_mut().map(|p| p.round1().unwrap()).collect();
+        let r1_packages: Vec<_> = participants
+            .iter_mut()
+            .map(|p| p.round1().unwrap())
+            .collect();
 
         for p in &mut participants {
             for pkg in &r1_packages {
@@ -798,7 +839,9 @@ mod psbt_tests {
         for pkgs in &r2_packages {
             for pkg in pkgs {
                 let receiver_idx = pkg.receiver.value() as usize - 1;
-                participants[receiver_idx].receive_round2(pkg.clone()).unwrap();
+                participants[receiver_idx]
+                    .receive_round2(pkg.clone())
+                    .unwrap();
             }
         }
 

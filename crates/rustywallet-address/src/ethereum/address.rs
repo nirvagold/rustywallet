@@ -59,7 +59,10 @@ impl EthereumAddress {
     /// Returns Ok if the address has valid checksum or is all lowercase/uppercase.
     pub fn validate_checksum(s: &str) -> Result<(), AddressError> {
         let addr: Self = s.parse()?;
-        let s = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+        let s = s
+            .strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .unwrap_or(s);
 
         // If all lowercase or all uppercase, no checksum to validate
         if s == s.to_lowercase() || s == s.to_uppercase() {
@@ -133,7 +136,10 @@ impl std::str::FromStr for EthereumAddress {
     type Err = AddressError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let s = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+        let s = s
+            .strip_prefix("0x")
+            .or_else(|| s.strip_prefix("0X"))
+            .unwrap_or(s);
 
         if s.len() != 40 {
             return Err(AddressError::InvalidFormat(format!(
@@ -168,14 +174,17 @@ mod tests {
     #[test]
     fn test_ethereum_checksum_validation() {
         // Valid checksummed address
-        let addr: EthereumAddress = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed".parse().unwrap();
+        let addr: EthereumAddress = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+            .parse()
+            .unwrap();
         assert!(EthereumAddress::validate_checksum(&addr.to_checksum_string()).is_ok());
     }
 
     #[test]
     fn test_ethereum_lowercase_valid() {
         // Lowercase is always valid (no checksum)
-        let result = EthereumAddress::validate_checksum("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed");
+        let result =
+            EthereumAddress::validate_checksum("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed");
         assert!(result.is_ok());
     }
 
@@ -191,7 +200,9 @@ mod tests {
     #[test]
     fn test_eip55_checksum() {
         // Test vector from EIP-55
-        let addr: EthereumAddress = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed".parse().unwrap();
+        let addr: EthereumAddress = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"
+            .parse()
+            .unwrap();
         assert_eq!(
             addr.to_checksum_string(),
             "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"

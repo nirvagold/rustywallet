@@ -170,8 +170,8 @@ mod tests {
         let hop = RouteHintHop::new(
             test_node_id(),
             ShortChannelId::new(700000, 1, 0),
-            1000,  // 1 sat base fee
-            1000,  // 0.1% proportional
+            1000, // 1 sat base fee
+            1000, // 0.1% proportional
             144,
         );
 

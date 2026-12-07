@@ -138,7 +138,7 @@ impl Mnemonic {
                 return Err(MnemonicError::InvalidEntropyLength {
                     expected: 16, // or 20, 24, 28, 32
                     actual: entropy.len(),
-                })
+                });
             }
         };
 
@@ -489,7 +489,8 @@ mod tests {
 
     #[test]
     fn test_generate_with_language_chinese() {
-        let mnemonic = Mnemonic::generate_with_language(WordCount::Words12, Language::ChineseSimplified);
+        let mnemonic =
+            Mnemonic::generate_with_language(WordCount::Words12, Language::ChineseSimplified);
         assert_eq!(mnemonic.words().len(), 12);
         assert_eq!(mnemonic.language(), Language::ChineseSimplified);
         assert!(mnemonic.validate().is_ok());
@@ -531,7 +532,8 @@ mod tests {
 
     #[test]
     fn test_parse_auto_detect_chinese() {
-        let original = Mnemonic::generate_with_language(WordCount::Words12, Language::ChineseSimplified);
+        let original =
+            Mnemonic::generate_with_language(WordCount::Words12, Language::ChineseSimplified);
         let phrase = original.to_phrase();
         let parsed = Mnemonic::parse_auto_detect(&phrase).unwrap();
         assert_eq!(parsed.language(), Language::ChineseSimplified);
@@ -558,7 +560,6 @@ mod tests {
         assert!(matches!(result, Err(MnemonicError::EmptyPhrase)));
     }
 }
-
 
 #[cfg(test)]
 mod proptests {
@@ -607,10 +608,10 @@ mod proptests {
         fn prop_seed_derivation_deterministic(passphrase in "[a-zA-Z0-9]{0,20}") {
             let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
             let mnemonic = Mnemonic::from_phrase(phrase).unwrap();
-            
+
             let seed1 = mnemonic.to_seed(&passphrase);
             let seed2 = mnemonic.to_seed(&passphrase);
-            
+
             prop_assert_eq!(seed1.as_bytes(), seed2.as_bytes());
         }
     }
@@ -624,13 +625,13 @@ mod proptests {
             pass2 in "[a-zA-Z]{1,10}"
         ) {
             prop_assume!(pass1 != pass2);
-            
+
             let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
             let mnemonic = Mnemonic::from_phrase(phrase).unwrap();
-            
+
             let seed1 = mnemonic.to_seed(&pass1);
             let seed2 = mnemonic.to_seed(&pass2);
-            
+
             prop_assert_ne!(seed1.as_bytes(), seed2.as_bytes());
         }
     }

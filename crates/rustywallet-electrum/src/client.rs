@@ -143,8 +143,7 @@ impl ElectrumClient {
         results
             .into_iter()
             .map(|r| {
-                serde_json::from_value(r)
-                    .map_err(|e| ElectrumError::InvalidResponse(e.to_string()))
+                serde_json::from_value(r).map_err(|e| ElectrumError::InvalidResponse(e.to_string()))
             })
             .collect()
     }
@@ -282,9 +281,7 @@ impl ElectrumClient {
     /// Ping the server to check connection.
     pub async fn ping(&self) -> Result<()> {
         let id = self.next_id();
-        self.transport
-            .request(id, "server.ping", vec![])
-            .await?;
+        self.transport.request(id, "server.ping", vec![]).await?;
         Ok(())
     }
 

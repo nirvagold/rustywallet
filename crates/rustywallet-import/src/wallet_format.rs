@@ -2,8 +2,8 @@
 //!
 //! Import from common wallet formats like Electrum and Sparrow.
 
-use crate::error::{ImportError, Result};
 use crate::descriptor::{import_descriptor, DescriptorImport};
+use crate::error::{ImportError, Result};
 
 /// Supported wallet formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,28 +75,31 @@ pub fn import_electrum_wallet(json_str: &str) -> Result<WalletImport> {
     // Parse JSON
     let json: serde_json::Value = serde_json::from_str(json_str)
         .map_err(|e| ImportError::InvalidFormat(format!("Invalid JSON: {}", e)))?;
-    
+
     let mut descriptors = Vec::new();
     let mut metadata = WalletMetadata::default();
-    
+
     // Extract wallet type
-    let wallet_type = json.get("wallet_type")
+    let wallet_type = json
+        .get("wallet_type")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
     metadata.wallet_type = wallet_type.clone();
-    
+
     // Check if watch-only
-    metadata.watch_only = json.get("keystore")
+    metadata.watch_only = json
+        .get("keystore")
         .and_then(|ks| ks.get("type"))
         .and_then(|t| t.as_str())
         .map(|t| t == "imported" || t == "hardware")
         .unwrap_or(false);
-    
+
     // Extract gap limit
-    metadata.gap_limit = json.get("gap_limit")
+    metadata.gap_limit = json
+        .get("gap_limit")
         .and_then(|v| v.as_u64())
         .map(|v| v as u32);
-    
+
     // Extract keystore
     if let Some(keystore) = json.get("keystore") {
         // Try to get xpub
@@ -109,53 +112,80 @@ pub fn import_electrum_wallet(json_str: &str) -> Result<WalletImport> {
                 Some("p2tr") | Some("taproot") => "tr",
                 _ => "wpkh", // Default to native segwit
             };
-            
+
             // Build descriptor
-            let derivation = keystore.get("derivation")
+            let _derivation = keystore
+                .get("derivation")
                 .and_then(|v| v.as_str())
                 .unwrap_or("m/84'/0'/0'");
-            
+
             // Create receive descriptor
             let receive_desc = if desc_type == "sh(wpkh" {
-                format!("sh(wpkh([{}]{}/0/*)))", 
-                    keystore.get("root_fingerprint").and_then(|v| v.as_str()).unwrap_or("00000000"),
-                    xpub)
+                format!(
+                    "sh(wpkh([{}]{}/0/*)))",
+                    keystore
+                        .get("root_fingerprint")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("00000000"),
+                    xpub
+                )
             } else {
-                format!("{}([{}]{}/0/*)", desc_type,
-                    keystore.get("root_fingerprint").and_then(|v| v.as_str()).unwrap_or("00000000"),
-                    xpub)
+                format!(
+                    "{}([{}]{}/0/*)",
+                    desc_type,
+                    keystore
+                        .get("root_fingerprint")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("00000000"),
+                    xpub
+                )
             };
-            
+
             if let Ok(desc) = import_descriptor(&receive_desc) {
                 descriptors.push(desc);
             }
-            
+
             // Create change descriptor
             let change_desc = if desc_type == "sh(wpkh" {
-                format!("sh(wpkh([{}]{}/1/*)))", 
-                    keystore.get("root_fingerprint").and_then(|v| v.as_str()).unwrap_or("00000000"),
-                    xpub)
+                format!(
+                    "sh(wpkh([{}]{}/1/*)))",
+                    keystore
+                        .get("root_fingerprint")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("00000000"),
+                    xpub
+                )
             } else {
-                format!("{}([{}]{}/1/*)", desc_type,
-                    keystore.get("root_fingerprint").and_then(|v| v.as_str()).unwrap_or("00000000"),
-                    xpub)
+                format!(
+                    "{}([{}]{}/1/*)",
+                    desc_type,
+                    keystore
+                        .get("root_fingerprint")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("00000000"),
+                    xpub
+                )
             };
-            
+
             if let Ok(desc) = import_descriptor(&change_desc) {
                 descriptors.push(desc);
             }
         }
     }
-    
+
     // Extract master fingerprint
-    let master_fingerprint = json.get("keystore")
+    let master_fingerprint = json
+        .get("keystore")
         .and_then(|ks| ks.get("root_fingerprint"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    
+
     Ok(WalletImport {
         format: WalletFormat::Electrum,
-        name: json.get("wallet_name").and_then(|v| v.as_str()).map(|s| s.to_string()),
+        name: json
+            .get("wallet_name")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
         descriptors,
         master_fingerprint,
         network: None,
@@ -179,58 +209,63 @@ pub fn import_sparrow_wallet(json_str: &str) -> Result<WalletImport> {
     // Parse JSON
     let json: serde_json::Value = serde_json::from_str(json_str)
         .map_err(|e| ImportError::InvalidFormat(format!("Invalid JSON: {}", e)))?;
-    
+
     let mut descriptors = Vec::new();
     let mut metadata = WalletMetadata::default();
-    
+
     // Extract wallet name/label
-    let name = json.get("label")
+    let name = json
+        .get("label")
         .or_else(|| json.get("name"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    
+
     // Check if watch-only
-    metadata.watch_only = json.get("watchOnly")
+    metadata.watch_only = json
+        .get("watchOnly")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    
+
     // Extract gap limit
-    metadata.gap_limit = json.get("gapLimit")
+    metadata.gap_limit = json
+        .get("gapLimit")
         .and_then(|v| v.as_u64())
         .map(|v| v as u32);
-    
+
     // Extract descriptors - Sparrow stores them directly
     if let Some(desc_str) = json.get("descriptor").and_then(|v| v.as_str()) {
         if let Ok(desc) = import_descriptor(desc_str) {
             descriptors.push(desc);
         }
     }
-    
+
     // Also check for receive/change descriptors
     if let Some(receive) = json.get("receiveDescriptor").and_then(|v| v.as_str()) {
         if let Ok(desc) = import_descriptor(receive) {
             descriptors.push(desc);
         }
     }
-    
+
     if let Some(change) = json.get("changeDescriptor").and_then(|v| v.as_str()) {
         if let Ok(desc) = import_descriptor(change) {
             descriptors.push(desc);
         }
     }
-    
+
     // Extract keystores array (for multisig)
     if let Some(keystores) = json.get("keystores").and_then(|v| v.as_array()) {
         for ks in keystores {
             if let Some(xpub) = ks.get("xpub").and_then(|v| v.as_str()) {
                 // Try to build a descriptor from the keystore
-                let fingerprint = ks.get("masterFingerprint")
+                let fingerprint = ks
+                    .get("masterFingerprint")
                     .and_then(|v| v.as_str())
                     .unwrap_or("00000000");
-                let derivation = ks.get("keyDerivation")
+                let derivation = ks
+                    .get("keyDerivation")
                     .and_then(|v| v.as_str())
                     .unwrap_or("84'/0'/0'");
-                
+
                 let desc_str = format!("wpkh([{}/{}]{}/0/*)", fingerprint, derivation, xpub);
                 if let Ok(desc) = import_descriptor(&desc_str) {
                     descriptors.push(desc);
@@ -238,20 +273,24 @@ pub fn import_sparrow_wallet(json_str: &str) -> Result<WalletImport> {
             }
         }
     }
-    
+
     // Extract master fingerprint
-    let master_fingerprint = json.get("masterFingerprint")
-        .or_else(|| json.get("keystores")
-            .and_then(|ks| ks.get(0))
-            .and_then(|k| k.get("masterFingerprint")))
+    let master_fingerprint = json
+        .get("masterFingerprint")
+        .or_else(|| {
+            json.get("keystores")
+                .and_then(|ks| ks.get(0))
+                .and_then(|k| k.get("masterFingerprint"))
+        })
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    
+
     // Extract network
-    let network = json.get("network")
+    let network = json
+        .get("network")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    
+
     Ok(WalletImport {
         format: WalletFormat::Sparrow,
         name,
@@ -269,10 +308,10 @@ pub fn import_bitcoin_core_wallet(json_str: &str) -> Result<WalletImport> {
     // Parse JSON
     let json: serde_json::Value = serde_json::from_str(json_str)
         .map_err(|e| ImportError::InvalidFormat(format!("Invalid JSON: {}", e)))?;
-    
+
     let mut descriptors = Vec::new();
     let metadata = WalletMetadata::default();
-    
+
     // Bitcoin Core stores descriptors in an array
     if let Some(desc_array) = json.get("descriptors").and_then(|v| v.as_array()) {
         for desc_obj in desc_array {
@@ -283,19 +322,20 @@ pub fn import_bitcoin_core_wallet(json_str: &str) -> Result<WalletImport> {
             }
         }
     }
-    
+
     // Also check for single descriptor
     if let Some(desc_str) = json.get("descriptor").and_then(|v| v.as_str()) {
         if let Ok(desc) = import_descriptor(desc_str) {
             descriptors.push(desc);
         }
     }
-    
-    let name = json.get("name")
+
+    let name = json
+        .get("name")
         .or_else(|| json.get("label"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
-    
+
     Ok(WalletImport {
         format: WalletFormat::BitcoinCore,
         name,
@@ -322,10 +362,10 @@ pub fn import_wallet_auto(json_str: &str) -> Result<WalletImport> {
     // Parse JSON first to detect format
     let json: serde_json::Value = serde_json::from_str(json_str)
         .map_err(|e| ImportError::InvalidFormat(format!("Invalid JSON: {}", e)))?;
-    
+
     // Detect format based on JSON structure
     let format = detect_wallet_format(&json);
-    
+
     match format {
         WalletFormat::Electrum => import_electrum_wallet(json_str),
         WalletFormat::Sparrow => import_sparrow_wallet(json_str),
@@ -347,9 +387,9 @@ pub fn import_wallet_auto(json_str: &str) -> Result<WalletImport> {
                     return Ok(result);
                 }
             }
-            
+
             Err(ImportError::InvalidFormat(
-                "Could not detect wallet format or extract descriptors".to_string()
+                "Could not detect wallet format or extract descriptors".to_string(),
             ))
         }
     }
@@ -361,48 +401,49 @@ fn detect_wallet_format(json: &serde_json::Value) -> WalletFormat {
     if json.get("wallet_type").is_some() && json.get("keystore").is_some() {
         return WalletFormat::Electrum;
     }
-    
+
     // Sparrow: has "keystores" array or specific Sparrow fields
-    if json.get("keystores").is_some() || 
-       (json.get("label").is_some() && json.get("descriptor").is_some()) {
+    if json.get("keystores").is_some()
+        || (json.get("label").is_some() && json.get("descriptor").is_some())
+    {
         return WalletFormat::Sparrow;
     }
-    
+
     // Bitcoin Core: has "descriptors" array with "desc" fields
     if let Some(descs) = json.get("descriptors").and_then(|v| v.as_array()) {
         if descs.iter().any(|d| d.get("desc").is_some()) {
             return WalletFormat::BitcoinCore;
         }
     }
-    
+
     WalletFormat::GenericJson
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_detect_electrum_format() {
         let json = r#"{"wallet_type": "standard", "keystore": {"type": "bip32"}}"#;
         let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
         assert_eq!(detect_wallet_format(&parsed), WalletFormat::Electrum);
     }
-    
+
     #[test]
     fn test_detect_sparrow_format() {
         let json = r#"{"label": "My Wallet", "descriptor": "wpkh(...)"}"#;
         let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
         assert_eq!(detect_wallet_format(&parsed), WalletFormat::Sparrow);
     }
-    
+
     #[test]
     fn test_detect_bitcoin_core_format() {
         let json = r#"{"descriptors": [{"desc": "wpkh(...)"}]}"#;
         let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
         assert_eq!(detect_wallet_format(&parsed), WalletFormat::BitcoinCore);
     }
-    
+
     #[test]
     fn test_import_sparrow_simple() {
         let json = r#"{
@@ -410,14 +451,14 @@ mod tests {
             "descriptor": "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
             "watchOnly": true
         }"#;
-        
+
         let result = import_sparrow_wallet(json).unwrap();
         assert_eq!(result.format, WalletFormat::Sparrow);
         assert_eq!(result.name, Some("Test Wallet".to_string()));
         assert!(result.metadata.watch_only);
         assert_eq!(result.descriptors.len(), 1);
     }
-    
+
     #[test]
     fn test_import_bitcoin_core_simple() {
         let json = r#"{
@@ -426,13 +467,13 @@ mod tests {
                 {"desc": "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)"}
             ]
         }"#;
-        
+
         let result = import_bitcoin_core_wallet(json).unwrap();
         assert_eq!(result.format, WalletFormat::BitcoinCore);
         assert_eq!(result.name, Some("Core Wallet".to_string()));
         assert_eq!(result.descriptors.len(), 1);
     }
-    
+
     #[test]
     fn test_wallet_format_display() {
         assert_eq!(WalletFormat::Electrum.to_string(), "Electrum");

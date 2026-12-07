@@ -110,12 +110,7 @@ impl std::str::FromStr for P2WPKHAddress {
         let network = match hrp.as_str() {
             MAINNET_HRP => Network::BitcoinMainnet,
             TESTNET_HRP => Network::BitcoinTestnet,
-            _ => {
-                return Err(AddressError::InvalidFormat(format!(
-                    "Unknown HRP: {}",
-                    hrp
-                )))
-            }
+            _ => return Err(AddressError::InvalidFormat(format!("Unknown HRP: {}", hrp))),
         };
 
         if program.len() != 20 {

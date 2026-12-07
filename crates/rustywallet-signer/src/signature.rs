@@ -184,7 +184,10 @@ impl RecoverableSignature {
         let bytes = self.to_ethereum_format();
         format!(
             "0x{}",
-            bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+            bytes
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect::<String>()
         )
     }
 }

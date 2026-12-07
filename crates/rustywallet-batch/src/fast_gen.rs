@@ -57,7 +57,7 @@ impl FastKeyGenerator {
     fn generate_sequential(self) -> Vec<PrivateKey> {
         let secp = Secp256k1::new();
         let mut rng = ChaCha20Rng::from_entropy();
-        
+
         (0..self.count)
             .map(|_| {
                 let (secret_key, _) = secp.generate_keypair(&mut rng);
@@ -69,14 +69,14 @@ impl FastKeyGenerator {
     /// Generate keys in parallel with fast RNG.
     fn generate_parallel(self) -> Vec<PrivateKey> {
         let num_chunks = self.count.div_ceil(self.chunk_size);
-        
+
         (0..num_chunks)
             .into_par_iter()
             .flat_map(|chunk_idx| {
                 let start = chunk_idx * self.chunk_size;
                 let end = (start + self.chunk_size).min(self.count);
                 let chunk_count = end - start;
-                
+
                 // Each thread gets its own secp context and RNG
                 let secp = Secp256k1::new();
                 // Seed RNG with entropy + chunk index for uniqueness
@@ -86,9 +86,9 @@ impl FastKeyGenerator {
                 use rand::RngCore;
                 let mut temp_rng = rand::rngs::OsRng;
                 temp_rng.fill_bytes(&mut seed[8..]);
-                
+
                 let mut rng = ChaCha20Rng::from_seed(seed);
-                
+
                 (0..chunk_count)
                     .map(|_| {
                         let (secret_key, _) = secp.generate_keypair(&mut rng);
@@ -149,7 +149,7 @@ impl IncrementalKeyGenerator {
     pub fn generate(self) -> Vec<PrivateKey> {
         let mut current = self.start;
         let mut keys = Vec::with_capacity(self.count);
-        
+
         for _ in 0..self.count {
             if let Ok(key) = PrivateKey::from_bytes(current) {
                 keys.push(key);
@@ -157,7 +157,7 @@ impl IncrementalKeyGenerator {
             // Increment current by step
             add_to_bytes(&mut current, self.step);
         }
-        
+
         keys
     }
 }
@@ -166,7 +166,7 @@ impl IncrementalKeyGenerator {
 fn add_to_bytes(bytes: &mut [u8; 32], value: u64) {
     let value_bytes = value.to_be_bytes();
     let mut carry: u64 = 0;
-    
+
     // Add to the last 8 bytes
     for i in (24..32).rev() {
         let idx = 31 - i;
@@ -175,7 +175,7 @@ fn add_to_bytes(bytes: &mut [u8; 32], value: u64) {
         bytes[i] = sum as u8;
         carry = sum >> 8;
     }
-    
+
     // Propagate carry
     for i in (0..24).rev() {
         if carry == 0 {
@@ -185,7 +185,7 @@ fn add_to_bytes(bytes: &mut [u8; 32], value: u64) {
         bytes[i] = sum as u8;
         carry = sum >> 8;
     }
-    
+
     // Handle overflow (wrap around to 1)
     if carry > 0 || !PrivateKey::is_valid(bytes) {
         *bytes = [0u8; 32];
@@ -201,12 +201,10 @@ mod tests {
 
     #[test]
     fn test_fast_generator_sequential() {
-        let keys = FastKeyGenerator::new(1000)
-            .parallel(false)
-            .generate();
-        
+        let keys = FastKeyGenerator::new(1000).parallel(false).generate();
+
         assert_eq!(keys.len(), 1000);
-        
+
         // All keys should be unique
         let hex_keys: HashSet<_> = keys.iter().map(|k| k.to_hex()).collect();
         assert_eq!(hex_keys.len(), 1000);
@@ -218,9 +216,9 @@ mod tests {
             .parallel(true)
             .chunk_size(1000)
             .generate();
-        
+
         assert_eq!(keys.len(), 10_000);
-        
+
         // All keys should be unique
         let hex_keys: HashSet<_> = keys.iter().map(|k| k.to_hex()).collect();
         assert_eq!(hex_keys.len(), 10_000);
@@ -229,34 +227,45 @@ mod tests {
     #[test]
     fn test_incremental_generator() {
         let base = PrivateKey::from_hex(
-            "0000000000000000000000000000000000000000000000000000000000000001"
-        ).unwrap();
-        
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap();
+
         let keys = IncrementalKeyGenerator::from_key(&base, 5).generate();
-        
+
         assert_eq!(keys.len(), 5);
-        assert_eq!(keys[0].to_hex(), "0000000000000000000000000000000000000000000000000000000000000001");
-        assert_eq!(keys[1].to_hex(), "0000000000000000000000000000000000000000000000000000000000000002");
-        assert_eq!(keys[2].to_hex(), "0000000000000000000000000000000000000000000000000000000000000003");
+        assert_eq!(
+            keys[0].to_hex(),
+            "0000000000000000000000000000000000000000000000000000000000000001"
+        );
+        assert_eq!(
+            keys[1].to_hex(),
+            "0000000000000000000000000000000000000000000000000000000000000002"
+        );
+        assert_eq!(
+            keys[2].to_hex(),
+            "0000000000000000000000000000000000000000000000000000000000000003"
+        );
     }
 
     #[test]
     fn test_performance_comparison() {
         let count = 10_000;
-        
+
         // Fast generator
         let start = Instant::now();
-        let keys = FastKeyGenerator::new(count)
-            .parallel(true)
-            .generate();
+        let keys = FastKeyGenerator::new(count).parallel(true).generate();
         let fast_elapsed = start.elapsed();
-        
+
         assert_eq!(keys.len(), count);
-        
+
         let fast_rate = count as f64 / fast_elapsed.as_secs_f64();
         println!("Fast generator: {:.0} keys/sec", fast_rate);
-        
+
         // Should be reasonably fast (lower threshold for test environment)
-        assert!(fast_rate > 500.0, "Fast generator should exceed 500 keys/sec in test mode");
+        assert!(
+            fast_rate > 500.0,
+            "Fast generator should exceed 500 keys/sec in test mode"
+        );
     }
 }

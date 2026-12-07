@@ -5,10 +5,14 @@
 use crate::error::{Result, TxError};
 use crate::types::Transaction;
 use rustywallet_musig::{
-    KeyAggContext, SigningSession, SecretNonce, AggregatedNonce,
-    signing::{create_partial_signature, aggregate_partial_signatures, PartialSignature, SchnorrSignature},
+    signing::{
+        aggregate_partial_signatures, create_partial_signature, PartialSignature, SchnorrSignature,
+    },
+    AggregatedNonce, KeyAggContext, SecretNonce, SigningSession,
 };
-use rustywallet_taproot::{TaprootSighashType, taproot_key_path_sighash, sighash::TxOut as TaprootTxOut};
+use rustywallet_taproot::{
+    sighash::TxOut as TaprootTxOut, taproot_key_path_sighash, TaprootSighashType,
+};
 
 /// Sign a P2TR input using MuSig2.
 ///

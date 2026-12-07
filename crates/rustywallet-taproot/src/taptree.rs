@@ -80,9 +80,7 @@ impl TapNode {
     pub fn hash(&self) -> TapNodeHash {
         match self {
             TapNode::Leaf(leaf) => TapNodeHash::from_leaf(leaf.hash()),
-            TapNode::Branch(left, right) => {
-                TapNodeHash::from_children(&left.hash(), &right.hash())
-            }
+            TapNode::Branch(left, right) => TapNodeHash::from_children(&left.hash(), &right.hash()),
         }
     }
 
@@ -203,7 +201,8 @@ impl TapTreeBuilder {
         version: LeafVersion,
         script: Vec<u8>,
     ) -> Self {
-        self.leaves.push((TapLeaf::with_version(version, script), depth));
+        self.leaves
+            .push((TapLeaf::with_version(version, script), depth));
         self
     }
 
@@ -219,7 +218,7 @@ impl TapTreeBuilder {
 
         // Sort by depth (descending) for proper tree construction
         let mut leaves = self.leaves;
-        leaves.sort_by(|a, b| b.1.cmp(&a.1));
+        leaves.sort_by_key(|a| std::cmp::Reverse(a.1));
 
         // Build tree from leaves
         let mut nodes: Vec<(TapNode, u8)> = leaves
@@ -274,7 +273,7 @@ mod tests {
     fn test_leaf_hash() {
         let leaf = TapLeaf::new(vec![0x51]); // OP_1
         let hash = leaf.hash();
-        
+
         // Hash should be deterministic
         let hash2 = leaf.hash();
         assert_eq!(hash, hash2);
@@ -299,10 +298,10 @@ mod tests {
         let script1 = vec![0x51];
         let script2 = vec![0x52];
         let tree = two_leaf_tree(script1.clone(), script2.clone());
-        
+
         let leaf1 = TapLeaf::new(script1);
         let path = tree.merkle_path(&leaf1).unwrap();
-        
+
         // Path should have one element (the sibling hash)
         assert_eq!(path.len(), 1);
     }
@@ -313,7 +312,7 @@ mod tests {
             .add_leaf(0, vec![0x51])
             .build()
             .unwrap();
-        
+
         assert_eq!(tree.leaves().len(), 1);
     }
 
@@ -324,7 +323,7 @@ mod tests {
             .add_leaf(1, vec![0x52])
             .build()
             .unwrap();
-        
+
         assert_eq!(tree.leaves().len(), 2);
     }
 
@@ -339,7 +338,7 @@ mod tests {
     fn test_branch_hash_deterministic() {
         let tree1 = two_leaf_tree(vec![0x51], vec![0x52]);
         let tree2 = two_leaf_tree(vec![0x51], vec![0x52]);
-        
+
         assert_eq!(tree1.root_hash(), tree2.root_hash());
     }
 }

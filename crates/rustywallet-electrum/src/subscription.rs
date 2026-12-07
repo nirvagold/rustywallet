@@ -79,7 +79,7 @@ impl SubscriptionManager {
     pub async fn new(config: ClientConfig) -> Result<Self> {
         let transport = Arc::new(Transport::connect(config.clone()).await?);
         let (event_tx, _) = broadcast::channel(1000);
-        
+
         Ok(Self {
             transport,
             config,
@@ -93,7 +93,8 @@ impl SubscriptionManager {
 
     /// Get the next request ID.
     fn next_id(&self) -> u64 {
-        self.request_id.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        self.request_id
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Subscribe to receive events.
@@ -106,10 +107,15 @@ impl SubscriptionManager {
     /// Returns the current status hash (or None if no history).
     pub async fn subscribe_address(&self, address: &str) -> Result<Option<String>> {
         let scripthash = address_to_scripthash(address)?;
-        
+
         let id = self.next_id();
-        let result = self.transport
-            .request(id, "blockchain.scripthash.subscribe", vec![json!(scripthash)])
+        let result = self
+            .transport
+            .request(
+                id,
+                "blockchain.scripthash.subscribe",
+                vec![json!(scripthash)],
+            )
             .await?;
 
         // Store subscription
@@ -118,17 +124,22 @@ impl SubscriptionManager {
 
         // Parse status
         let status = result.as_str().map(|s| s.to_string());
-        
+
         Ok(status)
     }
 
     /// Unsubscribe from address status changes.
     pub async fn unsubscribe_address(&self, address: &str) -> Result<bool> {
         let scripthash = address_to_scripthash(address)?;
-        
+
         let id = self.next_id();
-        let result = self.transport
-            .request(id, "blockchain.scripthash.unsubscribe", vec![json!(scripthash)])
+        let result = self
+            .transport
+            .request(
+                id,
+                "blockchain.scripthash.unsubscribe",
+                vec![json!(scripthash)],
+            )
             .await?;
 
         // Remove subscription
@@ -143,17 +154,20 @@ impl SubscriptionManager {
     /// Returns the current tip header.
     pub async fn subscribe_headers(&self) -> Result<BlockHeaderEvent> {
         let id = self.next_id();
-        let result = self.transport
+        let result = self
+            .transport
             .request(id, "blockchain.headers.subscribe", vec![])
             .await?;
 
         *self.header_sub_active.write().await = true;
 
-        let height = result.get("height")
+        let height = result
+            .get("height")
             .and_then(|h| h.as_u64())
             .ok_or_else(|| ElectrumError::InvalidResponse("Missing height".into()))?;
-        
-        let hex = result.get("hex")
+
+        let hex = result
+            .get("hex")
             .and_then(|h| h.as_str())
             .unwrap_or("")
             .to_string();
@@ -185,13 +199,17 @@ impl SubscriptionManager {
     }
 
     /// Process a notification from the server.
-    pub async fn process_notification(&self, method: &str, params: &[serde_json::Value]) -> Result<()> {
+    pub async fn process_notification(
+        &self,
+        method: &str,
+        params: &[serde_json::Value],
+    ) -> Result<()> {
         match method {
             "blockchain.scripthash.subscribe" => {
                 if params.len() >= 2 {
                     let scripthash = params[0].as_str().unwrap_or("").to_string();
                     let status = params[1].as_str().map(|s| s.to_string());
-                    
+
                     let subs = self.address_subs.read().await;
                     if let Some(address) = subs.get(&scripthash) {
                         self.broadcast(SubscriptionEvent::AddressStatus(AddressStatusEvent {
@@ -204,14 +222,13 @@ impl SubscriptionManager {
             }
             "blockchain.headers.subscribe" => {
                 if let Some(header) = params.first() {
-                    let height = header.get("height")
-                        .and_then(|h| h.as_u64())
-                        .unwrap_or(0);
-                    let hex = header.get("hex")
+                    let height = header.get("height").and_then(|h| h.as_u64()).unwrap_or(0);
+                    let hex = header
+                        .get("hex")
                         .and_then(|h| h.as_str())
                         .unwrap_or("")
                         .to_string();
-                    
+
                     self.broadcast(SubscriptionEvent::BlockHeader(BlockHeaderEvent {
                         height,
                         hex,
@@ -220,7 +237,7 @@ impl SubscriptionManager {
             }
             _ => {}
         }
-        
+
         Ok(())
     }
 
@@ -259,8 +276,12 @@ impl SubscriptionClientBuilder {
     }
 
     /// Add multiple addresses to subscribe to.
-    pub fn subscribe_addresses(mut self, addresses: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.addresses.extend(addresses.into_iter().map(|a| a.into()));
+    pub fn subscribe_addresses(
+        mut self,
+        addresses: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.addresses
+            .extend(addresses.into_iter().map(|a| a.into()));
         self
     }
 
@@ -273,17 +294,17 @@ impl SubscriptionClientBuilder {
     /// Build and connect the subscription client.
     pub async fn build(self) -> Result<SubscriptionClient> {
         let manager = SubscriptionManager::new(self.config).await?;
-        
+
         // Subscribe to addresses
         for address in &self.addresses {
             manager.subscribe_address(address).await?;
         }
-        
+
         // Subscribe to headers if requested
         if self.subscribe_headers {
             manager.subscribe_headers().await?;
         }
-        
+
         Ok(SubscriptionClient { manager })
     }
 }
@@ -351,11 +372,11 @@ impl AddressWatcher {
     /// Create a new address watcher.
     pub async fn new(config: ClientConfig, addresses: Vec<String>) -> Result<Self> {
         let client = SubscriptionClient::new(config).await?;
-        
+
         for address in &addresses {
             client.subscribe_address(address).await?;
         }
-        
+
         Ok(Self { client, addresses })
     }
 
@@ -401,7 +422,7 @@ mod tests {
             scripthash: "abc123".to_string(),
             status: Some("def456".to_string()),
         };
-        
+
         assert_eq!(event.address, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa");
         assert!(event.status.is_some());
     }
@@ -412,7 +433,7 @@ mod tests {
             height: 800000,
             hex: "0100000000000000".to_string(),
         };
-        
+
         assert_eq!(event.height, 800000);
     }
 

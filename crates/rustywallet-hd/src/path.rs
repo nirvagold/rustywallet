@@ -152,21 +152,19 @@ impl DerivationPath {
                 continue;
             }
 
-            let (index_str, hardened) = if part.ends_with('\'') || part.ends_with('h') || part.ends_with('H') {
-                (&part[..part.len() - 1], true)
-            } else {
-                (part, false)
-            };
+            let (index_str, hardened) =
+                if part.ends_with('\'') || part.ends_with('h') || part.ends_with('H') {
+                    (&part[..part.len() - 1], true)
+                } else {
+                    (part, false)
+                };
 
-            let index: u32 = index_str.parse().map_err(|_| {
-                HdError::InvalidPath(format!("Invalid index: {}", index_str))
-            })?;
+            let index: u32 = index_str
+                .parse()
+                .map_err(|_| HdError::InvalidPath(format!("Invalid index: {}", index_str)))?;
 
             if index >= HARDENED_BIT {
-                return Err(HdError::InvalidPath(format!(
-                    "Index too large: {}",
-                    index
-                )));
+                return Err(HdError::InvalidPath(format!("Index too large: {}", index)));
             }
 
             let child = if hardened {
@@ -664,9 +662,7 @@ mod tests {
 
     #[test]
     fn test_builder_invalid_index() {
-        let result = DerivationPathBuilder::new()
-            .hardened(HARDENED_BIT)
-            .build();
+        let result = DerivationPathBuilder::new().hardened(HARDENED_BIT).build();
         assert!(result.is_err());
     }
 

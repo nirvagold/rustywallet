@@ -74,7 +74,7 @@ fn char_to_value(c: char) -> Option<u8> {
 /// Convert descriptor string to checksum input values
 fn descriptor_to_values(desc: &str) -> Vec<u8> {
     let mut values = Vec::new();
-    
+
     for c in desc.chars() {
         let cp = c as u32;
         if cp > 127 {
@@ -86,25 +86,25 @@ fn descriptor_to_values(desc: &str) -> Vec<u8> {
             values.push(cp as u8 >> 5);
         }
     }
-    
+
     values
 }
 
 /// Compute the checksum for a descriptor string (without existing checksum)
 pub fn compute_checksum(descriptor: &str) -> String {
     let mut values = descriptor_to_values(descriptor);
-    
+
     // Append 8 zeros for checksum computation
     values.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
-    
+
     let plm = polymod(&values) ^ 1;
-    
+
     let mut checksum = String::with_capacity(8);
     for i in 0..8 {
         let idx = ((plm >> (5 * (7 - i))) & 31) as usize;
         checksum.push(CHECKSUM_CHARSET[idx] as char);
     }
-    
+
     checksum
 }
 
@@ -114,26 +114,26 @@ pub fn verify_checksum(descriptor_with_checksum: &str) -> Result<(), DescriptorE
     let hash_pos = descriptor_with_checksum
         .rfind('#')
         .ok_or(DescriptorError::MissingChecksum)?;
-    
+
     let descriptor = &descriptor_with_checksum[..hash_pos];
     let checksum = &descriptor_with_checksum[hash_pos + 1..];
-    
+
     if checksum.len() != 8 {
         return Err(DescriptorError::InvalidChecksum {
             expected: "8 characters".into(),
             got: format!("{} characters", checksum.len()),
         });
     }
-    
+
     let expected = compute_checksum(descriptor);
-    
+
     if checksum != expected {
         return Err(DescriptorError::InvalidChecksum {
             expected,
             got: checksum.to_string(),
         });
     }
-    
+
     Ok(())
 }
 
@@ -168,14 +168,15 @@ mod tests {
     fn test_add_and_verify_checksum() {
         let desc = "pkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)";
         let with_checksum = add_checksum(desc);
-        
+
         assert!(with_checksum.contains('#'));
         assert!(verify_checksum(&with_checksum).is_ok());
     }
 
     #[test]
     fn test_invalid_checksum() {
-        let desc = "pkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)#xxxxxxxx";
+        let desc =
+            "pkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)#xxxxxxxx";
         assert!(verify_checksum(desc).is_err());
     }
 
@@ -183,7 +184,7 @@ mod tests {
     fn test_strip_checksum() {
         let with = "wpkh(key)#abcd1234";
         let without = "wpkh(key)";
-        
+
         assert_eq!(strip_checksum(with), "wpkh(key)");
         assert_eq!(strip_checksum(without), "wpkh(key)");
     }

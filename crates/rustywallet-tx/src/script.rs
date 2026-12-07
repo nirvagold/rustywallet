@@ -1,7 +1,7 @@
 //! Script building utilities.
 
-use sha2::{Sha256, Digest};
 use ripemd::Ripemd160;
+use sha2::{Digest, Sha256};
 
 /// Script opcodes.
 pub mod opcodes {
@@ -89,10 +89,7 @@ pub fn extract_p2pkh_hash(script: &[u8]) -> Option<[u8; 20]> {
 
 /// Extract pubkey hash from P2WPKH script.
 pub fn extract_p2wpkh_hash(script: &[u8]) -> Option<[u8; 20]> {
-    if script.len() == 22
-        && script[0] == opcodes::OP_0
-        && script[1] == opcodes::OP_PUSHBYTES_20
-    {
+    if script.len() == 22 && script[0] == opcodes::OP_0 && script[1] == opcodes::OP_PUSHBYTES_20 {
         let mut hash = [0u8; 20];
         hash.copy_from_slice(&script[2..22]);
         Some(hash)

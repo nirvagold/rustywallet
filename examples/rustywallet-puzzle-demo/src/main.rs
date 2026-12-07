@@ -2,33 +2,36 @@
 //! Bitcoin Puzzle brute-force solver (Puzzle #57 - #100)
 //! Implements Xieve-like modular sieve for faster scanning
 
-use sha2::{Digest, Sha256};
+use k256::elliptic_curve::group::GroupEncoding;
+use k256::elliptic_curve::PrimeField;
+use k256::{ProjectivePoint, Scalar};
 use ripemd::Ripemd160;
+use sha2::{Digest, Sha256};
 use std::env;
 use std::io::{self, stdout, Write};
-use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc};
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc,
+};
 use std::thread;
 use std::time::{Duration, Instant};
-use k256::{ProjectivePoint, Scalar};
-use k256::elliptic_curve::PrimeField;
-use k256::elliptic_curve::group::GroupEncoding;
 
 // ============================================================================
 // XIEVE CONFIGURATION
 // ============================================================================
 // Xieve uses modular arithmetic to skip "impossible" keys
 // Based on the observation that valid keys often follow patterns
-// 
+//
 // SIEVE_MODULUS: Product of small primes (2 * 3 * 5 * 7 = 210)
 // This allows skipping ~99.5% of keys that are statistically unlikely
 // Set to 1 to disable (check all keys)
-// 
+//
 // WARNING: Xieve filtering may skip the actual key if the pattern
 // assumption is wrong. Use with caution!
 // ============================================================================
-const DEFAULT_SIEVE_ENABLED: bool = true;  // Default: Xieve enabled
-const SIEVE_MODULUS: u64 = 210;     // 2*3*5*7 - skip keys not divisible
-const SIEVE_REMAINDER: u64 = 0;     // Only check keys where k % MODULUS == REMAINDER
+const DEFAULT_SIEVE_ENABLED: bool = true; // Default: Xieve enabled
+const SIEVE_MODULUS: u64 = 210; // 2*3*5*7 - skip keys not divisible
+const SIEVE_REMAINDER: u64 = 0; // Only check keys where k % MODULUS == REMAINDER
 
 // Puzzle database: (bit, address)
 // Hash160 is decoded from address at runtime for accuracy
@@ -89,12 +92,12 @@ fn main() {
     println!("\n╔══════════════════════════════════════════════════════════════════╗");
     println!("║     RUSTYWALLET PUZZLE SOLVER v4.0 - XIEVE ENABLED              ║");
     println!("╚══════════════════════════════════════════════════════════════════╝\n");
-    
+
     // Parse command line args
     let args: Vec<String> = env::args().collect();
     let mut puzzle_num: u32 = 0;
     let mut xieve_enabled = DEFAULT_SIEVE_ENABLED;
-    
+
     // Check for --no-xieve flag
     for arg in &args[1..] {
         if arg == "--no-xieve" || arg == "-n" {
@@ -103,9 +106,9 @@ fn main() {
             puzzle_num = num;
         }
     }
-    
+
     SIEVE_ENABLED.store(xieve_enabled, Ordering::Relaxed);
-    
+
     // Get puzzle number if not provided
     if puzzle_num == 0 {
         print!("Enter puzzle number (57-100): ");
@@ -114,8 +117,8 @@ fn main() {
         io::stdin().read_line(&mut input).unwrap();
         puzzle_num = input.trim().parse().unwrap_or(0);
     }
-    
-    if puzzle_num < 57 || puzzle_num > 100 {
+
+    if !(57..=100).contains(&puzzle_num) {
         println!("[ERROR] Invalid puzzle number. Must be 57-100.");
         println!("\nAvailable puzzles:");
         for (bit, addr) in PUZZLES.iter() {
@@ -123,7 +126,7 @@ fn main() {
         }
         return;
     }
-    
+
     // Find puzzle in database
     let (target_addr, target_h160) = match PUZZLES.iter().find(|(b, _)| *b == puzzle_num) {
         Some((_, addr)) => {
@@ -135,56 +138,74 @@ fn main() {
             return;
         }
     };
-    
+
     // Calculate range
     let (range_start, range_end) = get_puzzle_range(puzzle_num);
-    
+
     let threads = num_cpus::get_physical().max(2);
-    
+
     println!("[PUZZLE] #{}", puzzle_num);
     println!("[TARGET] {}", target_addr);
-    println!("[HASH160] {}", hex::encode(&target_h160));
+    println!("[HASH160] {}", hex::encode(target_h160));
     println!("[RANGE] 2^{} to 2^{}-1", puzzle_num - 1, puzzle_num);
     println!("[THREADS] {}", threads);
     if xieve_enabled {
-        println!("[XIEVE] ENABLED - Modulus: {}, Remainder: {}", SIEVE_MODULUS, SIEVE_REMAINDER);
-        println!("[XIEVE] Checking only {:.2}% of keys (skipping {:.2}%)", 
+        println!(
+            "[XIEVE] ENABLED - Modulus: {}, Remainder: {}",
+            SIEVE_MODULUS, SIEVE_REMAINDER
+        );
+        println!(
+            "[XIEVE] Checking only {:.2}% of keys (skipping {:.2}%)",
             100.0 / SIEVE_MODULUS as f64,
-            100.0 - (100.0 / SIEVE_MODULUS as f64));
+            100.0 - (100.0 / SIEVE_MODULUS as f64)
+        );
     } else {
         println!("[XIEVE] DISABLED (checking all keys)");
     }
     println!();
     println!("Usage: puzzle-demo <puzzle_num> [--no-xieve|-n]");
     println!("----------------------------------------------------------------------");
-    
+
     let target_h160 = Arc::new(target_h160);
     let att = Arc::new(AtomicU64::new(0));
     let run = Arc::new(AtomicBool::new(true));
     let found = Arc::new(AtomicBool::new(false));
-    
+
     let t0 = Instant::now();
     let mut handles = vec![];
-    
+
     // Divide range among threads
     let range_size = range_end - range_start;
     let chunk_size = range_size / threads as u128;
-    
+
     for i in 0..threads {
         let thread_start = range_start + (i as u128 * chunk_size);
-        let thread_end = if i == threads - 1 { range_end } else { thread_start + chunk_size };
-        
+        let thread_end = if i == threads - 1 {
+            range_end
+        } else {
+            thread_start + chunk_size
+        };
+
         let target = Arc::clone(&target_h160);
         let att_c = Arc::clone(&att);
         let run_c = Arc::clone(&run);
         let found_c = Arc::clone(&found);
         let addr = target_addr.to_string();
-        
+
         handles.push(thread::spawn(move || {
-            worker_optimized(i, thread_start, thread_end, target, att_c, run_c, found_c, &addr);
+            worker_optimized(
+                i,
+                thread_start,
+                thread_end,
+                target,
+                att_c,
+                run_c,
+                found_c,
+                &addr,
+            );
         }));
     }
-    
+
     // Reporter thread
     let att_r = Arc::clone(&att);
     let run_r = Arc::clone(&run);
@@ -193,73 +214,94 @@ fn main() {
         let mut last = 0u64;
         loop {
             thread::sleep(Duration::from_secs(2));
-            if !run_r.load(Ordering::Relaxed) || found_r.load(Ordering::Relaxed) { break; }
+            if !run_r.load(Ordering::Relaxed) || found_r.load(Ordering::Relaxed) {
+                break;
+            }
             let cur = att_r.load(Ordering::Relaxed);
             let spd = cur.saturating_sub(last) / 2;
             last = cur;
             let progress = (cur as f64 / range_size as f64) * 100.0;
-            print!("\r[SCAN] {} | {}/s | {:.6}% | {}s   ",
-                fmt(cur), fmt(spd), progress, t0.elapsed().as_secs());
+            print!(
+                "\r[SCAN] {} | {}/s | {:.6}% | {}s   ",
+                fmt(cur),
+                fmt(spd),
+                progress,
+                t0.elapsed().as_secs()
+            );
             let _ = stdout().flush();
         }
     });
-    
+
     // Ctrl+C handler
     let run_h = Arc::clone(&run);
     ctrlc::set_handler(move || {
         println!("\n[!] Stopping...");
         run_h.store(false, Ordering::Relaxed);
-    }).ok();
-    
-    for h in handles { h.join().ok(); }
-    
+    })
+    .ok();
+
+    for h in handles {
+        h.join().ok();
+    }
+
     let total = att.load(Ordering::Relaxed);
     let elapsed = t0.elapsed().as_secs_f64();
-    
+
     println!("\n\n======================================================================");
     if found.load(Ordering::Relaxed) {
         println!("  🎉 PRIVATE KEY FOUND! Check puzzle_found.txt");
     } else {
-        println!("  {} keys checked @ {}/s in {:.1}s", fmt(total), fmt((total as f64/elapsed) as u64), elapsed);
+        println!(
+            "  {} keys checked @ {}/s in {:.1}s",
+            fmt(total),
+            fmt((total as f64 / elapsed) as u64),
+            elapsed
+        );
     }
     println!("======================================================================");
 }
 
 #[inline(never)]
-fn worker_optimized(id: usize, start: u128, end: u128, target: Arc<[u8; 20]>,
-                    att: Arc<AtomicU64>, run: Arc<AtomicBool>, found: Arc<AtomicBool>, addr: &str) {
+#[allow(clippy::too_many_arguments)]
+fn worker_optimized(
+    id: usize,
+    start: u128,
+    end: u128,
+    target: Arc<[u8; 20]>,
+    att: Arc<AtomicU64>,
+    run: Arc<AtomicBool>,
+    found: Arc<AtomicBool>,
+    addr: &str,
+) {
     let g = ProjectivePoint::GENERATOR;
     let mut h160 = [0u8; 20];
     let mut la = 0u64;
     let mut checked = 0u64;
-    
+
     let sieve_enabled = SIEVE_ENABLED.load(Ordering::Relaxed);
-    
+
     // Xieve: Calculate starting point aligned to sieve
     let mut current_key = start;
     if sieve_enabled && SIEVE_MODULUS > 1 {
         // Align to next key that matches sieve pattern
         let remainder = (current_key % SIEVE_MODULUS as u128) as u64;
         if remainder != SIEVE_REMAINDER {
-            let skip = if SIEVE_REMAINDER >= remainder {
-                SIEVE_REMAINDER - remainder
-            } else {
-                SIEVE_MODULUS - remainder + SIEVE_REMAINDER
-            };
+            // smallest s >= 0 with (key + s) % MODULUS == REMAINDER
+            let skip = (SIEVE_MODULUS + SIEVE_REMAINDER - remainder) % SIEVE_MODULUS;
             current_key += skip as u128;
         }
     }
-    
+
     // Convert start to scalar
     let start_bytes = u128_to_bytes32(current_key);
     let scalar: Scalar = match Scalar::from_repr(start_bytes.into()).into_option() {
         Some(s) => s,
         None => return,
     };
-    
+
     // Initial point = G * start
     let mut point: ProjectivePoint = g * scalar;
-    
+
     // Pre-compute jump for Xieve (G * SIEVE_MODULUS)
     let jump_scalar = if sieve_enabled && SIEVE_MODULUS > 1 {
         let mut bytes = [0u8; 32];
@@ -269,71 +311,87 @@ fn worker_optimized(id: usize, start: u128, end: u128, target: Arc<[u8; 20]>,
         None
     };
     let jump_point = jump_scalar.map(|s| g * s);
-    
+
     while current_key < end && run.load(Ordering::Relaxed) && !found.load(Ordering::Relaxed) {
         for _ in 0..BATCH_SIZE {
-            if current_key >= end { break; }
-            
+            if current_key >= end {
+                break;
+            }
+
             // Get compressed public key directly from bytes
             let pk_bytes = point.to_bytes();
-            
+
             if pk_bytes.len() == 33 {
                 // Inline Hash160
-                let sha = Sha256::digest(&pk_bytes);
-                let rip = Ripemd160::digest(&sha);
+                let sha = Sha256::digest(pk_bytes);
+                let rip = Ripemd160::digest(sha);
                 h160.copy_from_slice(&rip);
-                
+
                 checked += 1;
-                
+
                 // Compare
                 if h160 == *target {
                     found.store(true, Ordering::Relaxed);
                     run.store(false, Ordering::Relaxed);
-                    
+
                     let sk_bytes = u128_to_bytes32(current_key);
-                    let sk_hex = hex::encode(&sk_bytes).trim_start_matches('0').to_string();
+                    let sk_hex = hex::encode(sk_bytes).trim_start_matches('0').to_string();
                     let wif = to_wif(&sk_bytes);
-                    
+
                     println!("\n");
-                    println!("╔══════════════════════════════════════════════════════════════════╗");
-                    println!("║  🎉🎉🎉 PRIVATE KEY FOUND! 🎉🎉🎉                                ║");
-                    println!("╠══════════════════════════════════════════════════════════════════╣");
+                    println!(
+                        "╔══════════════════════════════════════════════════════════════════╗"
+                    );
+                    println!(
+                        "║  🎉🎉🎉 PRIVATE KEY FOUND! 🎉🎉🎉                                ║"
+                    );
+                    println!(
+                        "╠══════════════════════════════════════════════════════════════════╣"
+                    );
                     println!("║ Thread: {}", id);
                     println!("║ Address: {}", addr);
                     println!("║ Private Key (HEX): {}", sk_hex);
                     println!("║ Private Key (WIF): {}", wif);
                     println!("║ Keys Checked: {}", checked);
-                    println!("╚══════════════════════════════════════════════════════════════════╝");
-                    
+                    println!(
+                        "╚══════════════════════════════════════════════════════════════════╝"
+                    );
+
                     // Save to file
                     use std::fs::OpenOptions;
-                    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open("puzzle_found.txt") {
+                    if let Ok(mut f) = OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("puzzle_found.txt")
+                    {
                         writeln!(f, "Puzzle Address: {}", addr).ok();
                         writeln!(f, "Private Key (HEX): {}", sk_hex).ok();
                         writeln!(f, "Private Key (WIF): {}", wif).ok();
-                        writeln!(f, "").ok();
+                        writeln!(f).ok();
                     }
                     return;
                 }
             }
-            
+
             la += 1;
-            
+
             // Xieve: Jump by SIEVE_MODULUS instead of 1
             if sieve_enabled && SIEVE_MODULUS > 1 {
                 if let Some(jp) = jump_point {
                     current_key += SIEVE_MODULUS as u128;
-                    point = point + jp;
+                    point += jp;
                 }
             } else {
                 current_key += 1;
-                point = point + g;
+                point += g;
             }
-            
-            if la % UPDATE_INTERVAL == 0 {
+
+            if la.is_multiple_of(UPDATE_INTERVAL) {
                 att.fetch_add(la, Ordering::Relaxed);
                 la = 0;
-                if !run.load(Ordering::Relaxed) { return; }
+                if !run.load(Ordering::Relaxed) {
+                    return;
+                }
             }
         }
     }
@@ -353,9 +411,13 @@ fn u128_to_bytes32(val: u128) -> [u8; 32] {
 }
 
 fn decode_address(addr: &str) -> Option<[u8; 20]> {
-    if !addr.starts_with('1') { return None; }
+    if !addr.starts_with('1') {
+        return None;
+    }
     let decoded = bs58::decode(addr).into_vec().ok()?;
-    if decoded.len() != 25 { return None; }
+    if decoded.len() != 25 {
+        return None;
+    }
     let mut h160 = [0u8; 20];
     h160.copy_from_slice(&decoded[1..21]);
     Some(h160)
@@ -365,16 +427,18 @@ fn to_wif(sk: &[u8; 32]) -> String {
     let mut extended = vec![0x80];
     extended.extend_from_slice(sk);
     extended.push(0x01);
-    let checksum = Sha256::digest(&Sha256::digest(&extended));
+    let checksum = Sha256::digest(Sha256::digest(&extended));
     extended.extend_from_slice(&checksum[..4]);
     bs58::encode(extended).into_string()
 }
 
 fn fmt(n: u64) -> String {
     let s = n.to_string();
-    let mut r = String::with_capacity(s.len() + s.len()/3);
+    let mut r = String::with_capacity(s.len() + s.len() / 3);
     for (i, c) in s.chars().rev().enumerate() {
-        if i > 0 && i % 3 == 0 { r.push(','); }
+        if i > 0 && i % 3 == 0 {
+            r.push(',');
+        }
         r.push(c);
     }
     r.chars().rev().collect()

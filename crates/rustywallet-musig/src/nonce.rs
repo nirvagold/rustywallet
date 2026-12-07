@@ -4,7 +4,7 @@
 //! CRITICAL: Nonces must NEVER be reused!
 
 use crate::error::{MusigError, Result};
-use crate::tagged_hash::{tagged_hash, MUSIG_AUX_TAG, MUSIG_NONCE_TAG, MUSIG_NONCECOEF_TAG};
+use crate::tagged_hash::{tagged_hash, MUSIG_AUX_TAG, MUSIG_NONCECOEF_TAG, MUSIG_NONCE_TAG};
 use rand::RngCore;
 use secp256k1::{PublicKey, Secp256k1, SecretKey};
 use std::fmt;
@@ -75,10 +75,10 @@ impl SecretNonce {
     pub fn public_nonce(&self) -> Result<PublicNonce> {
         let secp = Secp256k1::new();
 
-        let sk1 = SecretKey::from_slice(&self.k1)
-            .map_err(|e| MusigError::InvalidNonce(e.to_string()))?;
-        let sk2 = SecretKey::from_slice(&self.k2)
-            .map_err(|e| MusigError::InvalidNonce(e.to_string()))?;
+        let sk1 =
+            SecretKey::from_slice(&self.k1).map_err(|e| MusigError::InvalidNonce(e.to_string()))?;
+        let sk2 =
+            SecretKey::from_slice(&self.k2).map_err(|e| MusigError::InvalidNonce(e.to_string()))?;
 
         let r1 = PublicKey::from_secret_key(&secp, &sk1);
         let r2 = PublicKey::from_secret_key(&secp, &sk2);
@@ -342,8 +342,7 @@ mod tests {
         let pk = sk.public_key().to_compressed();
         let agg_pk = [0u8; 32];
 
-        let secret_nonce =
-            SecretNonce::generate(&sk.to_bytes(), &pk, &agg_pk, None, None).unwrap();
+        let secret_nonce = SecretNonce::generate(&sk.to_bytes(), &pk, &agg_pk, None, None).unwrap();
         let public_nonce = secret_nonce.public_nonce().unwrap();
 
         assert_eq!(public_nonce.r1.len(), 33);
@@ -356,8 +355,7 @@ mod tests {
         let pk = sk.public_key().to_compressed();
         let agg_pk = [0u8; 32];
 
-        let secret_nonce =
-            SecretNonce::generate(&sk.to_bytes(), &pk, &agg_pk, None, None).unwrap();
+        let secret_nonce = SecretNonce::generate(&sk.to_bytes(), &pk, &agg_pk, None, None).unwrap();
         let public_nonce = secret_nonce.public_nonce().unwrap();
 
         let bytes = public_nonce.to_bytes();

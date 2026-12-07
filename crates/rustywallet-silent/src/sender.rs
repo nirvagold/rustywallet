@@ -261,8 +261,12 @@ mod tests {
 
         let outpoints = vec![([0u8; 32], 0u32)];
 
-        let outputs =
-            create_outputs(&[sender.to_bytes()], &outpoints, &[recipient.clone()]).unwrap();
+        let outputs = create_outputs(
+            &[sender.to_bytes()],
+            &outpoints,
+            std::slice::from_ref(&recipient),
+        )
+        .unwrap();
 
         assert_eq!(outputs.len(), 1);
         assert_eq!(outputs[0].output_pubkey.len(), 32);

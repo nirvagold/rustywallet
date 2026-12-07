@@ -103,8 +103,8 @@ impl Slip39Share {
 
     /// Compute checksum for this share
     fn compute_checksum(&self) -> [u8; 4] {
-        let mut mac = HmacSha256::new_from_slice(b"slip39-checksum")
-            .expect("HMAC can take key of any size");
+        let mut mac =
+            HmacSha256::new_from_slice(b"slip39-checksum").expect("HMAC can take key of any size");
         mac.update(&self.identifier);
         mac.update(&[self.iteration_exponent]);
         mac.update(&[self.group_index]);
@@ -113,7 +113,7 @@ impl Slip39Share {
         mac.update(&[self.member_index]);
         mac.update(&[self.member_threshold]);
         mac.update(&self.share_value);
-        
+
         let result = mac.finalize().into_bytes();
         let mut checksum = [0u8; 4];
         checksum.copy_from_slice(&result[..4]);
@@ -220,8 +220,7 @@ impl Slip39 {
 
         // Generate random identifier
         let mut identifier = [0u8; SLIP39_ID_LENGTH];
-        getrandom::getrandom(&mut identifier)
-            .map_err(|_| HdError::RandomGenerationFailed)?;
+        getrandom::getrandom(&mut identifier).map_err(|_| HdError::RandomGenerationFailed)?;
 
         // Generate shares using Shamir's Secret Sharing in GF(256)
         let shares = self.shamir_split(secret, &identifier)?;
@@ -283,19 +282,23 @@ impl Slip39 {
     }
 
     /// Internal: Split secret using Shamir's Secret Sharing in GF(256)
-    fn shamir_split(&self, secret: &[u8], identifier: &[u8; SLIP39_ID_LENGTH]) -> Result<Vec<Slip39Share>, HdError> {
+    fn shamir_split(
+        &self,
+        secret: &[u8],
+        identifier: &[u8; SLIP39_ID_LENGTH],
+    ) -> Result<Vec<Slip39Share>, HdError> {
         let mut shares = Vec::with_capacity(self.share_count as usize);
 
         // For each byte position in the secret, we create a polynomial
         // The coefficients must be the same for all shares at each byte position
-        
+
         // Pre-generate all random coefficients for all byte positions
         // coefficients[byte_index][coef_index] where coef_index 0 is the secret byte
         let mut all_coefficients: Vec<Vec<u8>> = Vec::with_capacity(secret.len());
-        
+
         for &secret_byte in secret {
             let mut coefficients = vec![secret_byte];
-            
+
             // Generate random coefficients for degree 1 to threshold-1
             for _ in 1..self.threshold {
                 let mut random_byte = [0u8; 1];
@@ -303,7 +306,7 @@ impl Slip39 {
                     .map_err(|_| HdError::RandomGenerationFailed)?;
                 coefficients.push(random_byte[0]);
             }
-            
+
             all_coefficients.push(coefficients);
         }
 
@@ -447,7 +450,10 @@ impl GroupConfig {
         if threshold > share_count {
             return Err(HdError::InvalidSlip39Threshold(threshold));
         }
-        Ok(Self { threshold, share_count })
+        Ok(Self {
+            threshold,
+            share_count,
+        })
     }
 }
 
@@ -516,9 +522,10 @@ impl Slip39MultiGroup {
             ));
         }
         if groups.len() > MAX_SHARES as usize {
-            return Err(HdError::InvalidSlip39GroupConfig(
-                format!("Maximum {} groups allowed", MAX_SHARES),
-            ));
+            return Err(HdError::InvalidSlip39GroupConfig(format!(
+                "Maximum {} groups allowed",
+                MAX_SHARES
+            )));
         }
         if group_threshold < MIN_THRESHOLD {
             return Err(HdError::InvalidSlip39Threshold(group_threshold));
@@ -564,21 +571,20 @@ impl Slip39MultiGroup {
 
         // Generate random identifier (same for all shares)
         let mut identifier = [0u8; SLIP39_ID_LENGTH];
-        getrandom::getrandom(&mut identifier)
-            .map_err(|_| HdError::RandomGenerationFailed)?;
+        getrandom::getrandom(&mut identifier).map_err(|_| HdError::RandomGenerationFailed)?;
 
         // First, split the secret into group shares using group_threshold
-        let group_secret_shares = Self::shamir_split_internal(
-            secret,
-            self.group_threshold,
-            self.groups.len() as u8,
-        )?;
+        let group_secret_shares =
+            Self::shamir_split_internal(secret, self.group_threshold, self.groups.len() as u8)?;
 
         // For each group, split its group share into member shares
         let mut all_shares = Vec::with_capacity(self.groups.len());
 
-        for (group_index, (group_config, group_share)) in 
-            self.groups.iter().zip(group_secret_shares.iter()).enumerate() 
+        for (group_index, (group_config, group_share)) in self
+            .groups
+            .iter()
+            .zip(group_secret_shares.iter())
+            .enumerate()
         {
             let member_shares = Self::split_group_share(
                 group_share,
@@ -623,7 +629,7 @@ impl Slip39MultiGroup {
         }
 
         // Group shares by group_index
-        let mut groups: std::collections::HashMap<u8, Vec<&Slip39Share>> = 
+        let mut groups: std::collections::HashMap<u8, Vec<&Slip39Share>> =
             std::collections::HashMap::new();
         for share in shares {
             groups.entry(share.group_index).or_default().push(share);
@@ -642,7 +648,7 @@ impl Slip39MultiGroup {
 
         for (group_index, group_members) in groups.iter() {
             let member_threshold = group_members[0].member_threshold;
-            
+
             if group_members.len() < member_threshold as usize {
                 continue; // Skip groups without enough shares
             }
@@ -699,17 +705,17 @@ impl Slip39MultiGroup {
 
         // Pre-generate all random coefficients
         let mut all_coefficients: Vec<Vec<u8>> = Vec::with_capacity(data.len());
-        
+
         for &data_byte in data {
             let mut coefficients = vec![data_byte];
-            
+
             for _ in 1..threshold {
                 let mut random_byte = [0u8; 1];
                 getrandom::getrandom(&mut random_byte)
                     .map_err(|_| HdError::RandomGenerationFailed)?;
                 coefficients.push(random_byte[0]);
             }
-            
+
             all_coefficients.push(coefficients);
         }
 
@@ -739,11 +745,8 @@ impl Slip39MultiGroup {
         member_threshold: u8,
         member_count: u8,
     ) -> Result<Vec<Slip39Share>, HdError> {
-        let member_shares = Self::shamir_split_internal(
-            group_share,
-            member_threshold,
-            member_count,
-        )?;
+        let member_shares =
+            Self::shamir_split_internal(group_share, member_threshold, member_count)?;
 
         let mut shares = Vec::with_capacity(member_count as usize);
 
@@ -799,17 +802,17 @@ mod tests {
         let slip39 = Slip39::new(2, 3).unwrap();
         let secret = [0x42u8; 32];
         let shares = slip39.split(&secret).unwrap();
-        
+
         assert_eq!(shares.len(), 3);
-        
+
         // Recover using shares 0 and 1
         let recovered = Slip39::combine(&shares[0..2]).unwrap();
         assert_eq!(secret.to_vec(), recovered);
-        
+
         // Recover using shares 1 and 2
         let recovered = Slip39::combine(&shares[1..3]).unwrap();
         assert_eq!(secret.to_vec(), recovered);
-        
+
         // Recover using shares 0 and 2
         let recovered = Slip39::combine(&[shares[0].clone(), shares[2].clone()]).unwrap();
         assert_eq!(secret.to_vec(), recovered);
@@ -820,9 +823,9 @@ mod tests {
         let slip39 = Slip39::new(3, 5).unwrap();
         let secret = vec![0xABu8; 64];
         let shares = slip39.split(&secret).unwrap();
-        
+
         assert_eq!(shares.len(), 5);
-        
+
         // Recover using first 3 shares
         let recovered = Slip39::combine(&shares[0..3]).unwrap();
         assert_eq!(secret, recovered);
@@ -833,7 +836,7 @@ mod tests {
         let slip39 = Slip39::new(3, 5).unwrap();
         let secret = [0x42u8; 32];
         let shares = slip39.split(&secret).unwrap();
-        
+
         // Try to recover with only 2 shares (need 3)
         let result = Slip39::combine(&shares[0..2]);
         assert!(result.is_err());
@@ -844,9 +847,9 @@ mod tests {
         let slip39 = Slip39::new(1, 1).unwrap();
         let secret = [0x42u8; 32];
         let shares = slip39.split(&secret).unwrap();
-        
+
         assert_eq!(shares.len(), 1);
-        
+
         let recovered = Slip39::combine(&shares).unwrap();
         assert_eq!(secret.to_vec(), recovered);
     }
@@ -856,7 +859,7 @@ mod tests {
         let slip39 = Slip39::new(2, 3).unwrap();
         let secret = [0x42u8; 32];
         let shares = slip39.split(&secret).unwrap();
-        
+
         for share in &shares {
             assert!(share.validate());
         }
@@ -867,10 +870,10 @@ mod tests {
         let slip39 = Slip39::new(2, 3).unwrap();
         let secret = [0x42u8; 32];
         let mut shares = slip39.split(&secret).unwrap();
-        
+
         // Corrupt the checksum
         shares[0].checksum[0] ^= 0xFF;
-        
+
         let result = Slip39::combine(&shares[0..2]);
         assert!(result.is_err());
     }
@@ -879,7 +882,7 @@ mod tests {
     fn test_slip39_secret_too_short() {
         let slip39 = Slip39::new(2, 3).unwrap();
         let secret = [0x42u8; 8]; // Too short
-        
+
         let result = slip39.split(&secret);
         assert!(result.is_err());
     }
@@ -911,19 +914,19 @@ mod tests {
             GroupConfig::new(2, 3).unwrap(),
         ];
         let multi = Slip39MultiGroup::new(2, groups).unwrap();
-        
+
         let secret = [0x42u8; 32];
         let all_shares = multi.split(&secret).unwrap();
-        
+
         assert_eq!(all_shares.len(), 2);
         assert_eq!(all_shares[0].len(), 3);
         assert_eq!(all_shares[1].len(), 3);
-        
+
         // Recover using 2 shares from each group
         let mut combined: Vec<Slip39Share> = Vec::new();
         combined.extend(all_shares[0][0..2].iter().cloned());
         combined.extend(all_shares[1][0..2].iter().cloned());
-        
+
         let recovered = Slip39MultiGroup::combine(&combined).unwrap();
         assert_eq!(secret.to_vec(), recovered);
     }
@@ -936,25 +939,25 @@ mod tests {
             GroupConfig::new(3, 5).unwrap(),
         ];
         let multi = Slip39MultiGroup::new(2, groups).unwrap();
-        
+
         let secret = [0x42u8; 32];
         let all_shares = multi.split(&secret).unwrap();
-        
+
         assert_eq!(all_shares.len(), 3);
-        
+
         // Recover using groups 0 and 1 only
         let mut combined: Vec<Slip39Share> = Vec::new();
         combined.extend(all_shares[0][0..2].iter().cloned());
         combined.extend(all_shares[1][0..2].iter().cloned());
-        
+
         let recovered = Slip39MultiGroup::combine(&combined).unwrap();
         assert_eq!(secret.to_vec(), recovered);
-        
+
         // Recover using groups 0 and 2
         let mut combined2: Vec<Slip39Share> = Vec::new();
         combined2.extend(all_shares[0][0..2].iter().cloned());
         combined2.extend(all_shares[2][0..3].iter().cloned());
-        
+
         let recovered2 = Slip39MultiGroup::combine(&combined2).unwrap();
         assert_eq!(secret.to_vec(), recovered2);
     }
@@ -967,30 +970,28 @@ mod tests {
             GroupConfig::new(2, 3).unwrap(),
         ];
         let multi = Slip39MultiGroup::new(2, groups).unwrap();
-        
+
         let secret = [0x42u8; 32];
         let all_shares = multi.split(&secret).unwrap();
-        
+
         // Try to recover with only 1 group (need 2)
-        let combined: Vec<Slip39Share> = all_shares[0][0..2].iter().cloned().collect();
-        
+        let combined: Vec<Slip39Share> = all_shares[0][0..2].to_vec();
+
         let result = Slip39MultiGroup::combine(&combined);
         assert!(result.is_err());
     }
 
     #[test]
     fn test_multi_group_1_of_1() {
-        let groups = vec![
-            GroupConfig::new(2, 3).unwrap(),
-        ];
+        let groups = vec![GroupConfig::new(2, 3).unwrap()];
         let multi = Slip39MultiGroup::new(1, groups).unwrap();
-        
+
         let secret = [0x42u8; 32];
         let all_shares = multi.split(&secret).unwrap();
-        
+
         // Recover using 2 shares from the single group
-        let combined: Vec<Slip39Share> = all_shares[0][0..2].iter().cloned().collect();
-        
+        let combined: Vec<Slip39Share> = all_shares[0][0..2].to_vec();
+
         let recovered = Slip39MultiGroup::combine(&combined).unwrap();
         assert_eq!(secret.to_vec(), recovered);
     }
@@ -999,13 +1000,13 @@ mod tests {
     fn test_group_config_validation() {
         // Valid config
         assert!(GroupConfig::new(2, 3).is_ok());
-        
+
         // Invalid: threshold 0
         assert!(GroupConfig::new(0, 3).is_err());
-        
+
         // Invalid: threshold > share_count
         assert!(GroupConfig::new(5, 3).is_err());
-        
+
         // Invalid: share_count > MAX_SHARES
         assert!(GroupConfig::new(2, 20).is_err());
     }
@@ -1015,10 +1016,10 @@ mod tests {
         // Valid
         let groups = vec![GroupConfig::new(2, 3).unwrap()];
         assert!(Slip39MultiGroup::new(1, groups).is_ok());
-        
+
         // Invalid: empty groups
         assert!(Slip39MultiGroup::new(1, vec![]).is_err());
-        
+
         // Invalid: group_threshold > group_count
         let groups = vec![GroupConfig::new(2, 3).unwrap()];
         assert!(Slip39MultiGroup::new(2, groups).is_err());

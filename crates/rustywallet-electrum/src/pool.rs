@@ -134,7 +134,7 @@ impl ConnectionPool {
     /// Create a new connection pool.
     pub fn new(client_config: ClientConfig, pool_config: PoolConfig) -> Self {
         let semaphore = Arc::new(Semaphore::new(pool_config.max_connections));
-        
+
         Self {
             config: pool_config,
             client_config,
@@ -153,13 +153,13 @@ impl ConnectionPool {
     /// Initialize the pool with minimum connections.
     pub async fn initialize(&self) -> Result<()> {
         let mut conns = self.connections.lock().await;
-        
+
         while conns.len() < self.config.min_connections {
             let client = ElectrumClient::with_config(self.client_config.clone()).await?;
             conns.push_back(PooledConnection::new(client));
             self.total_created.fetch_add(1, Ordering::SeqCst);
         }
-        
+
         Ok(())
     }
 
@@ -176,13 +176,13 @@ impl ConnectionPool {
 
         // Try to get an existing connection
         let mut conns = self.connections.lock().await;
-        
+
         while let Some(mut conn) = conns.pop_front() {
             // Check if connection is still valid
             if conn.age() > self.config.max_age {
                 continue; // Connection too old, discard
             }
-            
+
             if conn.idle_time() > self.config.idle_timeout {
                 continue; // Connection idle too long, discard
             }
@@ -190,7 +190,7 @@ impl ConnectionPool {
             // Validate if configured
             if self.config.validate_on_acquire {
                 drop(conns); // Release lock during validation
-                
+
                 if conn.client.ping().await.is_ok() {
                     conn.touch();
                     self.active_count.fetch_add(1, Ordering::SeqCst);
@@ -200,7 +200,7 @@ impl ConnectionPool {
                         _permit: permit,
                     });
                 }
-                
+
                 conns = self.connections.lock().await;
                 continue; // Validation failed, try next
             }
@@ -213,17 +213,17 @@ impl ConnectionPool {
                 _permit: permit,
             });
         }
-        
+
         drop(conns);
 
         // No available connections, create a new one
         let client = ElectrumClient::with_config(self.client_config.clone()).await?;
         let mut conn = PooledConnection::new(client);
         conn.touch();
-        
+
         self.total_created.fetch_add(1, Ordering::SeqCst);
         self.active_count.fetch_add(1, Ordering::SeqCst);
-        
+
         Ok(PooledClient {
             connection: Some(conn),
             pool: self,
@@ -235,14 +235,14 @@ impl ConnectionPool {
     #[allow(dead_code)]
     async fn release(&self, conn: PooledConnection) {
         self.active_count.fetch_sub(1, Ordering::SeqCst);
-        
+
         // Check if connection should be kept
         if conn.age() > self.config.max_age {
             return; // Too old, discard
         }
 
         let mut conns = self.connections.lock().await;
-        
+
         // Only keep if under max
         if conns.len() < self.config.max_connections {
             conns.push_back(conn);
@@ -252,7 +252,7 @@ impl ConnectionPool {
     /// Get pool statistics.
     pub async fn stats(&self) -> PoolStats {
         let conns = self.connections.lock().await;
-        
+
         PoolStats {
             idle_connections: conns.len(),
             active_connections: self.active_count.load(Ordering::SeqCst),
@@ -270,10 +270,9 @@ impl ConnectionPool {
     /// Remove idle connections that exceed the timeout.
     pub async fn cleanup(&self) {
         let mut conns = self.connections.lock().await;
-        
+
         conns.retain(|conn| {
-            conn.idle_time() <= self.config.idle_timeout && 
-            conn.age() <= self.config.max_age
+            conn.idle_time() <= self.config.idle_timeout && conn.age() <= self.config.max_age
         });
 
         // Ensure minimum connections
@@ -372,7 +371,7 @@ mod tests {
             .min_connections(2)
             .max_connections(20)
             .idle_timeout(Duration::from_secs(60));
-        
+
         assert_eq!(config.min_connections, 2);
         assert_eq!(config.max_connections, 20);
         assert_eq!(config.idle_timeout, Duration::from_secs(60));
@@ -386,7 +385,7 @@ mod tests {
             total_created: 10,
             max_connections: 10,
         };
-        
+
         assert_eq!(stats.total_connections(), 8);
         assert_eq!(stats.utilization(), 30.0);
     }

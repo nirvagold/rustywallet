@@ -1,11 +1,12 @@
 //! Property-based tests for rustywallet-lightning.
 
 use proptest::prelude::*;
-use rustywallet_lightning::bolt12::{Bolt12Offer, OfferBuilder, OfferAmount};
+use rustywallet_lightning::bolt12::{Bolt12Offer, OfferAmount, OfferBuilder};
 
 /// Generate a random description
 fn arb_description() -> impl Strategy<Value = String> {
-    "[a-zA-Z0-9 ]{1,100}".prop_map(|s| s.trim().to_string())
+    "[a-zA-Z0-9 ]{1,100}"
+        .prop_map(|s| s.trim().to_string())
         .prop_filter("non-empty", |s| !s.is_empty())
 }
 
@@ -21,7 +22,8 @@ fn arb_expiry_offset() -> impl Strategy<Value = u64> {
 
 /// Generate a random issuer name
 fn arb_issuer() -> impl Strategy<Value = String> {
-    "[a-zA-Z0-9 ]{1,50}".prop_map(|s| s.trim().to_string())
+    "[a-zA-Z0-9 ]{1,50}"
+        .prop_map(|s| s.trim().to_string())
         .prop_filter("non-empty", |s| !s.is_empty())
 }
 
@@ -153,7 +155,7 @@ proptest! {
     #[test]
     fn prop_bolt12_amount_fixed(amount in arb_amount_msats()) {
         let offer_amount = OfferAmount::msats(amount);
-        
+
         prop_assert!(offer_amount.is_fixed(), "Should be fixed amount");
         prop_assert_eq!(offer_amount.as_msats(), Some(amount), "Amount should match");
     }
@@ -162,7 +164,7 @@ proptest! {
     #[test]
     fn prop_bolt12_amount_variable(_dummy in 0u8..1) {
         let offer_amount = OfferAmount::variable();
-        
+
         prop_assert!(!offer_amount.is_fixed(), "Should not be fixed amount");
         prop_assert_eq!(offer_amount.as_msats(), None, "Variable amount has no msats");
     }

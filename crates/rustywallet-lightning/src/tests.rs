@@ -123,10 +123,8 @@ fn test_fee_calculation() {
     let scid = ShortChannelId::new(700000, 1, 0);
 
     let hop = RouteHintHop::new(
-        node_id,
-        scid,
-        1000,  // 1 sat base fee
-        1000,  // 0.1% proportional (1000 ppm)
+        node_id, scid, 1000, // 1 sat base fee
+        1000, // 0.1% proportional (1000 ppm)
         144,
     );
 

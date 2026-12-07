@@ -35,7 +35,8 @@ impl<'a> BatchRequest<'a> {
 
     /// Add addresses for balance queries.
     pub fn balances(mut self, addresses: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.balance_addresses.extend(addresses.into_iter().map(|a| a.into()));
+        self.balance_addresses
+            .extend(addresses.into_iter().map(|a| a.into()));
         self
     }
 
@@ -47,7 +48,8 @@ impl<'a> BatchRequest<'a> {
 
     /// Add addresses for UTXO queries.
     pub fn utxos(mut self, addresses: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.utxo_addresses.extend(addresses.into_iter().map(|a| a.into()));
+        self.utxo_addresses
+            .extend(addresses.into_iter().map(|a| a.into()));
         self
     }
 
@@ -59,7 +61,8 @@ impl<'a> BatchRequest<'a> {
 
     /// Add addresses for history queries.
     pub fn histories(mut self, addresses: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.history_addresses.extend(addresses.into_iter().map(|a| a.into()));
+        self.history_addresses
+            .extend(addresses.into_iter().map(|a| a.into()));
         self
     }
 
@@ -71,7 +74,8 @@ impl<'a> BatchRequest<'a> {
 
     /// Add transaction IDs to fetch.
     pub fn transactions(mut self, txids: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.transactions.extend(txids.into_iter().map(|t| t.into()));
+        self.transactions
+            .extend(txids.into_iter().map(|t| t.into()));
         self
     }
 
@@ -89,7 +93,7 @@ impl<'a> BatchRequest<'a> {
         if !self.balance_addresses.is_empty() {
             let addresses: Vec<&str> = self.balance_addresses.iter().map(|s| s.as_str()).collect();
             let balances = self.client.get_balances(&addresses).await?;
-            
+
             for (addr, bal) in self.balance_addresses.into_iter().zip(balances) {
                 response.balances.insert(addr, bal);
             }
@@ -182,7 +186,11 @@ impl BatchResponse {
 
     /// Get total UTXO value across all addresses.
     pub fn total_utxo_value(&self) -> u64 {
-        self.utxos.values().flat_map(|v| v.iter()).map(|u| u.value).sum()
+        self.utxos
+            .values()
+            .flat_map(|v| v.iter())
+            .map(|u| u.value)
+            .sum()
     }
 
     /// Get addresses with non-zero balance.
@@ -227,7 +235,7 @@ impl<'a> ParallelBatchExecutor<'a> {
 
         for chunk in addresses.chunks(self.chunk_size) {
             let balances = self.client.get_balances(chunk).await?;
-            
+
             for (addr, bal) in chunk.iter().zip(balances) {
                 results.insert(addr.to_string(), bal);
             }
@@ -249,7 +257,10 @@ impl<'a> ParallelBatchExecutor<'a> {
     }
 
     /// Get history for many addresses.
-    pub async fn get_histories(&self, addresses: &[&str]) -> Result<HashMap<String, Vec<TxHistory>>> {
+    pub async fn get_histories(
+        &self,
+        addresses: &[&str],
+    ) -> Result<HashMap<String, Vec<TxHistory>>> {
         let mut results = HashMap::new();
 
         for addr in addresses {
@@ -303,7 +314,11 @@ impl<'a> GapLimitScanner<'a> {
     }
 
     /// Scan with batch queries for better performance.
-    pub async fn scan_batch<F>(&self, mut address_generator: F, batch_size: usize) -> Result<Vec<(usize, String, Balance)>>
+    pub async fn scan_batch<F>(
+        &self,
+        mut address_generator: F,
+        batch_size: usize,
+    ) -> Result<Vec<(usize, String, Balance)>>
     where
         F: FnMut(usize) -> String,
     {
@@ -356,14 +371,20 @@ mod tests {
     #[test]
     fn test_batch_response() {
         let mut response = BatchResponse::new();
-        
+
         response.balances.insert(
             "addr1".to_string(),
-            Balance { confirmed: 1000, unconfirmed: 0 },
+            Balance {
+                confirmed: 1000,
+                unconfirmed: 0,
+            },
         );
         response.balances.insert(
             "addr2".to_string(),
-            Balance { confirmed: 2000, unconfirmed: 100 },
+            Balance {
+                confirmed: 2000,
+                unconfirmed: 100,
+            },
         );
 
         assert_eq!(response.total_confirmed(), 3000);
@@ -375,12 +396,22 @@ mod tests {
     #[test]
     fn test_batch_response_utxos() {
         let mut response = BatchResponse::new();
-        
+
         response.utxos.insert(
             "addr1".to_string(),
             vec![
-                Utxo { txid: "tx1".into(), vout: 0, value: 1000, height: 100 },
-                Utxo { txid: "tx2".into(), vout: 1, value: 2000, height: 101 },
+                Utxo {
+                    txid: "tx1".into(),
+                    vout: 0,
+                    value: 1000,
+                    height: 100,
+                },
+                Utxo {
+                    txid: "tx2".into(),
+                    vout: 1,
+                    value: 2000,
+                    height: 101,
+                },
             ],
         );
 
@@ -390,7 +421,7 @@ mod tests {
 
     #[test]
     fn test_max_batch_size() {
-        assert!(MAX_BATCH_SIZE > 0);
-        assert!(MAX_BATCH_SIZE <= 1000);
+        // Compile-time invariant: MAX_BATCH_SIZE in (0, 1000]
+        const _: () = assert!(MAX_BATCH_SIZE > 0 && MAX_BATCH_SIZE <= 1000);
     }
 }

@@ -44,7 +44,6 @@ pub mod frost_subtypes {
     pub const COMMITMENT: u8 = 0x02;
 }
 
-
 /// MuSig2 partial signature stored in PSBT
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PsbtMuSig2PartialSig {
@@ -99,7 +98,8 @@ impl PsbtMuSig2PartialSig {
         let mut partial_sig = [0u8; 32];
         partial_sig.copy_from_slice(&bytes[32..64]);
 
-        let signer_index = u32::from_le_bytes([bytes[64], bytes[65], bytes[66], bytes[67]]) as usize;
+        let signer_index =
+            u32::from_le_bytes([bytes[64], bytes[65], bytes[66], bytes[67]]) as usize;
 
         Ok(Self {
             pubkey,
@@ -160,7 +160,6 @@ impl PsbtFrostPartialSig {
         Ok(Self { identifier, share })
     }
 }
-
 
 /// Add a MuSig2 partial signature to a PSBT input.
 ///
@@ -302,7 +301,6 @@ pub fn get_frost_partial_sigs(
     Ok(result)
 }
 
-
 /// Combine PSBTs with MuSig2 partial signatures.
 ///
 /// This function merges MuSig2 partial signatures from multiple PSBTs into a single PSBT.
@@ -389,7 +387,6 @@ pub fn count_frost_partial_sigs(psbt: &Psbt, input_index: usize) -> Result<usize
 
     Ok(count)
 }
-
 
 /// Finalize a PSBT with threshold signatures (MuSig2 or FROST).
 ///
@@ -520,9 +517,9 @@ fn finalize_frost_input(
 
 /// Clear threshold-related fields after finalization.
 fn clear_threshold_fields(input: &mut crate::input::InputMap) {
-    input.proprietary.retain(|k, _| {
-        !(k.prefix == MUSIG2_PREFIX || k.prefix == FROST_PREFIX)
-    });
+    input
+        .proprietary
+        .retain(|k, _| !(k.prefix == MUSIG2_PREFIX || k.prefix == FROST_PREFIX));
 
     input.partial_sigs.clear();
     input.sighash_type = None;
@@ -546,10 +543,8 @@ fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32], PsbtError> {
         return Ok(*a);
     }
 
-    let sk_a = SecretKey::from_slice(a)
-        .map_err(|_| PsbtError::InvalidSignature)?;
-    let sk_b = SecretKey::from_slice(b)
-        .map_err(|_| PsbtError::InvalidSignature)?;
+    let sk_a = SecretKey::from_slice(a).map_err(|_| PsbtError::InvalidSignature)?;
+    let sk_b = SecretKey::from_slice(b).map_err(|_| PsbtError::InvalidSignature)?;
 
     let result = sk_a
         .add_tweak(&sk_b.into())
@@ -558,23 +553,21 @@ fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32], PsbtError> {
     Ok(result.secret_bytes())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::global::GlobalMap;
     use crate::input::InputMap;
     use crate::output::OutputMap;
-    use crate::global::GlobalMap;
 
     fn create_test_psbt() -> Psbt {
         Psbt {
             global: GlobalMap::with_unsigned_tx(vec![
                 0x02, 0x00, 0x00, 0x00, // version
                 0x01, // 1 input
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // txid
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, // txid
                 0x00, 0x00, 0x00, 0x00, // vout
                 0x00, // empty script
                 0xff, 0xff, 0xff, 0xff, // sequence
@@ -582,10 +575,9 @@ mod tests {
                 0x00, 0xe1, 0xf5, 0x05, 0x00, 0x00, 0x00, 0x00, // value
                 0x22, // script length (P2TR)
                 0x51, 0x20, // OP_1 PUSH32
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // x-only pubkey
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, // x-only pubkey
                 0x00, 0x00, 0x00, 0x00, // locktime
             ]),
             inputs: vec![InputMap::new()],
@@ -615,10 +607,7 @@ mod tests {
         let identifier = FrostIdentifier::new(1).unwrap();
         let share = [3u8; 32];
 
-        let psbt_sig = PsbtFrostPartialSig {
-            identifier,
-            share,
-        };
+        let psbt_sig = PsbtFrostPartialSig { identifier, share };
 
         let bytes = psbt_sig.to_bytes();
         let recovered = PsbtFrostPartialSig::from_bytes(&bytes).unwrap();

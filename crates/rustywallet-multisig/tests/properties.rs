@@ -17,7 +17,10 @@ fn run_dkg(threshold: usize, num_participants: usize) -> (Vec<KeyPackage>, Publi
         .collect();
 
     // Round 1
-    let r1_packages: Vec<_> = participants.iter_mut().map(|p| p.round1().unwrap()).collect();
+    let r1_packages: Vec<_> = participants
+        .iter_mut()
+        .map(|p| p.round1().unwrap())
+        .collect();
 
     for p in &mut participants {
         for pkg in &r1_packages {
@@ -31,7 +34,9 @@ fn run_dkg(threshold: usize, num_participants: usize) -> (Vec<KeyPackage>, Publi
     for pkgs in &r2_packages {
         for pkg in pkgs {
             let receiver_idx = pkg.receiver.value() as usize - 1;
-            participants[receiver_idx].receive_round2(pkg.clone()).unwrap();
+            participants[receiver_idx]
+                .receive_round2(pkg.clone())
+                .unwrap();
         }
     }
 
@@ -111,10 +116,10 @@ mod unit_tests {
         // Add two signers for commitments (need threshold for commitment phase)
         let mut p1 = FrostParticipant::new(key_packages[0].clone());
         let mut p2 = FrostParticipant::new(key_packages[1].clone());
-        
+
         let c1 = p1.generate_nonces().unwrap();
         let c2 = p2.generate_nonces().unwrap();
-        
+
         round.add_commitment(p1.identifier(), c1).unwrap();
         round.add_commitment(p2.identifier(), c2).unwrap();
         round.finalize_commitments().unwrap();

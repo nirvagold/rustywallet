@@ -109,10 +109,9 @@ fn compute_group_commitment(
             .iter()
             .find(|(id, _)| *id == cs.identifier)
             .map(|(_, b)| b)
-            .ok_or_else(|| FrostError::MissingData(format!(
-                "No binding factor for {}",
-                cs.identifier
-            )))?;
+            .ok_or_else(|| {
+                FrostError::MissingData(format!("No binding factor for {}", cs.identifier))
+            })?;
 
         let d = PublicKey::from_slice(&cs.commitments.hiding)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
@@ -120,17 +119,21 @@ fn compute_group_commitment(
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         // R_i = D_i + E_i * rho_i
-        let binding_sk = SecretKey::from_slice(binding)
+        let binding_sk =
+            SecretKey::from_slice(binding).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let e_scaled = e
+            .mul_tweak(&secp, &binding_sk.into())
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let e_scaled = e.mul_tweak(&secp, &binding_sk.into())
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let r_i = d.combine(&e_scaled)
+        let r_i = d
+            .combine(&e_scaled)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         result = match result {
             None => Some(r_i),
-            Some(acc) => Some(acc.combine(&r_i)
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?),
+            Some(acc) => Some(
+                acc.combine(&r_i)
+                    .map_err(|e| FrostError::CryptoError(e.to_string()))?,
+            ),
         };
     }
 
@@ -150,10 +153,12 @@ pub fn verify_signature_share(
     // Get participant's verification share
     let vs = public_key_package
         .verification_share(share.identifier)
-        .ok_or_else(|| FrostError::InvalidParticipant(format!(
-            "No verification share for {}",
-            share.identifier
-        )))?;
+        .ok_or_else(|| {
+            FrostError::InvalidParticipant(format!(
+                "No verification share for {}",
+                share.identifier
+            ))
+        })?;
 
     // Compute binding factors
     let binding_factors: Vec<(Identifier, [u8; 32])> = commitment_list
@@ -175,12 +180,19 @@ pub fn verify_signature_share(
         .ok_or_else(|| FrostError::MissingData("No binding factor".into()))?;
 
     // Compute challenge
-    let challenge = compute_challenge(&group_commitment, &public_key_package.group_public_key().to_bytes(), msg)?;
+    let challenge = compute_challenge(
+        &group_commitment,
+        &public_key_package.group_public_key().to_bytes(),
+        msg,
+    )?;
 
     // Compute Lagrange coefficient
     let lambda = compute_lagrange_coefficient(
         &share.identifier,
-        &commitment_list.iter().map(|cs| cs.identifier).collect::<Vec<_>>(),
+        &commitment_list
+            .iter()
+            .map(|cs| cs.identifier)
+            .collect::<Vec<_>>(),
     )?;
 
     // Get participant's commitment
@@ -196,29 +208,32 @@ pub fn verify_signature_share(
     let e = PublicKey::from_slice(&cs.commitments.binding)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-    let rho_sk = SecretKey::from_slice(rho)
+    let rho_sk = SecretKey::from_slice(rho).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let e_scaled = e
+        .mul_tweak(&secp, &rho_sk.into())
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let e_scaled = e.mul_tweak(&secp, &rho_sk.into())
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let r_i = d.combine(&e_scaled)
+    let r_i = d
+        .combine(&e_scaled)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     // Y_i^(c * lambda_i)
     let y_i = PublicKey::from_slice(&vs.public_key)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
     let c_lambda = scalar_mul(&challenge, &lambda)?;
-    let c_lambda_sk = SecretKey::from_slice(&c_lambda)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let y_scaled = y_i.mul_tweak(&secp, &c_lambda_sk.into())
+    let c_lambda_sk =
+        SecretKey::from_slice(&c_lambda).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let y_scaled = y_i
+        .mul_tweak(&secp, &c_lambda_sk.into())
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     // R_i * Y_i^(c * lambda_i)
-    let expected = r_i.combine(&y_scaled)
+    let expected = r_i
+        .combine(&y_scaled)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     // g^z_i
-    let z_sk = SecretKey::from_slice(&share.share)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let z_sk =
+        SecretKey::from_slice(&share.share).map_err(|e| FrostError::CryptoError(e.to_string()))?;
     let actual = PublicKey::from_secret_key(&secp, &z_sk);
 
     Ok(actual.serialize() == expected.serialize())
@@ -268,7 +283,9 @@ fn compute_lagrange_coefficient(
     }
 
     if den == 0 {
-        return Err(FrostError::InvalidParticipant("Duplicate participant".into()));
+        return Err(FrostError::InvalidParticipant(
+            "Duplicate participant".into(),
+        ));
     }
 
     let negative = (num < 0) != (den < 0);
@@ -277,13 +294,13 @@ fn compute_lagrange_coefficient(
 
     let mut result = [0u8; 32];
     result[24..32].copy_from_slice(&num.to_be_bytes());
-    let num_sk = SecretKey::from_slice(&result)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let num_sk =
+        SecretKey::from_slice(&result).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     let mut den_bytes = [0u8; 32];
     den_bytes[24..32].copy_from_slice(&den.to_be_bytes());
-    let den_sk = SecretKey::from_slice(&den_bytes)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let den_sk =
+        SecretKey::from_slice(&den_bytes).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     let den_inv = scalar_inverse(&den_sk.secret_bytes())?;
     let lambda = scalar_mul(&num_sk.secret_bytes(), &den_inv)?;
@@ -307,12 +324,11 @@ fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok(*a);
     }
 
-    let sk_a = SecretKey::from_slice(a)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let sk_b = SecretKey::from_slice(b)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-    let result = sk_a.add_tweak(&sk_b.into())
+    let result = sk_a
+        .add_tweak(&sk_b.into())
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     Ok(result.secret_bytes())
@@ -326,12 +342,11 @@ fn scalar_mul(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok([0u8; 32]);
     }
 
-    let sk_a = SecretKey::from_slice(a)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let sk_b = SecretKey::from_slice(b)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-    let result = sk_a.mul_tweak(&sk_b.into())
+    let result = sk_a
+        .mul_tweak(&sk_b.into())
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     Ok(result.secret_bytes())
@@ -344,8 +359,7 @@ fn scalar_negate(a: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok(*a);
     }
 
-    let sk = SecretKey::from_slice(a)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
     Ok(sk.negate().secret_bytes())
 }
 
@@ -357,10 +371,9 @@ fn scalar_inverse(a: &[u8; 32]) -> Result<[u8; 32]> {
     }
 
     let n_minus_2: [u8; 32] = [
-        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
-        0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B,
-        0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x3F,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFE, 0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36,
+        0x41, 0x3F,
     ];
 
     let mut result = [0u8; 32];

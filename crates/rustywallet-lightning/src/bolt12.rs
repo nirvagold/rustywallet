@@ -30,7 +30,7 @@
 
 use crate::error::LightningError;
 use secp256k1::{PublicKey, Secp256k1, SecretKey};
-use sha2::{Sha256, Digest};
+use sha2::{Digest, Sha256};
 
 /// Amount in an offer (can be fixed or variable).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,11 +147,11 @@ impl Bolt12Offer {
     /// The string should start with "lno1" (Lightning Network Offer).
     pub fn parse(s: &str) -> Result<Self, LightningError> {
         let s = s.trim().to_lowercase();
-        
+
         // Check prefix
         if !s.starts_with("lno1") {
             return Err(LightningError::InvalidFormat(
-                "BOLT12 offer must start with 'lno1'".into()
+                "BOLT12 offer must start with 'lno1'".into(),
             ));
         }
 
@@ -161,9 +161,10 @@ impl Bolt12Offer {
 
         let hrp_str = hrp.to_string();
         if hrp_str != "lno" {
-            return Err(LightningError::InvalidFormat(
-                format!("Invalid HRP: expected 'lno', got '{}'", hrp_str)
-            ));
+            return Err(LightningError::InvalidFormat(format!(
+                "Invalid HRP: expected 'lno', got '{}'",
+                hrp_str
+            )));
         }
 
         // Parse TLV stream
@@ -203,7 +204,9 @@ impl Bolt12Offer {
             pos += bytes_read;
 
             if pos + tlv_len as usize > data.len() {
-                return Err(LightningError::InvalidFormat("TLV length exceeds data".into()));
+                return Err(LightningError::InvalidFormat(
+                    "TLV length exceeds data".into(),
+                ));
             }
 
             let value = &data[pos..pos + tlv_len as usize];
@@ -356,9 +359,9 @@ impl Bolt12Offer {
             return true; // Empty means Bitcoin mainnet only
         }
         // Bitcoin mainnet genesis block hash
-        let bitcoin_mainnet = hex::decode(
-            "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
-        ).unwrap();
+        let bitcoin_mainnet =
+            hex::decode("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")
+                .unwrap();
         self.chains.iter().any(|c| c[..] == bitcoin_mainnet[..])
     }
 
@@ -393,11 +396,11 @@ impl Bolt12Offer {
 
         // Create message to sign (offer without signature)
         let msg = compute_offer_id(&self.raw_tlv);
-        
+
         // Verify signature
         let secp = Secp256k1::verification_only();
         let msg = secp256k1::Message::from_digest(msg);
-        
+
         if let Ok(sig) = secp256k1::ecdsa::Signature::from_compact(sig_bytes) {
             secp.verify_ecdsa(&msg, &sig, node_id).is_ok()
         } else {
@@ -530,7 +533,7 @@ impl OfferBuilder {
     pub fn build(self) -> Result<Bolt12Offer, LightningError> {
         if self.description.is_empty() {
             return Err(LightningError::InvalidFormat(
-                "Offer must have a description".into()
+                "Offer must have a description".into(),
             ));
         }
 
@@ -596,19 +599,19 @@ impl OfferBuilder {
     /// Build and sign the offer.
     pub fn build_signed(self, secret_key: &SecretKey) -> Result<Bolt12Offer, LightningError> {
         let mut offer = self.build()?;
-        
+
         // Sign the offer
         let secp = Secp256k1::signing_only();
         let msg = secp256k1::Message::from_digest(offer.offer_id);
         let sig = secp.sign_ecdsa(&msg, secret_key);
-        
+
         // Add signature to TLV
         let sig_bytes = sig.serialize_compact();
         write_tlv(&mut offer.raw_tlv, 240, &sig_bytes);
-        
+
         offer.signature = Some(sig_bytes);
         offer.node_id = Some(secret_key.public_key(&secp));
-        
+
         Ok(offer)
     }
 }
@@ -642,8 +645,7 @@ fn read_bigsize(data: &[u8]) -> Result<(u64, usize), LightningError> {
                 return Err(LightningError::InvalidFormat("Truncated BigSize".into()));
             }
             let val = u64::from_be_bytes([
-                data[1], data[2], data[3], data[4],
-                data[5], data[6], data[7], data[8],
+                data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8],
             ]);
             Ok((val, 9))
         }
@@ -658,7 +660,7 @@ fn read_tu64(data: &[u8]) -> Result<u64, LightningError> {
     if data.len() > 8 {
         return Err(LightningError::InvalidFormat("tu64 too long".into()));
     }
-    
+
     let mut bytes = [0u8; 8];
     bytes[8 - data.len()..].copy_from_slice(data);
     Ok(u64::from_be_bytes(bytes))
@@ -775,15 +777,9 @@ mod tests {
 
     #[test]
     fn test_offer_id_computation() {
-        let offer1 = OfferBuilder::new()
-            .description("Offer 1")
-            .build()
-            .unwrap();
+        let offer1 = OfferBuilder::new().description("Offer 1").build().unwrap();
 
-        let offer2 = OfferBuilder::new()
-            .description("Offer 2")
-            .build()
-            .unwrap();
+        let offer2 = OfferBuilder::new().description("Offer 2").build().unwrap();
 
         // Different offers should have different IDs
         assert_ne!(offer1.offer_id(), offer2.offer_id());

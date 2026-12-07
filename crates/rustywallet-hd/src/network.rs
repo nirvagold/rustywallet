@@ -30,9 +30,9 @@ impl Network {
     /// Detect network from version bytes.
     pub fn from_version(version: &[u8; 4]) -> Option<(Self, bool)> {
         match version {
-            [0x04, 0x88, 0xAD, 0xE4] => Some((Network::Mainnet, true)),  // xprv
+            [0x04, 0x88, 0xAD, 0xE4] => Some((Network::Mainnet, true)), // xprv
             [0x04, 0x88, 0xB2, 0x1E] => Some((Network::Mainnet, false)), // xpub
-            [0x04, 0x35, 0x83, 0x94] => Some((Network::Testnet, true)),  // tprv
+            [0x04, 0x35, 0x83, 0x94] => Some((Network::Testnet, true)), // tprv
             [0x04, 0x35, 0x87, 0xCF] => Some((Network::Testnet, false)), // tpub
             _ => None,
         }

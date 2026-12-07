@@ -173,7 +173,7 @@ impl ClientConfig {
     }
 
     /// Skip TLS certificate validation (INSECURE - for testing only).
-    /// 
+    ///
     /// # Warning
     /// This disables certificate validation and should only be used for testing
     /// with self-signed certificates. Never use in production!

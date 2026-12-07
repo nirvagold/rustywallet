@@ -49,11 +49,21 @@ fn serialize_global(bytes: &mut Vec<u8>, global: &GlobalMap) {
 
     // PSBT v2 fields
     if let Some(tx_version) = global.tx_version {
-        write_key_value(bytes, PSBT_GLOBAL_TX_VERSION, &[], &tx_version.to_le_bytes());
+        write_key_value(
+            bytes,
+            PSBT_GLOBAL_TX_VERSION,
+            &[],
+            &tx_version.to_le_bytes(),
+        );
     }
 
     if let Some(locktime) = global.fallback_locktime {
-        write_key_value(bytes, PSBT_GLOBAL_FALLBACK_LOCKTIME, &[], &locktime.to_le_bytes());
+        write_key_value(
+            bytes,
+            PSBT_GLOBAL_FALLBACK_LOCKTIME,
+            &[],
+            &locktime.to_le_bytes(),
+        );
     }
 
     if let Some(count) = global.input_count {
@@ -111,7 +121,12 @@ fn serialize_input(bytes: &mut Vec<u8>, input: &InputMap) {
 
     // Sighash type
     if let Some(sighash) = input.sighash_type {
-        write_key_value(bytes, PSBT_IN_SIGHASH_TYPE, &[], &sighash.to_u32().to_le_bytes());
+        write_key_value(
+            bytes,
+            PSBT_IN_SIGHASH_TYPE,
+            &[],
+            &sighash.to_u32().to_le_bytes(),
+        );
     }
 
     // Redeem script
@@ -183,11 +198,21 @@ fn serialize_input(bytes: &mut Vec<u8>, input: &InputMap) {
     }
 
     if let Some(locktime) = input.required_time_locktime {
-        write_key_value(bytes, PSBT_IN_REQUIRED_TIME_LOCKTIME, &[], &locktime.to_le_bytes());
+        write_key_value(
+            bytes,
+            PSBT_IN_REQUIRED_TIME_LOCKTIME,
+            &[],
+            &locktime.to_le_bytes(),
+        );
     }
 
     if let Some(locktime) = input.required_height_locktime {
-        write_key_value(bytes, PSBT_IN_REQUIRED_HEIGHT_LOCKTIME, &[], &locktime.to_le_bytes());
+        write_key_value(
+            bytes,
+            PSBT_IN_REQUIRED_HEIGHT_LOCKTIME,
+            &[],
+            &locktime.to_le_bytes(),
+        );
     }
 
     // Proprietary fields
@@ -299,12 +324,14 @@ pub fn deserialize(bytes: &[u8]) -> Result<Psbt, PsbtError> {
 
     // Determine input/output counts
     let (input_count, output_count) = if global.is_v2() {
-        let inputs = global.input_count.ok_or_else(|| {
-            PsbtError::MissingField("input_count required for PSBT v2".into())
-        })? as usize;
-        let outputs = global.output_count.ok_or_else(|| {
-            PsbtError::MissingField("output_count required for PSBT v2".into())
-        })? as usize;
+        let inputs = global
+            .input_count
+            .ok_or_else(|| PsbtError::MissingField("input_count required for PSBT v2".into()))?
+            as usize;
+        let outputs = global
+            .output_count
+            .ok_or_else(|| PsbtError::MissingField("output_count required for PSBT v2".into()))?
+            as usize;
         (inputs, outputs)
     } else {
         // For v0, count from unsigned transaction
@@ -342,7 +369,9 @@ fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
 
     loop {
         if offset >= bytes.len() {
-            return Err(PsbtError::InvalidFormat("Unexpected end of global map".into()));
+            return Err(PsbtError::InvalidFormat(
+                "Unexpected end of global map".into(),
+            ));
         }
 
         // Check for separator
@@ -396,16 +425,14 @@ fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
             }
             PSBT_GLOBAL_TX_VERSION => {
                 if value.len() == 4 {
-                    global.tx_version = Some(i32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]));
+                    global.tx_version =
+                        Some(i32::from_le_bytes([value[0], value[1], value[2], value[3]]));
                 }
             }
             PSBT_GLOBAL_FALLBACK_LOCKTIME => {
                 if value.len() == 4 {
-                    global.fallback_locktime = Some(u32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]));
+                    global.fallback_locktime =
+                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
                 }
             }
             PSBT_GLOBAL_INPUT_COUNT => {
@@ -423,9 +450,8 @@ fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
             }
             PSBT_GLOBAL_VERSION => {
                 if value.len() == 4 {
-                    global.version = Some(u32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]));
+                    global.version =
+                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
                 }
             }
             PSBT_GLOBAL_PROPRIETARY => {
@@ -434,7 +460,9 @@ fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
                 }
             }
             _ => {
-                global.unknown.insert(RawKey::new(key_type, key_data), value);
+                global
+                    .unknown
+                    .insert(RawKey::new(key_type, key_data), value);
             }
         }
     }
@@ -449,7 +477,9 @@ fn parse_input(bytes: &[u8]) -> Result<(InputMap, usize), PsbtError> {
 
     loop {
         if offset >= bytes.len() {
-            return Err(PsbtError::InvalidFormat("Unexpected end of input map".into()));
+            return Err(PsbtError::InvalidFormat(
+                "Unexpected end of input map".into(),
+            ));
         }
 
         // Check for separator
@@ -499,9 +529,8 @@ fn parse_input(bytes: &[u8]) -> Result<(InputMap, usize), PsbtError> {
             }
             PSBT_IN_SIGHASH_TYPE => {
                 if value.len() == 4 {
-                    let sighash_value = u32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]);
+                    let sighash_value =
+                        u32::from_le_bytes([value[0], value[1], value[2], value[3]]);
                     input.sighash_type = PsbtSighashType::from_u32(sighash_value);
                 }
             }
@@ -549,30 +578,26 @@ fn parse_input(bytes: &[u8]) -> Result<(InputMap, usize), PsbtError> {
             }
             PSBT_IN_OUTPUT_INDEX => {
                 if value.len() == 4 {
-                    input.output_index = Some(u32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]));
+                    input.output_index =
+                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
                 }
             }
             PSBT_IN_SEQUENCE => {
                 if value.len() == 4 {
-                    input.sequence = Some(u32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]));
+                    input.sequence =
+                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
                 }
             }
             PSBT_IN_REQUIRED_TIME_LOCKTIME => {
                 if value.len() == 4 {
-                    input.required_time_locktime = Some(u32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]));
+                    input.required_time_locktime =
+                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
                 }
             }
             PSBT_IN_REQUIRED_HEIGHT_LOCKTIME => {
                 if value.len() == 4 {
-                    input.required_height_locktime = Some(u32::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                    ]));
+                    input.required_height_locktime =
+                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
                 }
             }
             PSBT_IN_PROPRIETARY => {
@@ -596,7 +621,9 @@ fn parse_output(bytes: &[u8]) -> Result<(OutputMap, usize), PsbtError> {
 
     loop {
         if offset >= bytes.len() {
-            return Err(PsbtError::InvalidFormat("Unexpected end of output map".into()));
+            return Err(PsbtError::InvalidFormat(
+                "Unexpected end of output map".into(),
+            ));
         }
 
         // Check for separator
@@ -648,8 +675,8 @@ fn parse_output(bytes: &[u8]) -> Result<(OutputMap, usize), PsbtError> {
             PSBT_OUT_AMOUNT => {
                 if value.len() == 8 {
                     output.amount = Some(u64::from_le_bytes([
-                        value[0], value[1], value[2], value[3],
-                        value[4], value[5], value[6], value[7],
+                        value[0], value[1], value[2], value[3], value[4], value[5], value[6],
+                        value[7],
                     ]));
                 }
             }
@@ -671,7 +698,9 @@ fn parse_output(bytes: &[u8]) -> Result<(OutputMap, usize), PsbtError> {
                 }
             }
             _ => {
-                output.unknown.insert(RawKey::new(key_type, key_data), value);
+                output
+                    .unknown
+                    .insert(RawKey::new(key_type, key_data), value);
             }
         }
     }

@@ -263,10 +263,8 @@ fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok(*a);
     }
 
-    let sk_a =
-        SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
-    let sk_b =
-        SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
 
     let result = sk_a
         .add_tweak(&sk_b.into())
@@ -283,10 +281,8 @@ fn scalar_mul(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok([0u8; 32]);
     }
 
-    let sk_a =
-        SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
-    let sk_b =
-        SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
 
     let result = sk_a
         .mul_tweak(&sk_b.into())

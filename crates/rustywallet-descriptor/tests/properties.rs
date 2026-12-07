@@ -3,8 +3,8 @@
 //! Tests correctness properties using proptest.
 
 use proptest::prelude::*;
-use rustywallet_descriptor::taproot::TaprootDescriptor;
 use rustywallet_address::Network;
+use rustywallet_descriptor::taproot::TaprootDescriptor;
 
 // Test public keys for property tests
 const TEST_PUBKEY_1: &str = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
@@ -27,9 +27,8 @@ fn arb_key_path_descriptor() -> impl Strategy<Value = String> {
 
 /// Strategy for generating script-path Taproot descriptors with single leaf
 fn arb_single_leaf_descriptor() -> impl Strategy<Value = String> {
-    (arb_pubkey(), arb_pubkey()).prop_map(|(internal, leaf)| {
-        format!("tr({},{{pk({})}})", internal, leaf)
-    })
+    (arb_pubkey(), arb_pubkey())
+        .prop_map(|(internal, leaf)| format!("tr({},{{pk({})}})", internal, leaf))
 }
 
 /// Strategy for generating script-path Taproot descriptors with two leaves
@@ -41,9 +40,18 @@ fn arb_two_leaf_descriptor() -> impl Strategy<Value = String> {
 
 /// Strategy for generating nested script tree descriptors
 fn arb_nested_tree_descriptor() -> impl Strategy<Value = String> {
-    (arb_pubkey(), arb_pubkey(), arb_pubkey(), arb_pubkey(), arb_pubkey())
+    (
+        arb_pubkey(),
+        arb_pubkey(),
+        arb_pubkey(),
+        arb_pubkey(),
+        arb_pubkey(),
+    )
         .prop_map(|(internal, l1, l2, l3, l4)| {
-            format!("tr({},{{{{pk({}),pk({})}},{{pk({}),pk({})}}}})", internal, l1, l2, l3, l4)
+            format!(
+                "tr({},{{{{pk({}),pk({})}},{{pk({}),pk({})}}}})",
+                internal, l1, l2, l3, l4
+            )
         })
 }
 
@@ -70,14 +78,14 @@ proptest! {
         // Parse the descriptor
         let parsed = TaprootDescriptor::parse(&desc_str)
             .expect("Should parse valid descriptor");
-        
+
         // Serialize back to string
         let serialized = parsed.to_string();
-        
+
         // Parse the serialized string
         let reparsed = TaprootDescriptor::parse(&serialized)
             .expect("Should parse serialized descriptor");
-        
+
         // The two parsed descriptors should produce the same string
         prop_assert_eq!(
             parsed.to_string(),
@@ -99,22 +107,22 @@ proptest! {
     ) {
         let parsed = TaprootDescriptor::parse(&desc_str)
             .expect("Should parse valid descriptor");
-        
+
         // Derive address at index
         let address1 = parsed.derive_address(index, Network::BitcoinMainnet)
             .expect("Should derive address");
-        
+
         // Address should start with bc1p (Taproot mainnet)
         prop_assert!(
             address1.starts_with("bc1p"),
             "Taproot address should start with bc1p, got: {}",
             address1
         );
-        
+
         // Derive again - should be deterministic
         let address2 = parsed.derive_address(index, Network::BitcoinMainnet)
             .expect("Should derive address again");
-        
+
         prop_assert_eq!(
             address1,
             address2,
@@ -137,20 +145,20 @@ proptest! {
     ) {
         let parsed = TaprootDescriptor::parse(&desc_str)
             .expect("Should parse valid descriptor");
-        
+
         let original_leaves = parsed.script_tree()
             .map(|t| t.leaves().len())
             .unwrap_or(0);
-        
+
         // Round-trip
         let serialized = parsed.to_string();
         let reparsed = TaprootDescriptor::parse(&serialized)
             .expect("Should parse serialized descriptor");
-        
+
         let reparsed_leaves = reparsed.script_tree()
             .map(|t| t.leaves().len())
             .unwrap_or(0);
-        
+
         prop_assert_eq!(
             original_leaves,
             reparsed_leaves,
@@ -167,17 +175,17 @@ proptest! {
     fn prop_taproot_key_path_preserved(desc_str in arb_key_path_descriptor()) {
         let parsed = TaprootDescriptor::parse(&desc_str)
             .expect("Should parse valid descriptor");
-        
+
         prop_assert!(
             parsed.is_key_path_only(),
             "Key-path descriptor should be key-path only"
         );
-        
+
         // Round-trip
         let serialized = parsed.to_string();
         let reparsed = TaprootDescriptor::parse(&serialized)
             .expect("Should parse serialized descriptor");
-        
+
         prop_assert!(
             reparsed.is_key_path_only(),
             "Key-path only should be preserved after round-trip"

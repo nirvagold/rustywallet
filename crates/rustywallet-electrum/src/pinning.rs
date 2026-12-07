@@ -29,7 +29,7 @@ impl CertFingerprint {
     pub fn from_hex(hex: &str) -> Result<Self> {
         let bytes = hex::decode(hex)
             .map_err(|e| ElectrumError::TlsError(format!("Invalid hex fingerprint: {}", e)))?;
-        
+
         if bytes.len() != 32 {
             return Err(ElectrumError::TlsError(format!(
                 "Fingerprint must be 32 bytes, got {}",
@@ -101,7 +101,7 @@ impl CertPinStore {
     /// Check if a certificate is pinned for a server.
     pub fn verify(&self, server: &str, cert_der: &[u8]) -> bool {
         let fingerprint = CertFingerprint::from_certificate(cert_der);
-        
+
         if let Some(pins) = self.pins.get(server) {
             pins.contains(&fingerprint)
         } else {
@@ -236,7 +236,7 @@ impl PinningConfigBuilder {
     /// Build the TLS configuration.
     pub fn build(self) -> rustls::ClientConfig {
         let verifier = PinningVerifier::new(self.pin_store, self.allow_unpinned);
-        
+
         rustls::ClientConfig::builder()
             .with_safe_defaults()
             .with_custom_certificate_verifier(Arc::new(verifier))
@@ -290,12 +290,12 @@ mod tests {
     fn test_pin_store() {
         let mut store = CertPinStore::new();
         let fp = CertFingerprint::from_bytes([0u8; 32]);
-        
+
         store.add_pin("server.example.com", fp.clone());
-        
+
         assert!(store.has_pins("server.example.com"));
         assert!(!store.has_pins("other.example.com"));
-        
+
         let pins = store.get_pins("server.example.com").unwrap();
         assert_eq!(pins.len(), 1);
         assert_eq!(pins[0], fp);
@@ -306,9 +306,9 @@ mod tests {
         let mut store = CertPinStore::new();
         let cert_der = b"test certificate";
         let fp = CertFingerprint::from_certificate(cert_der);
-        
+
         store.add_pin("server.example.com", fp);
-        
+
         assert!(store.verify("server.example.com", cert_der));
         assert!(!store.verify("server.example.com", b"wrong cert"));
         // Unpinned server allows any cert

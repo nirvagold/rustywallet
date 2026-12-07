@@ -181,8 +181,7 @@ mod tests {
 
     #[test]
     fn test_validation_with_pattern() {
-        let config = VanityConfig::default()
-            .with_pattern(Pattern::prefix("1Love").unwrap());
+        let config = VanityConfig::default().with_pattern(Pattern::prefix("1Love").unwrap());
         assert!(config.validate().is_ok());
     }
 

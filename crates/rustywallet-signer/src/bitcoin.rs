@@ -61,7 +61,10 @@ fn encode_varint(buf: &mut Vec<u8>, len: usize) {
 /// let sig = sign_bitcoin_message(&key, "Hello Bitcoin!").unwrap();
 /// println!("Signature: {}", sig);
 /// ```
-pub fn sign_bitcoin_message(private_key: &PrivateKey, message: &str) -> Result<String, SignerError> {
+pub fn sign_bitcoin_message(
+    private_key: &PrivateKey,
+    message: &str,
+) -> Result<String, SignerError> {
     let hash = bitcoin_message_hash(message.as_bytes());
 
     let secp = Secp256k1::new();

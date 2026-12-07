@@ -13,10 +13,22 @@ fn test_2_of_2_musig() {
     let key_agg = KeyAggContext::new(&[pk1, pk2]).unwrap();
     let msg = [42u8; 32];
 
-    let mut nonce1 =
-        SecretNonce::generate(&sk1.to_bytes(), &pk1, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
-    let mut nonce2 =
-        SecretNonce::generate(&sk2.to_bytes(), &pk2, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
+    let mut nonce1 = SecretNonce::generate(
+        &sk1.to_bytes(),
+        &pk1,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
+    let mut nonce2 = SecretNonce::generate(
+        &sk2.to_bytes(),
+        &pk2,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
 
     let pub_nonces = vec![
         nonce1.public_nonce().unwrap(),
@@ -67,12 +79,30 @@ fn test_3_of_3_musig() {
     let key_agg = KeyAggContext::new(&[pk1, pk2, pk3]).unwrap();
     let msg = [0u8; 32];
 
-    let mut nonce1 =
-        SecretNonce::generate(&sk1.to_bytes(), &pk1, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
-    let mut nonce2 =
-        SecretNonce::generate(&sk2.to_bytes(), &pk2, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
-    let mut nonce3 =
-        SecretNonce::generate(&sk3.to_bytes(), &pk3, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
+    let mut nonce1 = SecretNonce::generate(
+        &sk1.to_bytes(),
+        &pk1,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
+    let mut nonce2 = SecretNonce::generate(
+        &sk2.to_bytes(),
+        &pk2,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
+    let mut nonce3 = SecretNonce::generate(
+        &sk3.to_bytes(),
+        &pk3,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
 
     let pub_nonces = vec![
         nonce1.public_nonce().unwrap(),
@@ -86,14 +116,39 @@ fn test_3_of_3_musig() {
     let idx2 = key_agg.index_of(&pk2).unwrap();
     let idx3 = key_agg.index_of(&pk3).unwrap();
 
-    let partial1 =
-        create_partial_signature(&mut nonce1, &sk1.to_bytes(), &key_agg, &agg_nonce, &pub_nonces, &msg, idx1).unwrap();
-    let partial2 =
-        create_partial_signature(&mut nonce2, &sk2.to_bytes(), &key_agg, &agg_nonce, &pub_nonces, &msg, idx2).unwrap();
-    let partial3 =
-        create_partial_signature(&mut nonce3, &sk3.to_bytes(), &key_agg, &agg_nonce, &pub_nonces, &msg, idx3).unwrap();
+    let partial1 = create_partial_signature(
+        &mut nonce1,
+        &sk1.to_bytes(),
+        &key_agg,
+        &agg_nonce,
+        &pub_nonces,
+        &msg,
+        idx1,
+    )
+    .unwrap();
+    let partial2 = create_partial_signature(
+        &mut nonce2,
+        &sk2.to_bytes(),
+        &key_agg,
+        &agg_nonce,
+        &pub_nonces,
+        &msg,
+        idx2,
+    )
+    .unwrap();
+    let partial3 = create_partial_signature(
+        &mut nonce3,
+        &sk3.to_bytes(),
+        &key_agg,
+        &agg_nonce,
+        &pub_nonces,
+        &msg,
+        idx3,
+    )
+    .unwrap();
 
-    let sig = aggregate_partial_signatures(&[partial1, partial2, partial3], &agg_nonce, &key_agg).unwrap();
+    let sig = aggregate_partial_signatures(&[partial1, partial2, partial3], &agg_nonce, &key_agg)
+        .unwrap();
 
     assert!(verify_signature(&sig, key_agg.xonly_pubkey(), &msg).unwrap());
 }
@@ -111,16 +166,32 @@ fn test_signing_session() {
     let mut session = SigningSession::new(key_agg.clone(), msg);
     assert_eq!(session.state(), SessionState::AwaitingNonces);
 
-    let mut nonce1 =
-        SecretNonce::generate(&sk1.to_bytes(), &pk1, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
-    let mut nonce2 =
-        SecretNonce::generate(&sk2.to_bytes(), &pk2, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
+    let mut nonce1 = SecretNonce::generate(
+        &sk1.to_bytes(),
+        &pk1,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
+    let mut nonce2 = SecretNonce::generate(
+        &sk2.to_bytes(),
+        &pk2,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
 
     let idx1 = key_agg.index_of(&pk1).unwrap();
     let idx2 = key_agg.index_of(&pk2).unwrap();
 
-    session.add_nonce(idx1, nonce1.public_nonce().unwrap()).unwrap();
-    session.add_nonce(idx2, nonce2.public_nonce().unwrap()).unwrap();
+    session
+        .add_nonce(idx1, nonce1.public_nonce().unwrap())
+        .unwrap();
+    session
+        .add_nonce(idx2, nonce2.public_nonce().unwrap())
+        .unwrap();
     assert_eq!(session.state(), SessionState::ReadyToSign);
 
     let partial1 = session.sign(&mut nonce1, &sk1.to_bytes(), idx1).unwrap();
@@ -161,10 +232,22 @@ fn test_adaptor_signature() {
     let key_agg = KeyAggContext::new(&[pk1, pk2]).unwrap();
     let msg = [0u8; 32];
 
-    let mut nonce1 =
-        SecretNonce::generate(&sk1.to_bytes(), &pk1, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
-    let mut nonce2 =
-        SecretNonce::generate(&sk2.to_bytes(), &pk2, key_agg.xonly_pubkey(), Some(&msg), None).unwrap();
+    let mut nonce1 = SecretNonce::generate(
+        &sk1.to_bytes(),
+        &pk1,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
+    let mut nonce2 = SecretNonce::generate(
+        &sk2.to_bytes(),
+        &pk2,
+        key_agg.xonly_pubkey(),
+        Some(&msg),
+        None,
+    )
+    .unwrap();
 
     let pub_nonces = vec![
         nonce1.public_nonce().unwrap(),
@@ -177,15 +260,32 @@ fn test_adaptor_signature() {
     let idx2 = key_agg.index_of(&pk2).unwrap();
 
     let partial1 = create_adaptor_partial_signature(
-        &mut nonce1, &sk1.to_bytes(), &key_agg, &agg_nonce, &pub_nonces, &adaptor_point, &msg, idx1,
-    ).unwrap();
+        &mut nonce1,
+        &sk1.to_bytes(),
+        &key_agg,
+        &agg_nonce,
+        &pub_nonces,
+        &adaptor_point,
+        &msg,
+        idx1,
+    )
+    .unwrap();
 
     let partial2 = create_adaptor_partial_signature(
-        &mut nonce2, &sk2.to_bytes(), &key_agg, &agg_nonce, &pub_nonces, &adaptor_point, &msg, idx2,
-    ).unwrap();
+        &mut nonce2,
+        &sk2.to_bytes(),
+        &key_agg,
+        &agg_nonce,
+        &pub_nonces,
+        &adaptor_point,
+        &msg,
+        idx2,
+    )
+    .unwrap();
 
     let adaptor_sig =
-        aggregate_adaptor_signatures(&[partial1, partial2], &agg_nonce, &adaptor_point, &key_agg).unwrap();
+        aggregate_adaptor_signatures(&[partial1, partial2], &agg_nonce, &adaptor_point, &key_agg)
+            .unwrap();
 
     let adaptor_sk_bytes = adaptor_sk.to_bytes();
     let final_sig = adaptor_sig.complete(&adaptor_sk_bytes).unwrap();

@@ -99,58 +99,50 @@
 //! )?;
 //! ```
 
-pub mod error;
-pub mod types;
-pub mod fee;
-pub mod script;
-pub mod coin_selection;
-pub mod sighash;
 pub mod builder;
-pub mod signing;
-pub mod rbf;
-pub mod taproot;
-pub mod musig2;
+pub mod coin_selection;
+pub mod error;
+pub mod fee;
 pub mod frost;
+pub mod musig2;
+pub mod rbf;
+pub mod script;
+pub mod sighash;
+pub mod signing;
 pub mod silent_payment;
+pub mod taproot;
+pub mod types;
 
-pub use error::{TxError, Result};
-pub use types::{Transaction, TxInput, TxOutput, Utxo};
-pub use fee::{estimate_vsize, calculate_fee, estimate_fee, is_dust};
-pub use script::{
-    build_p2pkh_script, build_p2wpkh_script, build_p2tr_script,
-    hash160, is_p2pkh, is_p2wpkh, is_p2tr,
-};
+pub use builder::{InputInfo, TxBuilder, UnsignedTx};
 pub use coin_selection::select_coins;
-pub use sighash::{sighash_legacy, sighash_segwit, sighash_type};
-pub use builder::{TxBuilder, UnsignedTx, InputInfo};
-pub use signing::{sign_p2pkh, sign_p2wpkh, sign_all};
+pub use error::{Result, TxError};
+pub use fee::{calculate_fee, estimate_fee, estimate_vsize, is_dust};
+pub use frost::{finalize_frost, get_frost_sighash, sign_frost};
+pub use musig2::{create_musig2_session, finalize_musig2, sign_musig2};
 pub use rbf::{
-    is_rbf_enabled, enable_rbf, disable_rbf, 
-    create_replacement, bump_fee, RbfBuilder,
-    sequence as rbf_sequence,
+    bump_fee, create_replacement, disable_rbf, enable_rbf, is_rbf_enabled,
+    sequence as rbf_sequence, RbfBuilder,
 };
-pub use taproot::{
-    sign_p2tr_key_path, sign_p2tr_key_path_with_sighash,
-    sign_all_p2tr, is_p2tr_script, extract_p2tr_pubkey,
+pub use script::{
+    build_p2pkh_script, build_p2tr_script, build_p2wpkh_script, hash160, is_p2pkh, is_p2tr,
+    is_p2wpkh,
 };
-pub use musig2::{sign_musig2, finalize_musig2, create_musig2_session};
-pub use frost::{sign_frost, finalize_frost, get_frost_sighash};
+pub use sighash::{sighash_legacy, sighash_segwit, sighash_type};
+pub use signing::{sign_all, sign_p2pkh, sign_p2wpkh};
 pub use silent_payment::create_silent_payment_outputs;
+pub use taproot::{
+    extract_p2tr_pubkey, is_p2tr_script, sign_all_p2tr, sign_p2tr_key_path,
+    sign_p2tr_key_path_with_sighash,
+};
+pub use types::{Transaction, TxInput, TxOutput, Utxo};
 
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
-        Transaction, TxInput, TxOutput, Utxo,
-        TxBuilder, UnsignedTx,
-        TxError, Result,
-        sign_p2pkh, sign_p2wpkh, sign_all,
-        sign_p2tr_key_path, sign_all_p2tr,
-        sign_musig2, finalize_musig2, create_musig2_session,
-        sign_frost, finalize_frost, get_frost_sighash,
-        create_silent_payment_outputs,
-        estimate_fee, calculate_fee, is_dust,
-        select_coins,
-        is_rbf_enabled, enable_rbf, disable_rbf,
-        bump_fee, RbfBuilder,
+        bump_fee, calculate_fee, create_musig2_session, create_silent_payment_outputs, disable_rbf,
+        enable_rbf, estimate_fee, finalize_frost, finalize_musig2, get_frost_sighash, is_dust,
+        is_rbf_enabled, select_coins, sign_all, sign_all_p2tr, sign_frost, sign_musig2, sign_p2pkh,
+        sign_p2tr_key_path, sign_p2wpkh, RbfBuilder, Result, Transaction, TxBuilder, TxError,
+        TxInput, TxOutput, UnsignedTx, Utxo,
     };
 }

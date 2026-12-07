@@ -12,7 +12,9 @@
 pub use crate::address_type::AddressType;
 pub use crate::config::VanityConfig;
 pub use crate::difficulty::{DifficultyEstimate, DifficultyLevel};
-pub use crate::distributed::{DistributedConfig, SearchCoordinator, SearchWorker, run_distributed_search};
+pub use crate::distributed::{
+    run_distributed_search, DistributedConfig, SearchCoordinator, SearchWorker,
+};
 pub use crate::error::{PatternError, VanityError};
 pub use crate::generator::VanityGenerator;
 pub use crate::pattern::Pattern;

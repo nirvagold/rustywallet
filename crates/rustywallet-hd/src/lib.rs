@@ -104,17 +104,19 @@
 //! - Debug output masks sensitive data
 //! - Hardened derivation prevents public key derivation
 
+pub mod bip85;
 pub mod error;
 pub mod extended_key;
 pub mod network;
 pub mod path;
 pub mod prelude;
-pub mod bip85;
 pub mod slip39;
 
+pub use bip85::{
+    app as bip85_app, derive_bip85_master, derive_bip85_mnemonic, language as bip85_language, Bip85,
+};
 pub use error::HdError;
 pub use extended_key::{ExtendedPrivateKey, ExtendedPublicKey};
 pub use network::Network;
-pub use path::{ChildNumber, DerivationPath, DerivationPathBuilder, MAX_CHILD_INDEX, HARDENED_BIT};
-pub use bip85::{Bip85, derive_bip85_mnemonic, derive_bip85_master, app as bip85_app, language as bip85_language};
-pub use slip39::{Slip39, Slip39Share, Slip39MultiGroup, GroupConfig};
+pub use path::{ChildNumber, DerivationPath, DerivationPathBuilder, HARDENED_BIT, MAX_CHILD_INDEX};
+pub use slip39::{GroupConfig, Slip39, Slip39MultiGroup, Slip39Share};

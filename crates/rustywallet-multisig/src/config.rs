@@ -122,7 +122,7 @@ mod tests {
     fn test_keys_sorted() {
         let keys = vec![make_pubkey(3), make_pubkey(1), make_pubkey(2)];
         let config = MultisigConfig::new(2, keys).unwrap();
-        
+
         // Keys should be sorted
         assert!(config.public_keys()[0] < config.public_keys()[1]);
         assert!(config.public_keys()[1] < config.public_keys()[2]);
@@ -132,19 +132,25 @@ mod tests {
     fn test_invalid_threshold_zero() {
         let keys = vec![make_pubkey(1), make_pubkey(2)];
         let result = MultisigConfig::new(0, keys);
-        assert!(matches!(result, Err(MultisigError::InvalidThreshold { .. })));
+        assert!(matches!(
+            result,
+            Err(MultisigError::InvalidThreshold { .. })
+        ));
     }
 
     #[test]
     fn test_invalid_threshold_too_high() {
         let keys = vec![make_pubkey(1), make_pubkey(2)];
         let result = MultisigConfig::new(3, keys);
-        assert!(matches!(result, Err(MultisigError::InvalidThreshold { .. })));
+        assert!(matches!(
+            result,
+            Err(MultisigError::InvalidThreshold { .. })
+        ));
     }
 
     #[test]
     fn test_too_many_keys() {
-        let keys: Vec<_> = (0..16).map(|i| make_pubkey(i)).collect();
+        let keys: Vec<_> = (0..16).map(make_pubkey).collect();
         let result = MultisigConfig::new(2, keys);
         assert!(matches!(result, Err(MultisigError::TooManyKeys { .. })));
     }
@@ -160,7 +166,7 @@ mod tests {
     fn test_contains_key() {
         let keys = vec![make_pubkey(1), make_pubkey(2), make_pubkey(3)];
         let config = MultisigConfig::new(2, keys).unwrap();
-        
+
         assert!(config.contains_key(&make_pubkey(1)));
         assert!(config.contains_key(&make_pubkey(2)));
         assert!(!config.contains_key(&make_pubkey(99)));

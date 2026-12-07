@@ -1,6 +1,6 @@
 //! Core transaction types.
 
-use sha2::{Sha256, Digest};
+use sha2::{Digest, Sha256};
 
 /// A Bitcoin transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,13 +72,13 @@ impl Transaction {
     /// Serialize without witness data (for txid calculation).
     pub fn serialize_legacy(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
-        
+
         // Version (4 bytes, little-endian)
         bytes.extend_from_slice(&self.version.to_le_bytes());
-        
+
         // Input count (varint)
         bytes.extend_from_slice(&encode_varint(self.inputs.len() as u64));
-        
+
         // Inputs
         for input in &self.inputs {
             bytes.extend_from_slice(&input.txid);
@@ -87,37 +87,37 @@ impl Transaction {
             bytes.extend_from_slice(&input.script_sig);
             bytes.extend_from_slice(&input.sequence.to_le_bytes());
         }
-        
+
         // Output count (varint)
         bytes.extend_from_slice(&encode_varint(self.outputs.len() as u64));
-        
+
         // Outputs
         for output in &self.outputs {
             bytes.extend_from_slice(&output.value.to_le_bytes());
             bytes.extend_from_slice(&encode_varint(output.script_pubkey.len() as u64));
             bytes.extend_from_slice(&output.script_pubkey);
         }
-        
+
         // Locktime (4 bytes, little-endian)
         bytes.extend_from_slice(&self.locktime.to_le_bytes());
-        
+
         bytes
     }
 
     /// Serialize with witness data.
     fn serialize_segwit(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
-        
+
         // Version
         bytes.extend_from_slice(&self.version.to_le_bytes());
-        
+
         // Marker and flag for SegWit
         bytes.push(0x00); // marker
         bytes.push(0x01); // flag
-        
+
         // Input count
         bytes.extend_from_slice(&encode_varint(self.inputs.len() as u64));
-        
+
         // Inputs (without witness)
         for input in &self.inputs {
             bytes.extend_from_slice(&input.txid);
@@ -126,17 +126,17 @@ impl Transaction {
             bytes.extend_from_slice(&input.script_sig);
             bytes.extend_from_slice(&input.sequence.to_le_bytes());
         }
-        
+
         // Output count
         bytes.extend_from_slice(&encode_varint(self.outputs.len() as u64));
-        
+
         // Outputs
         for output in &self.outputs {
             bytes.extend_from_slice(&output.value.to_le_bytes());
             bytes.extend_from_slice(&encode_varint(output.script_pubkey.len() as u64));
             bytes.extend_from_slice(&output.script_pubkey);
         }
-        
+
         // Witness data
         for input in &self.inputs {
             bytes.extend_from_slice(&encode_varint(input.witness.len() as u64));
@@ -145,10 +145,10 @@ impl Transaction {
                 bytes.extend_from_slice(item);
             }
         }
-        
+
         // Locktime
         bytes.extend_from_slice(&self.locktime.to_le_bytes());
-        
+
         bytes
     }
 
@@ -218,7 +218,10 @@ pub struct TxOutput {
 impl TxOutput {
     /// Create a new output.
     pub fn new(value: u64, script_pubkey: Vec<u8>) -> Self {
-        Self { value, script_pubkey }
+        Self {
+            value,
+            script_pubkey,
+        }
     }
 }
 

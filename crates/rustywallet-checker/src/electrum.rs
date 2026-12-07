@@ -152,8 +152,8 @@ impl ElectrumChecker {
         // Use rustywallet-electrum if available
         #[cfg(feature = "electrum")]
         {
-            use rustywallet_electrum::{ElectrumClient, ClientConfig};
-            
+            use rustywallet_electrum::{ClientConfig, ElectrumClient};
+
             let config = if self.config.use_ssl {
                 ClientConfig::ssl(&self.config.server)
                     .with_port(self.config.port)
@@ -163,11 +163,11 @@ impl ElectrumChecker {
                     .with_port(self.config.port)
                     .with_timeout(self.config.timeout)
             };
-            
+
             let client = ElectrumClient::with_config(config)
                 .await
                 .map_err(|e| CheckerError::Network(e.into()))?;
-            
+
             // Update cache
             if self.config.cache_connections {
                 let mut cache = self.connection_cache.write().await;
@@ -176,18 +176,18 @@ impl ElectrumChecker {
                     connected_at: std::time::Instant::now(),
                 });
             }
-            
+
             let balance = client
                 .get_balance(address)
                 .await
                 .map_err(|e| CheckerError::ApiError(e.to_string()))?;
-            
+
             // Get transaction history for tx_count
             let history = client
                 .get_history(address)
                 .await
                 .map_err(|e| CheckerError::ApiError(e.to_string()))?;
-            
+
             Ok(BitcoinBalance {
                 address: address.to_string(),
                 balance: balance.confirmed,
@@ -197,7 +197,7 @@ impl ElectrumChecker {
                 tx_count: history.len() as u64,
             })
         }
-        
+
         #[cfg(not(feature = "electrum"))]
         {
             // Fallback: use simple TCP connection to Electrum server
@@ -212,8 +212,8 @@ impl ElectrumChecker {
     ) -> Result<Vec<BitcoinBalance>, CheckerError> {
         #[cfg(feature = "electrum")]
         {
-            use rustywallet_electrum::{ElectrumClient, ClientConfig};
-            
+            use rustywallet_electrum::{ClientConfig, ElectrumClient};
+
             let config = if self.config.use_ssl {
                 ClientConfig::ssl(&self.config.server)
                     .with_port(self.config.port)
@@ -223,17 +223,17 @@ impl ElectrumChecker {
                     .with_port(self.config.port)
                     .with_timeout(self.config.timeout)
             };
-            
+
             let client = ElectrumClient::with_config(config)
                 .await
                 .map_err(|e| CheckerError::Network(e.into()))?;
-            
+
             // Batch query balances
             let balances = client
                 .get_balances(addresses)
                 .await
                 .map_err(|e| CheckerError::ApiError(e.to_string()))?;
-            
+
             let mut results = Vec::with_capacity(addresses.len());
             for (addr, balance) in addresses.iter().zip(balances.iter()) {
                 results.push(BitcoinBalance {
@@ -245,10 +245,10 @@ impl ElectrumChecker {
                     tx_count: 0, // Would need separate history query
                 });
             }
-            
+
             Ok(results)
         }
-        
+
         #[cfg(not(feature = "electrum"))]
         {
             // Fallback: check one by one
@@ -262,27 +262,27 @@ impl ElectrumChecker {
 
     /// Simple Electrum protocol implementation (fallback when electrum feature is disabled).
     #[cfg(not(feature = "electrum"))]
-    async fn check_via_simple_electrum(&self, address: &str) -> Result<BitcoinBalance, CheckerError> {
+    async fn check_via_simple_electrum(
+        &self,
+        address: &str,
+    ) -> Result<BitcoinBalance, CheckerError> {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpStream;
-        
+
         // Convert address to scripthash
         let scripthash = address_to_scripthash(address)?;
-        
+
         // Connect to server
         let addr = format!("{}:{}", self.config.server, self.config.port);
-        
-        let stream = tokio::time::timeout(
-            self.config.timeout,
-            TcpStream::connect(&addr),
-        )
-        .await
-        .map_err(|_| CheckerError::IoError("Connection timeout".to_string()))?
-        .map_err(|e| CheckerError::IoError(e.to_string()))?;
-        
+
+        let stream = tokio::time::timeout(self.config.timeout, TcpStream::connect(&addr))
+            .await
+            .map_err(|_| CheckerError::IoError("Connection timeout".to_string()))?
+            .map_err(|e| CheckerError::IoError(e.to_string()))?;
+
         let (reader, mut writer) = stream.into_split();
         let mut reader = BufReader::new(reader);
-        
+
         // Send balance request
         let request = serde_json::json!({
             "jsonrpc": "2.0",
@@ -290,30 +290,39 @@ impl ElectrumChecker {
             "method": "blockchain.scripthash.get_balance",
             "params": [scripthash]
         });
-        
-        writer.write_all(request.to_string().as_bytes()).await
+
+        writer
+            .write_all(request.to_string().as_bytes())
+            .await
             .map_err(|e| CheckerError::IoError(e.to_string()))?;
-        writer.write_all(b"\n").await
+        writer
+            .write_all(b"\n")
+            .await
             .map_err(|e| CheckerError::IoError(e.to_string()))?;
-        
+
         // Read response
         let mut response = String::new();
-        reader.read_line(&mut response).await
+        reader
+            .read_line(&mut response)
+            .await
             .map_err(|e| CheckerError::IoError(e.to_string()))?;
-        
-        let json: serde_json::Value = serde_json::from_str(&response)
-            .map_err(|e| CheckerError::ParseError(e.to_string()))?;
-        
-        let result = json.get("result")
+
+        let json: serde_json::Value =
+            serde_json::from_str(&response).map_err(|e| CheckerError::ParseError(e.to_string()))?;
+
+        let result = json
+            .get("result")
             .ok_or_else(|| CheckerError::ApiError("No result in response".to_string()))?;
-        
-        let confirmed = result.get("confirmed")
+
+        let confirmed = result
+            .get("confirmed")
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
-        let unconfirmed = result.get("unconfirmed")
+        let unconfirmed = result
+            .get("unconfirmed")
             .and_then(|v| v.as_i64())
             .unwrap_or(0);
-        
+
         Ok(BitcoinBalance {
             address: address.to_string(),
             balance: confirmed,
@@ -346,19 +355,19 @@ impl Default for ElectrumChecker {
 /// Convert a Bitcoin address to Electrum scripthash format.
 #[cfg(not(feature = "electrum"))]
 fn address_to_scripthash(address: &str) -> Result<String, CheckerError> {
-    use sha2::{Sha256, Digest};
-    
+    use sha2::{Digest, Sha256};
+
     // Decode address to script
     let script = address_to_script(address)?;
-    
+
     // SHA256 hash
     let mut hasher = Sha256::new();
     hasher.update(&script);
     let hash = hasher.finalize();
-    
+
     // Reverse bytes for Electrum format
     let reversed: Vec<u8> = hash.iter().rev().cloned().collect();
-    
+
     Ok(hex::encode(reversed))
 }
 
@@ -370,50 +379,50 @@ fn address_to_script(address: &str) -> Result<Vec<u8>, CheckerError> {
         let decoded = bs58::decode(address)
             .into_vec()
             .map_err(|_| CheckerError::InvalidAddress(address.to_string()))?;
-        
+
         // Base58Check: 1 byte version + 20 bytes hash + 4 bytes checksum = 25 bytes
         if decoded.len() != 25 {
             return Err(CheckerError::InvalidAddress(address.to_string()));
         }
-        
+
         let pubkey_hash = &decoded[1..21];
         let mut script = vec![0x76, 0xa9, 0x14]; // OP_DUP OP_HASH160 PUSH20
         script.extend_from_slice(pubkey_hash);
         script.extend_from_slice(&[0x88, 0xac]); // OP_EQUALVERIFY OP_CHECKSIG
-        
+
         return Ok(script);
     }
-    
+
     // P2SH (3...)
     if address.starts_with('3') {
         let decoded = bs58::decode(address)
             .into_vec()
             .map_err(|_| CheckerError::InvalidAddress(address.to_string()))?;
-        
+
         // Base58Check: 1 byte version + 20 bytes hash + 4 bytes checksum = 25 bytes
         if decoded.len() != 25 {
             return Err(CheckerError::InvalidAddress(address.to_string()));
         }
-        
+
         let script_hash = &decoded[1..21];
         let mut script = vec![0xa9, 0x14]; // OP_HASH160 PUSH20
         script.extend_from_slice(script_hash);
         script.push(0x87); // OP_EQUAL
-        
+
         return Ok(script);
     }
-    
+
     // Bech32 (bc1...)
     if address.starts_with("bc1") || address.starts_with("tb1") {
         let (_hrp, data) = bech32_decode(address)?;
-        
+
         if data.is_empty() {
             return Err(CheckerError::InvalidAddress(address.to_string()));
         }
-        
+
         let version = data[0];
         let program: Vec<u8> = convert_bits(&data[1..], 5, 8, false)?;
-        
+
         // Build witness script
         let mut script = Vec::new();
         if version == 0 {
@@ -423,10 +432,10 @@ fn address_to_script(address: &str) -> Result<Vec<u8>, CheckerError> {
         }
         script.push(program.len() as u8);
         script.extend_from_slice(&program);
-        
+
         return Ok(script);
     }
-    
+
     Err(CheckerError::InvalidAddress(address.to_string()))
 }
 
@@ -434,27 +443,29 @@ fn address_to_script(address: &str) -> Result<Vec<u8>, CheckerError> {
 #[cfg(not(feature = "electrum"))]
 fn bech32_decode(address: &str) -> Result<(String, Vec<u8>), CheckerError> {
     let address = address.to_lowercase();
-    let pos = address.rfind('1')
+    let pos = address
+        .rfind('1')
         .ok_or_else(|| CheckerError::InvalidAddress(address.clone()))?;
-    
+
     let hrp = &address[..pos];
     let data_part = &address[pos + 1..];
-    
+
     const CHARSET: &str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
-    
+
     let mut data = Vec::new();
     for c in data_part.chars() {
-        let idx = CHARSET.find(c)
+        let idx = CHARSET
+            .find(c)
             .ok_or_else(|| CheckerError::InvalidAddress(address.clone()))?;
         data.push(idx as u8);
     }
-    
+
     // Remove checksum (last 6 characters)
     if data.len() < 6 {
         return Err(CheckerError::InvalidAddress(address.clone()));
     }
     data.truncate(data.len() - 6);
-    
+
     Ok((hrp.to_string(), data))
 }
 
@@ -465,7 +476,7 @@ fn convert_bits(data: &[u8], from: u32, to: u32, pad: bool) -> Result<Vec<u8>, C
     let mut bits: u32 = 0;
     let mut ret = Vec::new();
     let maxv: u32 = (1 << to) - 1;
-    
+
     for &value in data {
         let value = value as u32;
         if (value >> from) != 0 {
@@ -478,7 +489,7 @@ fn convert_bits(data: &[u8], from: u32, to: u32, pad: bool) -> Result<Vec<u8>, C
             ret.push(((acc >> bits) & maxv) as u8);
         }
     }
-    
+
     if pad {
         if bits > 0 {
             ret.push(((acc << (to - bits)) & maxv) as u8);
@@ -486,7 +497,7 @@ fn convert_bits(data: &[u8], from: u32, to: u32, pad: bool) -> Result<Vec<u8>, C
     } else if bits >= from || ((acc << (to - bits)) & maxv) != 0 {
         return Err(CheckerError::InvalidAddress("Invalid padding".to_string()));
     }
-    
+
     Ok(ret)
 }
 
@@ -531,7 +542,9 @@ pub async fn check_btc_balance_electrum(address: &str) -> Result<BitcoinBalance,
 ///     }
 /// }
 /// ```
-pub async fn check_btc_balances_batch(addresses: &[&str]) -> Result<Vec<BitcoinBalance>, CheckerError> {
+pub async fn check_btc_balances_batch(
+    addresses: &[&str],
+) -> Result<Vec<BitcoinBalance>, CheckerError> {
     let checker = ElectrumChecker::new();
     checker.check_balances_batch(addresses).await
 }
@@ -557,7 +570,7 @@ mod tests {
             .with_ssl(false)
             .with_cache(false)
             .with_fallback(false);
-        
+
         assert_eq!(config.server, "custom.server.com");
         assert_eq!(config.port, 50001);
         assert!(!config.use_ssl);

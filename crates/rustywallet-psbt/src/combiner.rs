@@ -63,17 +63,27 @@ impl Psbt {
 
         // Merge proprietary fields
         for (key, value) in &other.proprietary {
-            self.global.proprietary.entry(key.clone()).or_insert_with(|| value.clone());
+            self.global
+                .proprietary
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
         }
 
         // Merge unknown fields
         for (key, value) in &other.unknown {
-            self.global.unknown.entry(key.clone()).or_insert_with(|| value.clone());
+            self.global
+                .unknown
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
         }
     }
 
     /// Merge input maps
-    fn merge_input(&mut self, index: usize, other: &crate::input::InputMap) -> Result<(), PsbtError> {
+    fn merge_input(
+        &mut self,
+        index: usize,
+        other: &crate::input::InputMap,
+    ) -> Result<(), PsbtError> {
         let input = &mut self.inputs[index];
 
         // Don't merge if already finalized
@@ -101,7 +111,10 @@ impl Psbt {
 
         // Merge partial signatures
         for (pubkey, sig) in &other.partial_sigs {
-            input.partial_sigs.entry(pubkey.clone()).or_insert_with(|| sig.clone());
+            input
+                .partial_sigs
+                .entry(pubkey.clone())
+                .or_insert_with(|| sig.clone());
         }
 
         // Merge sighash type (prefer existing)
@@ -121,7 +134,10 @@ impl Psbt {
 
         // Merge BIP32 derivation
         for (pubkey, source) in &other.bip32_derivation {
-            input.bip32_derivation.entry(pubkey.clone()).or_insert_with(|| source.clone());
+            input
+                .bip32_derivation
+                .entry(pubkey.clone())
+                .or_insert_with(|| source.clone());
         }
 
         // Merge Taproot fields
@@ -130,15 +146,24 @@ impl Psbt {
         }
 
         for (key, sig) in &other.tap_script_sigs {
-            input.tap_script_sigs.entry(key.clone()).or_insert_with(|| sig.clone());
+            input
+                .tap_script_sigs
+                .entry(key.clone())
+                .or_insert_with(|| sig.clone());
         }
 
         for (key, script) in &other.tap_leaf_scripts {
-            input.tap_leaf_scripts.entry(key.clone()).or_insert_with(|| script.clone());
+            input
+                .tap_leaf_scripts
+                .entry(key.clone())
+                .or_insert_with(|| script.clone());
         }
 
         for (key, derivation) in &other.tap_bip32_derivation {
-            input.tap_bip32_derivation.entry(key.clone()).or_insert_with(|| derivation.clone());
+            input
+                .tap_bip32_derivation
+                .entry(key.clone())
+                .or_insert_with(|| derivation.clone());
         }
 
         if input.tap_internal_key.is_none() {
@@ -151,12 +176,18 @@ impl Psbt {
 
         // Merge proprietary fields
         for (key, value) in &other.proprietary {
-            input.proprietary.entry(key.clone()).or_insert_with(|| value.clone());
+            input
+                .proprietary
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
         }
 
         // Merge unknown fields
         for (key, value) in &other.unknown {
-            input.unknown.entry(key.clone()).or_insert_with(|| value.clone());
+            input
+                .unknown
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
         }
 
         Ok(())
@@ -178,7 +209,10 @@ impl Psbt {
 
         // Merge BIP32 derivation
         for (pubkey, source) in &other.bip32_derivation {
-            output.bip32_derivation.entry(pubkey.clone()).or_insert_with(|| source.clone());
+            output
+                .bip32_derivation
+                .entry(pubkey.clone())
+                .or_insert_with(|| source.clone());
         }
 
         // Merge Taproot fields
@@ -191,17 +225,26 @@ impl Psbt {
         }
 
         for (key, derivation) in &other.tap_bip32_derivation {
-            output.tap_bip32_derivation.entry(key.clone()).or_insert_with(|| derivation.clone());
+            output
+                .tap_bip32_derivation
+                .entry(key.clone())
+                .or_insert_with(|| derivation.clone());
         }
 
         // Merge proprietary fields
         for (key, value) in &other.proprietary {
-            output.proprietary.entry(key.clone()).or_insert_with(|| value.clone());
+            output
+                .proprietary
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
         }
 
         // Merge unknown fields
         for (key, value) in &other.unknown {
-            output.unknown.entry(key.clone()).or_insert_with(|| value.clone());
+            output
+                .unknown
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
         }
     }
 }
@@ -219,10 +262,9 @@ mod tests {
                 0x02, 0x00, 0x00, 0x00, // version
                 0x01, // 1 input
                 // input
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // txid
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, // txid
                 0x00, 0x00, 0x00, 0x00, // vout
                 0x00, // empty script
                 0xff, 0xff, 0xff, 0xff, // sequence
@@ -231,9 +273,8 @@ mod tests {
                 0x00, 0xe1, 0xf5, 0x05, 0x00, 0x00, 0x00, 0x00, // value
                 0x16, // script length
                 0x00, 0x14, // P2WPKH
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x00, // pubkey hash
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // pubkey hash
                 0x00, 0x00, 0x00, 0x00, // locktime
             ]),
             inputs: vec![InputMap::new()],
@@ -256,14 +297,12 @@ mod tests {
         let mut psbt2 = create_test_psbt();
 
         // Add different signatures
-        psbt1.inputs[0].partial_sigs.insert(
-            vec![0x02; 33],
-            vec![0x30, 0x44, 0x01],
-        );
-        psbt2.inputs[0].partial_sigs.insert(
-            vec![0x03; 33],
-            vec![0x30, 0x44, 0x02],
-        );
+        psbt1.inputs[0]
+            .partial_sigs
+            .insert(vec![0x02; 33], vec![0x30, 0x44, 0x01]);
+        psbt2.inputs[0]
+            .partial_sigs
+            .insert(vec![0x03; 33], vec![0x30, 0x44, 0x02]);
 
         let combined = Psbt::combine(&[psbt1, psbt2]).unwrap();
 

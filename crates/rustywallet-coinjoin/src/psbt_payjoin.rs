@@ -144,7 +144,9 @@ impl PsbtPayJoin {
         }
 
         // Get original transaction data
-        let original_tx = self.original_psbt.unsigned_tx()
+        let original_tx = self
+            .original_psbt
+            .unsigned_tx()
             .ok_or_else(|| CoinJoinError::InvalidPsbt("No unsigned transaction".into()))?;
 
         // Build new transaction with receiver inputs
@@ -156,14 +158,18 @@ impl PsbtPayJoin {
 
         // Copy UTXO info from original PSBT for original inputs
         let original_input_count = self.original_psbt.input_count();
-        for i in 0..original_input_count {
-            let orig_input = &self.original_psbt.inputs[i];
-            
+        for (i, orig_input) in self
+            .original_psbt
+            .inputs
+            .iter()
+            .take(original_input_count)
+            .enumerate()
+        {
             if let Some(ref utxo) = orig_input.witness_utxo {
                 psbt.update_input_with_utxo(i, utxo.clone())
                     .map_err(|e| CoinJoinError::InvalidPsbt(e.to_string()))?;
             }
-            
+
             if let Some(ref tx) = orig_input.non_witness_utxo {
                 psbt.update_input_with_non_witness_utxo(i, tx.clone())
                     .map_err(|e| CoinJoinError::InvalidPsbt(e.to_string()))?;
@@ -220,7 +226,7 @@ impl PsbtPayJoin {
 
         // Outputs (potentially modified)
         let receiver_total = self.receiver_input_total();
-        for (_i, output) in outputs.iter().enumerate() {
+        for output in outputs.iter() {
             // If this is the receiver's output and we have a receiver script, increase amount
             let amount = if self.receiver_output_script.is_some()
                 && Some(&output.script_pubkey) == self.receiver_output_script.as_ref()
@@ -262,7 +268,8 @@ impl PsbtPayJoin {
     pub fn finalize(psbt: &mut Psbt) -> Result<Vec<u8>> {
         // Validate all inputs have signatures
         for (i, input) in psbt.inputs.iter().enumerate() {
-            if !input.is_finalized() && input.partial_sigs.is_empty() && input.tap_key_sig.is_none() {
+            if !input.is_finalized() && input.partial_sigs.is_empty() && input.tap_key_sig.is_none()
+            {
                 return Err(CoinJoinError::VerificationFailed(format!(
                     "Input {} is not signed",
                     i
@@ -299,7 +306,9 @@ struct ParsedOutput {
 /// Parse a transaction into its components.
 fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutput>, u32)> {
     if tx.len() < 10 {
-        return Err(CoinJoinError::InvalidTransaction("Transaction too short".into()));
+        return Err(CoinJoinError::InvalidTransaction(
+            "Transaction too short".into(),
+        ));
     }
 
     let mut offset = 0;
@@ -329,9 +338,7 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
         txid.copy_from_slice(&tx[offset..offset + 32]);
         offset += 32;
 
-        let vout = u32::from_le_bytes([
-            tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3],
-        ]);
+        let vout = u32::from_le_bytes([tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3]]);
         offset += 4;
 
         let (script_len, size) = read_compact_size(&tx[offset..])?;
@@ -340,9 +347,8 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
         let script_sig = tx[offset..offset + script_len].to_vec();
         offset += script_len;
 
-        let sequence = u32::from_le_bytes([
-            tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3],
-        ]);
+        let sequence =
+            u32::from_le_bytes([tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3]]);
         offset += 4;
 
         inputs.push(ParsedInput {
@@ -365,8 +371,14 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
         }
 
         let amount = u64::from_le_bytes([
-            tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3],
-            tx[offset + 4], tx[offset + 5], tx[offset + 6], tx[offset + 7],
+            tx[offset],
+            tx[offset + 1],
+            tx[offset + 2],
+            tx[offset + 3],
+            tx[offset + 4],
+            tx[offset + 5],
+            tx[offset + 6],
+            tx[offset + 7],
         ]);
         offset += 8;
 
@@ -396,11 +408,11 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
 
     // Locktime
     if offset + 4 > tx.len() {
-        return Err(CoinJoinError::InvalidTransaction("Locktime truncated".into()));
+        return Err(CoinJoinError::InvalidTransaction(
+            "Locktime truncated".into(),
+        ));
     }
-    let locktime = u32::from_le_bytes([
-        tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3],
-    ]);
+    let locktime = u32::from_le_bytes([tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3]]);
 
     Ok((version, inputs, outputs, locktime))
 }
@@ -408,32 +420,39 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
 /// Read compact size encoding.
 fn read_compact_size(data: &[u8]) -> Result<(usize, usize)> {
     if data.is_empty() {
-        return Err(CoinJoinError::InvalidTransaction("Unexpected end of data".into()));
+        return Err(CoinJoinError::InvalidTransaction(
+            "Unexpected end of data".into(),
+        ));
     }
 
     match data[0] {
         0..=0xfc => Ok((data[0] as usize, 1)),
         0xfd => {
             if data.len() < 3 {
-                return Err(CoinJoinError::InvalidTransaction("Compact size truncated".into()));
+                return Err(CoinJoinError::InvalidTransaction(
+                    "Compact size truncated".into(),
+                ));
             }
             let size = u16::from_le_bytes([data[1], data[2]]) as usize;
             Ok((size, 3))
         }
         0xfe => {
             if data.len() < 5 {
-                return Err(CoinJoinError::InvalidTransaction("Compact size truncated".into()));
+                return Err(CoinJoinError::InvalidTransaction(
+                    "Compact size truncated".into(),
+                ));
             }
             let size = u32::from_le_bytes([data[1], data[2], data[3], data[4]]) as usize;
             Ok((size, 5))
         }
         0xff => {
             if data.len() < 9 {
-                return Err(CoinJoinError::InvalidTransaction("Compact size truncated".into()));
+                return Err(CoinJoinError::InvalidTransaction(
+                    "Compact size truncated".into(),
+                ));
             }
             let size = u64::from_le_bytes([
-                data[1], data[2], data[3], data[4],
-                data[5], data[6], data[7], data[8],
+                data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8],
             ]) as usize;
             Ok((size, 9))
         }
@@ -466,10 +485,9 @@ mod tests {
             0x02, 0x00, 0x00, 0x00, // version
             0x01, // 1 input
             // input
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // txid
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, // txid
             0x00, 0x00, 0x00, 0x00, // vout
             0x00, // empty script
             0xff, 0xff, 0xff, 0xff, // sequence
@@ -478,9 +496,8 @@ mod tests {
             0x00, 0xe1, 0xf5, 0x05, 0x00, 0x00, 0x00, 0x00, // value (1 BTC)
             0x16, // script length
             0x00, 0x14, // P2WPKH
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, // pubkey hash
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // pubkey hash
             0x00, 0x00, 0x00, 0x00, // locktime
         ];
 
@@ -535,10 +552,9 @@ mod tests {
             0x02, 0x00, 0x00, 0x00, // version
             0x01, // 1 input
             // input
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-            0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
-            0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
-            0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, // txid
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+            0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c,
+            0x1d, 0x1e, 0x1f, 0x20, // txid
             0x00, 0x00, 0x00, 0x00, // vout
             0x00, // empty script
             0xff, 0xff, 0xff, 0xff, // sequence

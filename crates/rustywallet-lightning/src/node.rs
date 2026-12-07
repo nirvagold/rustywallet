@@ -79,7 +79,7 @@ impl NodeIdentity {
         use secp256k1::Message;
 
         let secp = Secp256k1::new();
-        
+
         // Hash the message
         let mut hasher = Sha256::new();
         hasher.update(message);
@@ -114,8 +114,7 @@ impl NodeId {
 
     /// Create from hex string.
     pub fn from_hex(hex: &str) -> Result<Self, LightningError> {
-        let bytes = hex::decode(hex)
-            .map_err(|e| LightningError::InvalidNodeId(e.to_string()))?;
+        let bytes = hex::decode(hex).map_err(|e| LightningError::InvalidNodeId(e.to_string()))?;
 
         if bytes.len() != 33 {
             return Err(LightningError::InvalidNodeId(format!(
@@ -141,8 +140,7 @@ impl NodeId {
 
     /// Get the public key.
     pub fn to_public_key(&self) -> Result<PublicKey, LightningError> {
-        PublicKey::from_slice(&self.0)
-            .map_err(|e| LightningError::InvalidNodeId(e.to_string()))
+        PublicKey::from_slice(&self.0).map_err(|e| LightningError::InvalidNodeId(e.to_string()))
     }
 }
 

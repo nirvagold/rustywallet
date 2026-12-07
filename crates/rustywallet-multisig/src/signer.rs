@@ -3,8 +3,8 @@
 use crate::address::MultisigWallet;
 use crate::error::{MultisigError, Result};
 use rustywallet_keys::prelude::PrivateKey;
-use secp256k1::{Secp256k1, Message, SecretKey};
-use sha2::{Sha256, Digest};
+use secp256k1::{Message, Secp256k1, SecretKey};
+use sha2::{Digest, Sha256};
 
 /// Sighash types.
 pub mod sighash_type {
@@ -78,17 +78,13 @@ pub fn sign_p2wsh_multisig(
 }
 
 /// Compute legacy sighash for P2SH multisig.
-pub fn compute_p2sh_sighash(
-    tx_bytes: &[u8],
-    input_index: usize,
-    redeem_script: &[u8],
-) -> [u8; 32] {
+pub fn compute_p2sh_sighash(tx_bytes: &[u8], input_index: usize, redeem_script: &[u8]) -> [u8; 32] {
     let mut data = Vec::new();
     data.extend_from_slice(tx_bytes);
     data.extend_from_slice(&(input_index as u32).to_le_bytes());
     data.extend_from_slice(redeem_script);
     data.extend_from_slice(&sighash_type::ALL.to_le_bytes());
-    
+
     double_sha256(&data)
 }
 
@@ -109,38 +105,38 @@ pub struct Bip143SighashParams<'a> {
 #[allow(clippy::too_many_arguments)]
 pub fn compute_p2wsh_sighash(params: &Bip143SighashParams) -> [u8; 32] {
     let mut data = Vec::new();
-    
+
     // Version
     data.extend_from_slice(&params.version.to_le_bytes());
-    
+
     // hashPrevouts
     data.extend_from_slice(params.hash_prevouts);
-    
+
     // hashSequence
     data.extend_from_slice(params.hash_sequence);
-    
+
     // Outpoint
     data.extend_from_slice(params.outpoint);
-    
+
     // scriptCode (with length prefix)
     encode_varint(&mut data, params.script_code.len() as u64);
     data.extend_from_slice(params.script_code);
-    
+
     // Value
     data.extend_from_slice(&params.value.to_le_bytes());
-    
+
     // Sequence
     data.extend_from_slice(&params.sequence.to_le_bytes());
-    
+
     // hashOutputs
     data.extend_from_slice(params.hash_outputs);
-    
+
     // Locktime
     data.extend_from_slice(&params.locktime.to_le_bytes());
-    
+
     // Sighash type
     data.extend_from_slice(&sighash_type::ALL.to_le_bytes());
-    
+
     double_sha256(&data)
 }
 

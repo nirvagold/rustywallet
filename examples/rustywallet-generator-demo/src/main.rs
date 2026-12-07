@@ -9,8 +9,7 @@
 //! - BOLT12 Lightning offers
 
 use rustywallet_address::{
-    EthereumAddress, Network, P2PKHAddress, P2TRAddress, P2WPKHAddress,
-    SilentPaymentAddress,
+    EthereumAddress, Network, P2PKHAddress, P2TRAddress, P2WPKHAddress, SilentPaymentAddress,
 };
 use rustywallet_hd::{DerivationPath, ExtendedPrivateKey, Network as HdNetwork};
 use rustywallet_keys::private_key::PrivateKey;
@@ -71,12 +70,17 @@ fn demo_full_wallet() {
 
     println!("\n  🔑 Mnemonic (12 words):");
     println!("  ┌────────────────────────────────────────────────────────────────┐");
-    
+
     // Split phrase into lines of 4 words for readability
     let words: Vec<&str> = phrase.split_whitespace().collect();
     for (i, chunk) in words.chunks(4).enumerate() {
         let line = chunk.join(" ");
-        println!("  │  {:2}-{:2}: {:<52} │", i * 4 + 1, i * 4 + chunk.len(), line);
+        println!(
+            "  │  {:2}-{:2}: {:<52} │",
+            i * 4 + 1,
+            i * 4 + chunk.len(),
+            line
+        );
     }
     println!("  └────────────────────────────────────────────────────────────────┘");
 
@@ -145,16 +149,16 @@ fn demo_multi_language() {
         let mnemonic = Mnemonic::generate_with_language(WordCount::Words12, lang);
         println!("\n  {} {}:", name, lang.name());
         println!("  ┌────────────────────────────────────────────────────────────────┐");
-        
+
         let phrase = mnemonic.to_phrase();
         let words: Vec<&str> = phrase.split_whitespace().collect();
-        
+
         // For CJK languages, show fewer words per line
         let chunk_size = match lang {
             Language::Japanese | Language::ChineseSimplified | Language::Korean => 3,
             _ => 4,
         };
-        
+
         for chunk in words.chunks(chunk_size) {
             let line = chunk.join(" ");
             // Truncate if too long for display
@@ -192,7 +196,8 @@ fn demo_silent_payments() {
     let spend_pub = spend_key.public_key();
 
     // Create silent payment address
-    let sp_addr = SilentPaymentAddress::new(&scan_pub, &spend_pub, Network::BitcoinMainnet).unwrap();
+    let sp_addr =
+        SilentPaymentAddress::new(&scan_pub, &spend_pub, Network::BitcoinMainnet).unwrap();
 
     println!("  🔑 Keys Generated:");
     println!("  ─────────────────────────────────────────────────────────────────");
@@ -201,7 +206,7 @@ fn demo_silent_payments() {
     println!();
     println!("  📬 Silent Payment Address:");
     println!("  ─────────────────────────────────────────────────────────────────");
-    
+
     let addr_str = sp_addr.to_string();
     // Split long address for display
     if addr_str.len() > 60 {
@@ -236,9 +241,21 @@ fn demo_hd_derivation() {
 
     let paths = [
         ("m/44'/0'/0'/0/0", "BIP44 - Legacy (P2PKH)", "Bitcoin"),
-        ("m/44'/0'/0'/0/1", "BIP44 - Legacy (P2PKH)", "Bitcoin (2nd addr)"),
-        ("m/49'/0'/0'/0/0", "BIP49 - SegWit-compat (P2SH-P2WPKH)", "Bitcoin"),
-        ("m/84'/0'/0'/0/0", "BIP84 - Native SegWit (P2WPKH)", "Bitcoin"),
+        (
+            "m/44'/0'/0'/0/1",
+            "BIP44 - Legacy (P2PKH)",
+            "Bitcoin (2nd addr)",
+        ),
+        (
+            "m/49'/0'/0'/0/0",
+            "BIP49 - SegWit-compat (P2SH-P2WPKH)",
+            "Bitcoin",
+        ),
+        (
+            "m/84'/0'/0'/0/0",
+            "BIP84 - Native SegWit (P2WPKH)",
+            "Bitcoin",
+        ),
         ("m/86'/0'/0'/0/0", "BIP86 - Taproot (P2TR)", "Bitcoin"),
         ("m/44'/60'/0'/0/0", "BIP44 - Ethereum", "ETH/EVM"),
         ("m/44'/60'/0'/0/1", "BIP44 - Ethereum", "ETH (2nd addr)"),
@@ -255,7 +272,7 @@ fn demo_hd_derivation() {
         let pubkey = pk.public_key();
 
         println!("  │ {:<23} │ {:<38} │", path_str, purpose);
-        
+
         // Show address based on path
         if path_str.contains("/60'/") {
             let addr = EthereumAddress::from_public_key(&pubkey).unwrap();
@@ -298,7 +315,10 @@ fn demo_random_keys() {
         let p2tr = P2TRAddress::from_public_key(&pubkey, Network::BitcoinMainnet).unwrap();
         let eth = EthereumAddress::from_public_key(&pubkey).unwrap();
 
-        println!("  ┌─ Keypair #{} ─────────────────────────────────────────────────┐", i);
+        println!(
+            "  ┌─ Keypair #{} ─────────────────────────────────────────────────┐",
+            i
+        );
         println!("  │ Private Key : {}...│", &pk.to_hex()[..48]);
         println!("  │ BTC SegWit  : {:<52} │", p2wpkh.to_string());
         println!("  │ BTC Taproot : {:<52} │", p2tr.to_string());

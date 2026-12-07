@@ -2,9 +2,9 @@
 //!
 //! Export PSBTs with descriptor context.
 
+use crate::descriptor::{export_descriptor, DescriptorOptions, DescriptorType};
 use crate::error::{ExportError, Result};
 use crate::types::Network;
-use crate::descriptor::{export_descriptor, DescriptorType, DescriptorOptions};
 use rustywallet_keys::prelude::PrivateKey;
 use serde::{Deserialize, Serialize};
 
@@ -114,19 +114,21 @@ pub fn export_psbt(
 ) -> Result<PsbtExport> {
     // Validate PSBT magic
     if psbt_bytes.len() < 5 || &psbt_bytes[0..5] != b"psbt\xff" {
-        return Err(ExportError::InvalidKey("Invalid PSBT: missing magic bytes".to_string()));
+        return Err(ExportError::InvalidKey(
+            "Invalid PSBT: missing magic bytes".to_string(),
+        ));
     }
-    
+
     // Encode to base64
     let psbt_base64 = base64_encode(psbt_bytes);
-    
+
     // Encode to hex
     let psbt_hex = if options.include_hex {
         hex_encode(psbt_bytes)
     } else {
         String::new()
     };
-    
+
     // Generate descriptor if key provided and option enabled
     let descriptor = if options.include_descriptor {
         if let Some(key) = signing_key {
@@ -140,10 +142,10 @@ pub fn export_psbt(
     } else {
         None
     };
-    
+
     // Parse basic PSBT metadata
     let metadata = parse_psbt_metadata(psbt_bytes);
-    
+
     Ok(PsbtExport {
         psbt_base64,
         psbt_hex,
@@ -170,7 +172,7 @@ pub fn export_psbt_json(
     options: PsbtExportOptions,
 ) -> Result<String> {
     let export = export_psbt(psbt_bytes, signing_key, options)?;
-    
+
     serde_json::to_string_pretty(&export)
         .map_err(|e| ExportError::SerializationFailed(e.to_string()))
 }
@@ -201,11 +203,13 @@ pub fn export_psbt_for_file(
 ) -> Result<PsbtFileExport> {
     // Validate PSBT magic
     if psbt_bytes.len() < 5 || &psbt_bytes[0..5] != b"psbt\xff" {
-        return Err(ExportError::InvalidKey("Invalid PSBT: missing magic bytes".to_string()));
+        return Err(ExportError::InvalidKey(
+            "Invalid PSBT: missing magic bytes".to_string(),
+        ));
     }
-    
+
     let psbt_base64 = base64_encode(psbt_bytes);
-    
+
     let descriptor = if options.include_descriptor {
         if let Some(key) = signing_key {
             let desc_options = DescriptorOptions::new()
@@ -218,7 +222,7 @@ pub fn export_psbt_for_file(
     } else {
         None
     };
-    
+
     Ok(PsbtFileExport {
         psbt: psbt_base64,
         descriptor,
@@ -251,16 +255,16 @@ pub fn export_descriptor_with_psbts(
     let desc_options = DescriptorOptions::new()
         .with_network(options.network)
         .with_checksum(true);
-    
+
     let descriptor = export_descriptor(key, options.descriptor_type, desc_options)?;
-    
+
     let mut psbt_strings = Vec::new();
     for psbt_bytes in psbts {
         if psbt_bytes.len() >= 5 && &psbt_bytes[0..5] == b"psbt\xff" {
             psbt_strings.push(base64_encode(psbt_bytes));
         }
     }
-    
+
     Ok(DescriptorPsbtBundle {
         descriptor,
         psbts: psbt_strings,
@@ -276,33 +280,41 @@ pub fn export_descriptor_with_psbts(
 /// Base64 encode bytes.
 fn base64_encode(bytes: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    
+
     let mut result = String::new();
     let mut i = 0;
-    
+
     while i < bytes.len() {
         let b0 = bytes[i] as usize;
-        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as usize } else { 0 };
-        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as usize } else { 0 };
-        
+        let b1 = if i + 1 < bytes.len() {
+            bytes[i + 1] as usize
+        } else {
+            0
+        };
+        let b2 = if i + 2 < bytes.len() {
+            bytes[i + 2] as usize
+        } else {
+            0
+        };
+
         result.push(ALPHABET[b0 >> 2] as char);
         result.push(ALPHABET[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
-        
+
         if i + 1 < bytes.len() {
             result.push(ALPHABET[((b1 & 0x0f) << 2) | (b2 >> 6)] as char);
         } else {
             result.push('=');
         }
-        
+
         if i + 2 < bytes.len() {
             result.push(ALPHABET[b2 & 0x3f] as char);
         } else {
             result.push('=');
         }
-        
+
         i += 3;
     }
-    
+
     result
 }
 
@@ -315,21 +327,21 @@ fn hex_encode(bytes: &[u8]) -> String {
 fn parse_psbt_metadata(psbt_bytes: &[u8]) -> PsbtMetadata {
     // This is a simplified parser - just extracts basic info
     // A full implementation would parse the entire PSBT structure
-    
+
     let mut metadata = PsbtMetadata::default();
-    
+
     // Skip magic bytes
     if psbt_bytes.len() < 5 {
         return metadata;
     }
-    
+
     // Try to count inputs and outputs by scanning for key-value separators
     // This is a heuristic - proper parsing would require full PSBT implementation
     let mut pos = 5;
     let mut in_global = true;
     let mut input_count = 0;
     let mut output_count = 0;
-    
+
     while pos < psbt_bytes.len() {
         // Look for separator (0x00)
         if psbt_bytes[pos] == 0x00 {
@@ -343,12 +355,12 @@ fn parse_psbt_metadata(psbt_bytes: &[u8]) -> PsbtMetadata {
         }
         pos += 1;
     }
-    
+
     // Rough estimate based on structure
     metadata.input_count = input_count.max(1);
     metadata.output_count = output_count.max(1);
     metadata.version = 0; // PSBT v0
-    
+
     metadata
 }
 
@@ -360,11 +372,11 @@ mod tests {
     fn create_minimal_psbt() -> Vec<u8> {
         // Minimal valid PSBT structure
         let mut psbt = vec![0x70, 0x73, 0x62, 0x74, 0xff]; // magic
-        
+
         // Global map with unsigned tx
         psbt.push(0x01); // key length
         psbt.push(0x00); // PSBT_GLOBAL_UNSIGNED_TX
-        
+
         // Minimal unsigned tx
         let tx = vec![
             0x02, 0x00, 0x00, 0x00, // version
@@ -372,14 +384,14 @@ mod tests {
             0x00, // no outputs
             0x00, 0x00, 0x00, 0x00, // locktime
         ];
-        
+
         // Compact size for tx length
         psbt.push(tx.len() as u8);
         psbt.extend_from_slice(&tx);
-        
+
         // End global map
         psbt.push(0x00);
-        
+
         psbt
     }
 
@@ -387,7 +399,7 @@ mod tests {
     fn test_export_psbt_basic() {
         let psbt_bytes = create_minimal_psbt();
         let result = export_psbt(&psbt_bytes, None, PsbtExportOptions::new()).unwrap();
-        
+
         assert!(!result.psbt_base64.is_empty());
         assert!(!result.psbt_hex.is_empty());
         assert!(result.descriptor.is_none()); // No key provided
@@ -398,7 +410,7 @@ mod tests {
         let psbt_bytes = create_minimal_psbt();
         let key = PrivateKey::random();
         let result = export_psbt(&psbt_bytes, Some(&key), PsbtExportOptions::new()).unwrap();
-        
+
         assert!(result.descriptor.is_some());
         assert!(result.descriptor.unwrap().starts_with("wpkh("));
     }
@@ -407,7 +419,7 @@ mod tests {
     fn test_export_psbt_json() {
         let psbt_bytes = create_minimal_psbt();
         let json = export_psbt_json(&psbt_bytes, None, PsbtExportOptions::new()).unwrap();
-        
+
         assert!(json.contains("psbt_base64"));
         assert!(json.contains("network"));
     }
@@ -417,12 +429,13 @@ mod tests {
         let psbt_bytes = create_minimal_psbt();
         let key = PrivateKey::random();
         let result = export_psbt_for_file(
-            &psbt_bytes, 
-            Some(&key), 
+            &psbt_bytes,
+            Some(&key),
             Some("Test PSBT"),
-            PsbtExportOptions::new()
-        ).unwrap();
-        
+            PsbtExportOptions::new(),
+        )
+        .unwrap();
+
         assert!(!result.psbt.is_empty());
         assert!(result.descriptor.is_some());
         assert_eq!(result.label, Some("Test PSBT".to_string()));
@@ -436,9 +449,10 @@ mod tests {
             &key,
             &[&psbt_bytes],
             Some("My Wallet"),
-            PsbtExportOptions::new()
-        ).unwrap();
-        
+            PsbtExportOptions::new(),
+        )
+        .unwrap();
+
         assert!(result.descriptor.starts_with("wpkh("));
         assert_eq!(result.psbts.len(), 1);
         assert_eq!(result.label, Some("My Wallet".to_string()));
@@ -448,7 +462,7 @@ mod tests {
     fn test_invalid_psbt() {
         let invalid = vec![0x00, 0x01, 0x02];
         let result = export_psbt(&invalid, None, PsbtExportOptions::new());
-        
+
         assert!(result.is_err());
     }
 

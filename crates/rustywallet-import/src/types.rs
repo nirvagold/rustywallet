@@ -1,7 +1,7 @@
 //! Types for import results.
 
-use rustywallet_keys::prelude::PrivateKey;
 use rustywallet_hd::Network;
+use rustywallet_keys::prelude::PrivateKey;
 
 /// Detected import format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

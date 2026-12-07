@@ -248,10 +248,8 @@ fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok(*a);
     }
 
-    let sk_a =
-        SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
-    let sk_b =
-        SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
 
     let result = sk_a
         .add_tweak(&sk_b.into())
@@ -269,10 +267,8 @@ fn scalar_mul(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
         return Ok([0u8; 32]);
     }
 
-    let sk_a =
-        SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
-    let sk_b =
-        SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_a = SecretKey::from_slice(a).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
+    let sk_b = SecretKey::from_slice(b).map_err(|e| MusigError::InvalidSignature(e.to_string()))?;
 
     let result = sk_a
         .mul_tweak(&sk_b.into())
@@ -388,11 +384,15 @@ mod tests {
         let agg_pk = [0u8; 32];
         let msg = [0u8; 32];
 
-        let mut nonce = SecretNonce::generate(&sk.to_bytes(), &pk, &agg_pk, Some(&msg), None).unwrap();
+        let mut nonce =
+            SecretNonce::generate(&sk.to_bytes(), &pk, &agg_pk, Some(&msg), None).unwrap();
         let pub_nonce = nonce.public_nonce().unwrap();
 
-        let key_agg = KeyAggContext::new(&[pk, PrivateKey::random().public_key().to_compressed()]).unwrap();
-        let agg_nonce = AggregatedNonce::aggregate(&[pub_nonce.clone(), pub_nonce.clone()], &agg_pk, &msg).unwrap();
+        let key_agg =
+            KeyAggContext::new(&[pk, PrivateKey::random().public_key().to_compressed()]).unwrap();
+        let agg_nonce =
+            AggregatedNonce::aggregate(&[pub_nonce.clone(), pub_nonce.clone()], &agg_pk, &msg)
+                .unwrap();
 
         // First signing should work
         let _ = create_partial_signature(

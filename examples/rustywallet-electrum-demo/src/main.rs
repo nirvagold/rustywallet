@@ -3,11 +3,11 @@
 //! Tests connection to Electrum server, balance checking, and new v0.2 features.
 
 use rustywallet_electrum::{
-    ElectrumClient, ClientConfig,
-    discovery::ServerDiscovery,
-    pool::PoolConfig,
     batch::BatchRequest,
+    discovery::ServerDiscovery,
     pinning::{CertFingerprint, CertPinStore},
+    pool::PoolConfig,
+    ClientConfig, ElectrumClient,
 };
 use std::time::Duration;
 
@@ -21,8 +21,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let servers = discovery.discover();
     println!("   Found {} DNS seeds", servers.len());
     for server in servers.iter().take(3) {
-        println!("   - {} (SSL: {}, TCP: {})", 
-            server.hostname, server.ssl_port, server.tcp_port);
+        println!(
+            "   - {} (SSL: {}, TCP: {})",
+            server.hostname, server.ssl_port, server.tcp_port
+        );
     }
     println!();
 
@@ -37,17 +39,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut client = None;
     for (server, port, use_tls, skip_verify) in servers_to_try {
         println!("   Trying {}:{}...", server, port);
-        
+
         let mut config = if use_tls {
             ClientConfig::ssl(server).with_port(port)
         } else {
             ClientConfig::tcp(server).with_port(port)
-        }.with_timeout(Duration::from_secs(15));
-        
+        }
+        .with_timeout(Duration::from_secs(15));
+
         if skip_verify {
             config = config.with_skip_tls_verify();
         }
-        
+
         match ElectrumClient::with_config(config).await {
             Ok(c) => {
                 println!("   ✓ Connected to {}!\n", server);
@@ -67,7 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let version = client.server_version().await?;
     println!("   Server: {}", version.server_software);
     println!("   Protocol: {}", version.protocol_version);
-    
+
     let height = client.get_block_height().await?;
     println!("   Block height: {}\n", height);
 
@@ -76,17 +79,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pin_store = CertPinStore::new();
     let dummy_fp = CertFingerprint::from_bytes([0u8; 32]);
     pin_store.add_pin("example.com", dummy_fp.clone());
-    println!("   Created pin store with {} server(s)", pin_store.server_count());
-    println!("   Fingerprint format: {}\n", dummy_fp.to_hex()[..32].to_string() + "...");
+    println!(
+        "   Created pin store with {} server(s)",
+        pin_store.server_count()
+    );
+    println!(
+        "   Fingerprint format: {}\n",
+        dummy_fp.to_hex()[..32].to_string() + "..."
+    );
 
     // ========== 5. Batch Request ==========
     println!("5. Batch Request...");
     let addresses = [
-        "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",  // Satoshi genesis
-        "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",  // P2SH example
+        "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",         // Satoshi genesis
+        "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",         // P2SH example
         "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", // P2WPKH example
     ];
-    
+
     match BatchRequest::new(&client)
         .balances(addresses.iter().map(|s| s.to_string()))
         .execute()
@@ -114,9 +123,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .min_connections(1)
         .max_connections(5)
         .idle_timeout(Duration::from_secs(60));
-    println!("   Pool config: min={}, max={}", 
-        pool_config.min_connections, pool_config.max_connections);
-    
+    println!(
+        "   Pool config: min={}, max={}",
+        pool_config.min_connections, pool_config.max_connections
+    );
+
     // Note: We can't actually test the pool without a new connection
     // Just demonstrate the API
     println!("   Pool API available: ConnectionPool::new(), acquire(), stats()\n");
@@ -127,8 +138,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match client.get_balance(satoshi_addr).await {
         Ok(balance) => {
             println!("   Address: {}", satoshi_addr);
-            println!("   Confirmed: {} sats ({:.8} BTC)", 
-                balance.confirmed, balance.confirmed as f64 / 100_000_000.0);
+            println!(
+                "   Confirmed: {} sats ({:.8} BTC)",
+                balance.confirmed,
+                balance.confirmed as f64 / 100_000_000.0
+            );
             println!("   Unconfirmed: {} sats", balance.unconfirmed);
             println!("   Has balance: {}", balance.has_balance());
         }
@@ -144,8 +158,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(utxos) => {
             println!("   Found {} UTXOs", utxos.len());
             for utxo in utxos.iter().take(3) {
-                println!("   - {}:{} = {} sats (height: {})", 
-                    &utxo.txid[..16], utxo.vout, utxo.value, utxo.height);
+                println!(
+                    "   - {}:{} = {} sats (height: {})",
+                    &utxo.txid[..16],
+                    utxo.vout,
+                    utxo.value,
+                    utxo.height
+                );
             }
         }
         Err(e) => {
@@ -160,10 +179,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(history) => {
             println!("   Found {} transactions", history.len());
             for tx in history.iter().rev().take(3) {
-                let status = if tx.is_confirmed() { 
-                    format!("height {}", tx.height) 
-                } else { 
-                    "unconfirmed".to_string() 
+                let status = if tx.is_confirmed() {
+                    format!("height {}", tx.height)
+                } else {
+                    "unconfirmed".to_string()
                 };
                 println!("   - {}... ({})", &tx.txid[..16], status);
             }
@@ -178,7 +197,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("10. Fee estimation...");
     match client.estimate_fee(6).await {
         Ok(fee) => {
-            println!("   6 blocks: {:.8} BTC/kB ({:.0} sat/vB)", fee, fee * 100_000.0);
+            println!(
+                "   6 blocks: {:.8} BTC/kB ({:.0} sat/vB)",
+                fee,
+                fee * 100_000.0
+            );
         }
         Err(e) => {
             println!("   ⚠ Error: {}", e);
@@ -199,6 +222,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  ✓ Batch Request Builder");
     println!("  ✓ Connection Pool Config");
     println!("  ✓ Subscription API");
-    
+
     Ok(())
 }

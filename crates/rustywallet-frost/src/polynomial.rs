@@ -42,7 +42,7 @@ impl Polynomial {
     /// Evaluate the polynomial at a given point.
     pub fn evaluate(&self, x: &Identifier) -> Result<[u8; 32]> {
         let x_bytes = x.to_scalar_bytes();
-        
+
         // Handle zero case
         let is_x_zero = x_bytes.iter().all(|&b| b == 0);
         if is_x_zero {
@@ -51,8 +51,8 @@ impl Polynomial {
             ));
         }
 
-        let x_scalar = SecretKey::from_slice(&x_bytes)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let x_scalar =
+            SecretKey::from_slice(&x_bytes).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         // Horner's method: result = a_n
         // for i in (n-1)..0: result = result * x + a_i
@@ -100,8 +100,8 @@ impl Polynomial {
         let mut commitments = Vec::with_capacity(self.coefficients.len());
 
         for coeff in &self.coefficients {
-            let sk = SecretKey::from_slice(coeff)
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+            let sk =
+                SecretKey::from_slice(coeff).map_err(|e| FrostError::CryptoError(e.to_string()))?;
             let pk = PublicKey::from_secret_key(&secp, &sk);
             commitments.push(pk.serialize());
         }
@@ -119,8 +119,8 @@ pub fn verify_share(
     let secp = Secp256k1::new();
 
     // Compute g^share
-    let share_sk = SecretKey::from_slice(share)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let share_sk =
+        SecretKey::from_slice(share).map_err(|e| FrostError::CryptoError(e.to_string()))?;
     let share_point = PublicKey::from_secret_key(&secp, &share_sk);
 
     // Compute product of C_j^(i^j) for j = 0..t-1
@@ -134,8 +134,8 @@ pub fn verify_share(
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         // C_j^(x^j)
-        let x_power_sk = SecretKey::from_slice(&x_power)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let x_power_sk =
+            SecretKey::from_slice(&x_power).map_err(|e| FrostError::CryptoError(e.to_string()))?;
         let term = c_j
             .mul_tweak(&secp, &x_power_sk.into())
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
@@ -149,17 +149,17 @@ pub fn verify_share(
         };
 
         // x_power = x_power * x
-        let x_sk = SecretKey::from_slice(&x)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let x_power_sk = SecretKey::from_slice(&x_power)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let x_sk = SecretKey::from_slice(&x).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let x_power_sk =
+            SecretKey::from_slice(&x_power).map_err(|e| FrostError::CryptoError(e.to_string()))?;
         x_power = x_power_sk
             .mul_tweak(&x_sk.into())
             .map_err(|e| FrostError::CryptoError(e.to_string()))?
             .secret_bytes();
     }
 
-    let expected = expected.ok_or_else(|| FrostError::InvalidCommitment("No commitments".into()))?;
+    let expected =
+        expected.ok_or_else(|| FrostError::InvalidCommitment("No commitments".into()))?;
 
     Ok(share_point.serialize() == expected.serialize())
 }

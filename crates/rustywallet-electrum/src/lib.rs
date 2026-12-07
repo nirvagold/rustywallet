@@ -143,8 +143,8 @@ pub use discovery::{DiscoveredServer, ServerDiscovery, DNS_SEEDS};
 pub use pinning::{CertFingerprint, CertPinStore, PinningConfigBuilder};
 pub use pool::{ConnectionPool, PoolConfig, PoolStats, PooledClient};
 pub use subscription::{
-    AddressStatusEvent, AddressWatcher, BlockHeaderEvent, ConnectionStatus,
-    SubscriptionClient, SubscriptionEvent, SubscriptionManager,
+    AddressStatusEvent, AddressWatcher, BlockHeaderEvent, ConnectionStatus, SubscriptionClient,
+    SubscriptionEvent, SubscriptionManager,
 };
 
 // New v0.3 re-exports - Silent Payment scanning

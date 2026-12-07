@@ -185,7 +185,11 @@ pub struct ProprietaryKey {
 impl ProprietaryKey {
     /// Create a new proprietary key
     pub fn new(prefix: Vec<u8>, subtype: u8, key: Vec<u8>) -> Self {
-        Self { prefix, subtype, key }
+        Self {
+            prefix,
+            subtype,
+            key,
+        }
     }
 
     /// Serialize to bytes
@@ -214,7 +218,11 @@ impl ProprietaryKey {
         let subtype = bytes[1 + prefix_len];
         let key = bytes[2 + prefix_len..].to_vec();
 
-        Some(Self { prefix, subtype, key })
+        Some(Self {
+            prefix,
+            subtype,
+            key,
+        })
     }
 }
 

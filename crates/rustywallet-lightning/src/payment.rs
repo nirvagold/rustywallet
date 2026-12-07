@@ -23,9 +23,8 @@ impl PaymentPreimage {
 
     /// Create a new payment preimage from a hex string.
     pub fn from_hex(hex: &str) -> Result<Self, LightningError> {
-        let bytes = hex::decode(hex)
-            .map_err(|e| LightningError::InvalidPreimage(e.to_string()))?;
-        
+        let bytes = hex::decode(hex).map_err(|e| LightningError::InvalidPreimage(e.to_string()))?;
+
         if bytes.len() != 32 {
             return Err(LightningError::InvalidPreimage(format!(
                 "Expected 32 bytes, got {}",
@@ -61,7 +60,7 @@ impl PaymentPreimage {
         let mut hasher = Sha256::new();
         hasher.update(self.0);
         let result = hasher.finalize();
-        
+
         let mut hash = [0u8; 32];
         hash.copy_from_slice(&result);
         PaymentHash(hash)
@@ -95,9 +94,9 @@ impl PaymentHash {
 
     /// Create a new payment hash from a hex string.
     pub fn from_hex(hex: &str) -> Result<Self, LightningError> {
-        let bytes = hex::decode(hex)
-            .map_err(|e| LightningError::InvalidPaymentHash(e.to_string()))?;
-        
+        let bytes =
+            hex::decode(hex).map_err(|e| LightningError::InvalidPaymentHash(e.to_string()))?;
+
         if bytes.len() != 32 {
             return Err(LightningError::InvalidPaymentHash(format!(
                 "Expected 32 bytes, got {}",
@@ -140,7 +139,7 @@ mod tests {
     fn test_preimage_to_hash() {
         let preimage = PaymentPreimage::from_bytes([0u8; 32]);
         let hash = preimage.payment_hash();
-        
+
         // SHA256 of 32 zero bytes
         assert_eq!(
             hash.to_hex(),
@@ -152,7 +151,7 @@ mod tests {
     fn test_random_preimage() {
         let preimage1 = PaymentPreimage::random();
         let preimage2 = PaymentPreimage::random();
-        
+
         assert_ne!(preimage1.as_bytes(), preimage2.as_bytes());
     }
 
@@ -160,9 +159,9 @@ mod tests {
     fn test_hash_verification() {
         let preimage = PaymentPreimage::random();
         let hash = preimage.payment_hash();
-        
+
         assert!(hash.verify(&preimage));
-        
+
         let wrong_preimage = PaymentPreimage::random();
         assert!(!hash.verify(&wrong_preimage));
     }
@@ -172,7 +171,7 @@ mod tests {
         let preimage = PaymentPreimage::random();
         let hex = preimage.to_hex();
         let recovered = PaymentPreimage::from_hex(&hex).unwrap();
-        
+
         assert_eq!(preimage.as_bytes(), recovered.as_bytes());
     }
 
@@ -180,7 +179,7 @@ mod tests {
     fn test_preimage_debug_redacted() {
         let preimage = PaymentPreimage::random();
         let debug = format!("{:?}", preimage);
-        
+
         assert!(debug.contains("REDACTED"));
         assert!(!debug.contains(&preimage.to_hex()));
     }

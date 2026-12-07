@@ -141,11 +141,7 @@ mod tests {
 
         // === Sender Creates Payment ===
         let sender_key = PrivateKey::random();
-        let sender_pubkey: [u8; 33] = sender_key
-            .public_key()
-            .to_compressed()
-            .try_into()
-            .unwrap();
+        let sender_pubkey: [u8; 33] = sender_key.public_key().to_compressed();
 
         let outpoints = vec![([1u8; 32], 0u32)];
 
@@ -153,21 +149,13 @@ mod tests {
         let recipient: SilentPaymentAddress = encoded.parse().unwrap();
 
         // Create output
-        let outputs = create_outputs(
-            &[sender_key.to_bytes()],
-            &outpoints,
-            &[recipient],
-        )
-        .unwrap();
+        let outputs = create_outputs(&[sender_key.to_bytes()], &outpoints, &[recipient]).unwrap();
 
         assert_eq!(outputs.len(), 1);
 
         // === Receiver Scans ===
-        let scanner = SilentPaymentScanner::new(
-            &scan_key.to_bytes(),
-            &spend_key.to_bytes(),
-        )
-        .unwrap();
+        let scanner =
+            SilentPaymentScanner::new(&scan_key.to_bytes(), &spend_key.to_bytes()).unwrap();
 
         let detected = scanner
             .scan(&[outputs[0].output_pubkey], &[sender_pubkey], &outpoints)
@@ -190,11 +178,8 @@ mod tests {
         let scan_key = PrivateKey::random();
         let spend_key = PrivateKey::random();
 
-        let mut scanner = SilentPaymentScanner::new(
-            &scan_key.to_bytes(),
-            &spend_key.to_bytes(),
-        )
-        .unwrap();
+        let mut scanner =
+            SilentPaymentScanner::new(&scan_key.to_bytes(), &spend_key.to_bytes()).unwrap();
 
         // Add labels
         scanner.add_labels(5);
@@ -202,22 +187,12 @@ mod tests {
         // Create labeled address
         let label = Label::new(2);
         let labeled_spend = label
-            .apply_to_pubkey(
-                &spend_key
-                    .public_key()
-                    .to_compressed()
-                    .try_into()
-                    .unwrap(),
-            )
+            .apply_to_pubkey(&spend_key.public_key().to_compressed())
             .unwrap();
 
         let labeled_spend_pk = secp256k1::PublicKey::from_slice(&labeled_spend).unwrap();
         let labeled_address = SilentPaymentAddress::from_bytes(
-            scan_key
-                .public_key()
-                .to_compressed()
-                .try_into()
-                .unwrap(),
+            scan_key.public_key().to_compressed(),
             labeled_spend_pk.serialize(),
             Network::Mainnet,
         )
@@ -225,20 +200,12 @@ mod tests {
 
         // Sender pays to labeled address
         let sender_key = PrivateKey::random();
-        let sender_pubkey: [u8; 33] = sender_key
-            .public_key()
-            .to_compressed()
-            .try_into()
-            .unwrap();
+        let sender_pubkey: [u8; 33] = sender_key.public_key().to_compressed();
 
         let outpoints = vec![([2u8; 32], 0u32)];
 
-        let outputs = create_outputs(
-            &[sender_key.to_bytes()],
-            &outpoints,
-            &[labeled_address],
-        )
-        .unwrap();
+        let outputs =
+            create_outputs(&[sender_key.to_bytes()], &outpoints, &[labeled_address]).unwrap();
 
         // Scan should detect with label
         let detected = scanner
@@ -265,13 +232,8 @@ mod tests {
         let outpoints = vec![([3u8; 32], 0u32)];
 
         // Create 3 outputs to same recipient
-        let outputs = create_multiple_outputs(
-            &[sender_key.to_bytes()],
-            &outpoints,
-            &recipient,
-            3,
-        )
-        .unwrap();
+        let outputs =
+            create_multiple_outputs(&[sender_key.to_bytes()], &outpoints, &recipient, 3).unwrap();
 
         assert_eq!(outputs.len(), 3);
 

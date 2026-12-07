@@ -103,7 +103,7 @@ pub use descriptor::Descriptor;
 pub use error::DescriptorError;
 pub use key::{parse_key, DescriptorKey, KeyOrigin, Wildcard};
 pub use script::{generate_script_pubkey, ScriptPubkey, ScriptType};
-pub use taproot::{TaprootDescriptor, TapDescriptorTree, TapDescriptorLeaf, TapScript};
+pub use taproot::{TapDescriptorLeaf, TapDescriptorTree, TapScript, TaprootDescriptor};
 
 /// Prelude module for convenient imports
 pub mod prelude {
@@ -113,7 +113,7 @@ pub mod prelude {
     pub use crate::error::DescriptorError;
     pub use crate::key::{DescriptorKey, Wildcard};
     pub use crate::script::{ScriptPubkey, ScriptType};
-    pub use crate::taproot::{TaprootDescriptor, TapDescriptorTree, TapScript};
+    pub use crate::taproot::{TapDescriptorTree, TapScript, TaprootDescriptor};
 }
 
 #[cfg(test)]

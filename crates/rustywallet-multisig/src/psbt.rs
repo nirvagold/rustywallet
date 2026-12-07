@@ -6,7 +6,7 @@ use crate::address::MultisigWallet;
 use crate::error::{MultisigError, Result};
 use crate::signer::PartialSignature;
 use rustywallet_keys::prelude::PrivateKey;
-use secp256k1::{Secp256k1, Message, SecretKey};
+use secp256k1::{Message, Secp256k1, SecretKey};
 
 /// PSBT partial signature with pubkey
 #[derive(Debug, Clone)]
@@ -42,7 +42,12 @@ impl MultisigPsbtBuilder {
     }
 
     /// Set witness UTXO for an input
-    pub fn set_witness_utxo(&mut self, input_index: usize, value: u64, script_pubkey: Vec<u8>) -> Result<()> {
+    pub fn set_witness_utxo(
+        &mut self,
+        input_index: usize,
+        value: u64,
+        script_pubkey: Vec<u8>,
+    ) -> Result<()> {
         if input_index >= self.witness_utxos.len() {
             return Err(MultisigError::InvalidSignature {
                 index: input_index,
@@ -122,10 +127,13 @@ impl MultisigPsbtBuilder {
         // DER encode (without sighash byte for PSBT format)
         let sig_bytes = signature.serialize_der().to_vec();
 
-        self.add_signature(input_index, PsbtPartialSig {
-            pubkey,
-            signature: sig_bytes,
-        })
+        self.add_signature(
+            input_index,
+            PsbtPartialSig {
+                pubkey,
+                signature: sig_bytes,
+            },
+        )
     }
 
     /// Check if an input has enough signatures
@@ -177,7 +185,10 @@ impl MultisigPsbtBuilder {
         let mut sigs: Vec<_> = self.input_signatures[input_index]
             .iter()
             .filter_map(|sig| {
-                self.wallet.config.key_index(&sig.pubkey).map(|idx| (idx, sig))
+                self.wallet
+                    .config
+                    .key_index(&sig.pubkey)
+                    .map(|idx| (idx, sig))
             })
             .collect();
         sigs.sort_by_key(|(idx, _)| *idx);
@@ -212,7 +223,10 @@ impl MultisigPsbtBuilder {
         let mut sigs: Vec<_> = self.input_signatures[input_index]
             .iter()
             .filter_map(|sig| {
-                self.wallet.config.key_index(&sig.pubkey).map(|idx| (idx, sig))
+                self.wallet
+                    .config
+                    .key_index(&sig.pubkey)
+                    .map(|idx| (idx, sig))
             })
             .collect();
         sigs.sort_by_key(|(idx, _)| *idx);

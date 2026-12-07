@@ -240,8 +240,16 @@ mod tests {
         mixer1.set_seed(seed);
         mixer2.set_seed(seed);
 
-        let shuffled1: Vec<_> = mixer1.shuffle().iter().map(|o| o.script_pubkey.clone()).collect();
-        let shuffled2: Vec<_> = mixer2.shuffle().iter().map(|o| o.script_pubkey.clone()).collect();
+        let shuffled1: Vec<_> = mixer1
+            .shuffle()
+            .iter()
+            .map(|o| o.script_pubkey.clone())
+            .collect();
+        let shuffled2: Vec<_> = mixer2
+            .shuffle()
+            .iter()
+            .map(|o| o.script_pubkey.clone())
+            .collect();
 
         assert_eq!(shuffled1, shuffled2);
     }

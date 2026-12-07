@@ -127,9 +127,8 @@ pub struct ShortChannelId(u64);
 impl ShortChannelId {
     /// Create from components.
     pub fn new(block_height: u32, tx_index: u32, output_index: u16) -> Self {
-        let scid = ((block_height as u64) << 40)
-            | ((tx_index as u64) << 16)
-            | (output_index as u64);
+        let scid =
+            ((block_height as u64) << 40) | ((tx_index as u64) << 16) | (output_index as u64);
         Self(scid)
     }
 

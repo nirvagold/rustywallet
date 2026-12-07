@@ -73,7 +73,6 @@ impl std::fmt::Display for BatchAddressType {
     }
 }
 
-
 /// Batch address generator for efficient address generation.
 ///
 /// `BatchAddressGenerator` provides a high-performance API for generating
@@ -234,31 +233,26 @@ impl BatchAddressGenerator {
         let pubkey = key.public_key();
 
         let address = match self.address_type {
-            BatchAddressType::P2PKH => {
-                P2PKHAddress::from_public_key(&pubkey, self.network)
-                    .map_err(|e| BatchError::generation_error(e.to_string()))?
-                    .to_string()
-            }
-            BatchAddressType::P2WPKH => {
-                P2WPKHAddress::from_public_key(&pubkey, self.network)
-                    .map_err(|e| BatchError::generation_error(e.to_string()))?
-                    .to_string()
-            }
-            BatchAddressType::P2TR => {
-                P2TRAddress::from_public_key(&pubkey, self.network)
-                    .map_err(|e| BatchError::generation_error(e.to_string()))?
-                    .to_string()
-            }
+            BatchAddressType::P2PKH => P2PKHAddress::from_public_key(&pubkey, self.network)
+                .map_err(|e| BatchError::generation_error(e.to_string()))?
+                .to_string(),
+            BatchAddressType::P2WPKH => P2WPKHAddress::from_public_key(&pubkey, self.network)
+                .map_err(|e| BatchError::generation_error(e.to_string()))?
+                .to_string(),
+            BatchAddressType::P2TR => P2TRAddress::from_public_key(&pubkey, self.network)
+                .map_err(|e| BatchError::generation_error(e.to_string()))?
+                .to_string(),
         };
 
         Ok((key, address))
     }
 
     /// Generate addresses sequentially.
-    fn generate_sequential_vec(&self, count: usize) -> Result<Vec<(PrivateKey, String)>, BatchError> {
-        (0..count)
-            .map(|_| self.generate_single())
-            .collect()
+    fn generate_sequential_vec(
+        &self,
+        count: usize,
+    ) -> Result<Vec<(PrivateKey, String)>, BatchError> {
+        (0..count).map(|_| self.generate_single()).collect()
     }
 
     /// Generate addresses in parallel.
@@ -285,26 +279,19 @@ fn generate_address_pair(
     let pubkey = key.public_key();
 
     let address = match address_type {
-        BatchAddressType::P2PKH => {
-            P2PKHAddress::from_public_key(&pubkey, network)
-                .map_err(|e| BatchError::generation_error(e.to_string()))?
-                .to_string()
-        }
-        BatchAddressType::P2WPKH => {
-            P2WPKHAddress::from_public_key(&pubkey, network)
-                .map_err(|e| BatchError::generation_error(e.to_string()))?
-                .to_string()
-        }
-        BatchAddressType::P2TR => {
-            P2TRAddress::from_public_key(&pubkey, network)
-                .map_err(|e| BatchError::generation_error(e.to_string()))?
-                .to_string()
-        }
+        BatchAddressType::P2PKH => P2PKHAddress::from_public_key(&pubkey, network)
+            .map_err(|e| BatchError::generation_error(e.to_string()))?
+            .to_string(),
+        BatchAddressType::P2WPKH => P2WPKHAddress::from_public_key(&pubkey, network)
+            .map_err(|e| BatchError::generation_error(e.to_string()))?
+            .to_string(),
+        BatchAddressType::P2TR => P2TRAddress::from_public_key(&pubkey, network)
+            .map_err(|e| BatchError::generation_error(e.to_string()))?
+            .to_string(),
     };
 
     Ok((key, address))
 }
-
 
 /// Streaming iterator for batch address generation.
 ///
@@ -412,23 +399,33 @@ mod tests {
 
     #[test]
     fn test_generate_p2pkh_addresses() {
-        let generator = BatchAddressGenerator::new(BatchAddressType::P2PKH, Network::BitcoinMainnet);
+        let generator =
+            BatchAddressGenerator::new(BatchAddressType::P2PKH, Network::BitcoinMainnet);
         let addresses = generator.generate_vec(10).unwrap();
 
         assert_eq!(addresses.len(), 10);
         for (_, addr) in &addresses {
-            assert!(addr.starts_with('1'), "P2PKH address should start with '1': {}", addr);
+            assert!(
+                addr.starts_with('1'),
+                "P2PKH address should start with '1': {}",
+                addr
+            );
         }
     }
 
     #[test]
     fn test_generate_p2wpkh_addresses() {
-        let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
+        let generator =
+            BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
         let addresses = generator.generate_vec(10).unwrap();
 
         assert_eq!(addresses.len(), 10);
         for (_, addr) in &addresses {
-            assert!(addr.starts_with("bc1q"), "P2WPKH address should start with 'bc1q': {}", addr);
+            assert!(
+                addr.starts_with("bc1q"),
+                "P2WPKH address should start with 'bc1q': {}",
+                addr
+            );
         }
     }
 
@@ -439,24 +436,34 @@ mod tests {
 
         assert_eq!(addresses.len(), 10);
         for (_, addr) in &addresses {
-            assert!(addr.starts_with("bc1p"), "P2TR address should start with 'bc1p': {}", addr);
+            assert!(
+                addr.starts_with("bc1p"),
+                "P2TR address should start with 'bc1p': {}",
+                addr
+            );
         }
     }
 
     #[test]
     fn test_generate_testnet_addresses() {
-        let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinTestnet);
+        let generator =
+            BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinTestnet);
         let addresses = generator.generate_vec(10).unwrap();
 
         assert_eq!(addresses.len(), 10);
         for (_, addr) in &addresses {
-            assert!(addr.starts_with("tb1q"), "Testnet P2WPKH should start with 'tb1q': {}", addr);
+            assert!(
+                addr.starts_with("tb1q"),
+                "Testnet P2WPKH should start with 'tb1q': {}",
+                addr
+            );
         }
     }
 
     #[test]
     fn test_generate_stream() {
-        let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
+        let generator =
+            BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
         let stream = generator.generate_stream(100);
 
         let addresses: Vec<_> = stream.collect();
@@ -480,8 +487,9 @@ mod tests {
 
     #[test]
     fn test_generate_sequential() {
-        let generator = BatchAddressGenerator::new(BatchAddressType::P2PKH, Network::BitcoinMainnet)
-            .parallel(false);
+        let generator =
+            BatchAddressGenerator::new(BatchAddressType::P2PKH, Network::BitcoinMainnet)
+                .parallel(false);
 
         let addresses = generator.generate_vec(50).unwrap();
         assert_eq!(addresses.len(), 50);
@@ -489,16 +497,23 @@ mod tests {
 
     #[test]
     fn test_addresses_are_unique() {
-        let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
+        let generator =
+            BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
         let addresses = generator.generate_vec(100).unwrap();
 
-        let unique_addrs: std::collections::HashSet<_> = addresses.iter().map(|(_, a)| a.clone()).collect();
-        assert_eq!(unique_addrs.len(), addresses.len(), "All addresses should be unique");
+        let unique_addrs: std::collections::HashSet<_> =
+            addresses.iter().map(|(_, a)| a.clone()).collect();
+        assert_eq!(
+            unique_addrs.len(),
+            addresses.len(),
+            "All addresses should be unique"
+        );
     }
 
     #[test]
     fn test_key_derives_to_address() {
-        let generator = BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
+        let generator =
+            BatchAddressGenerator::new(BatchAddressType::P2WPKH, Network::BitcoinMainnet);
         let addresses = generator.generate_vec(10).unwrap();
 
         for (key, addr) in addresses {

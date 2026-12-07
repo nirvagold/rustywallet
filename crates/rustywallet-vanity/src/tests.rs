@@ -9,14 +9,26 @@ use proptest::prelude::*;
 #[test]
 fn property_pattern_validation() {
     // Valid P2PKH patterns
-    assert!(Pattern::prefix("1Love").unwrap().validate_for_type(AddressType::P2PKH, false).is_ok());
-    assert!(Pattern::prefix("1BTC").unwrap().validate_for_type(AddressType::P2PKH, false).is_ok());
-    
+    assert!(Pattern::prefix("1Love")
+        .unwrap()
+        .validate_for_type(AddressType::P2PKH, false)
+        .is_ok());
+    assert!(Pattern::prefix("1BTC")
+        .unwrap()
+        .validate_for_type(AddressType::P2PKH, false)
+        .is_ok());
+
     // Valid bech32 patterns
-    assert!(Pattern::prefix("bc1q").unwrap().validate_for_type(AddressType::P2WPKH, false).is_ok());
-    
+    assert!(Pattern::prefix("bc1q")
+        .unwrap()
+        .validate_for_type(AddressType::P2WPKH, false)
+        .is_ok());
+
     // Valid ethereum patterns
-    assert!(Pattern::prefix("0xdead").unwrap().validate_for_type(AddressType::Ethereum, false).is_ok());
+    assert!(Pattern::prefix("0xdead")
+        .unwrap()
+        .validate_for_type(AddressType::Ethereum, false)
+        .is_ok());
 }
 
 // **Feature: rustywallet-vanity, Property 2: Match Correctness**
@@ -24,19 +36,19 @@ fn property_pattern_validation() {
 // For any VanityResult R, R.address must match R.matched_pattern.
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100))]
-    
+
     #[test]
     fn property_match_correctness(seed in 0u64..1000) {
         // Use seed to make test deterministic
         let _ = seed;
-        
+
         // Search for simple pattern that will match quickly
         let result = VanityGenerator::new()
             .pattern("1")
             .address_type(AddressType::P2PKH)
             .max_attempts(100)
             .search();
-        
+
         if let Ok(result) = result {
             // Verify the address actually matches the pattern
             prop_assert!(
@@ -54,23 +66,23 @@ proptest! {
 // For any VanityResult R, deriving address from R.private_key must produce R.address.
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100))]
-    
+
     #[test]
     fn property_key_address_consistency(seed in 0u64..1000) {
         let _ = seed;
-        
+
         let result = VanityGenerator::new()
             .pattern("1")
             .address_type(AddressType::P2PKH)
             .max_attempts(100)
             .search();
-        
+
         if let Ok(result) = result {
             // Re-derive address from private key
             let derived = AddressType::P2PKH
                 .derive_address(&result.private_key, false)
                 .unwrap();
-            
+
             prop_assert_eq!(
                 result.address,
                 derived,
@@ -86,7 +98,7 @@ proptest! {
 #[test]
 fn property_uniqueness() {
     let mut keys = std::collections::HashSet::new();
-    
+
     for _ in 0..10 {
         let result = VanityGenerator::new()
             .pattern("1")
@@ -94,7 +106,7 @@ fn property_uniqueness() {
             .max_attempts(100)
             .search()
             .unwrap();
-        
+
         let key_hex = result.private_key.to_hex();
         assert!(
             keys.insert(key_hex.clone()),
@@ -109,11 +121,11 @@ fn property_uniqueness() {
 #[test]
 fn property_case_sensitivity() {
     let pattern = Pattern::prefix("1A").unwrap();
-    
+
     // Case sensitive
     assert!(pattern.matches("1Abc", true));
     assert!(!pattern.matches("1abc", true));
-    
+
     // Case insensitive
     assert!(pattern.matches("1Abc", false));
     assert!(pattern.matches("1abc", false));
@@ -127,10 +139,10 @@ fn property_case_sensitivity() {
 fn property_progress_accuracy() {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
-    
+
     let callback_count = Arc::new(AtomicU64::new(0));
     let callback_count_clone = callback_count.clone();
-    
+
     let result = VanityGenerator::new()
         .pattern("1")
         .address_type(AddressType::P2PKH)
@@ -141,7 +153,7 @@ fn property_progress_accuracy() {
             assert!(progress.attempts > 0);
             assert!(progress.rate >= 0.0);
         });
-    
+
     assert!(result.is_ok());
     // Should have received at least one progress callback
     // (may not if search completes very quickly)
@@ -150,12 +162,11 @@ fn property_progress_accuracy() {
 // Test difficulty estimation
 #[test]
 fn test_difficulty_estimation() {
-    let gen = VanityGenerator::new()
-        .pattern("1Love");
-    
+    let gen = VanityGenerator::new().pattern("1Love");
+
     let estimates = gen.estimate_difficulty();
     assert_eq!(estimates.len(), 1);
-    
+
     let est = &estimates[0];
     assert!(est.expected_attempts > 0);
     assert!(est.probability > 0.0);
@@ -170,10 +181,10 @@ fn test_multiple_patterns() {
         .address_type(AddressType::P2PKH)
         .max_attempts(1000)
         .search();
-    
+
     assert!(result.is_ok());
     let result = result.unwrap();
-    
+
     // Should match one of the patterns
     let matched = result.matched_pattern.as_str();
     assert!(matched == "1A" || matched == "1B" || matched == "1C");
@@ -190,7 +201,7 @@ fn test_address_types() {
         .search();
     assert!(result.is_ok());
     assert!(result.unwrap().address.starts_with('1'));
-    
+
     // P2WPKH
     let result = VanityGenerator::new()
         .pattern("bc1q")
@@ -199,7 +210,7 @@ fn test_address_types() {
         .search();
     assert!(result.is_ok());
     assert!(result.unwrap().address.starts_with("bc1q"));
-    
+
     // Ethereum
     let result = VanityGenerator::new()
         .pattern("0x")
@@ -213,9 +224,8 @@ fn test_address_types() {
 // Test suffix pattern
 #[test]
 fn test_suffix_pattern() {
-    let gen = VanityGenerator::new()
-        .suffix("A");
-    
+    let gen = VanityGenerator::new().suffix("A");
+
     let estimates = gen.estimate_difficulty();
     assert_eq!(estimates.len(), 1);
 }
@@ -223,9 +233,8 @@ fn test_suffix_pattern() {
 // Test contains pattern
 #[test]
 fn test_contains_pattern() {
-    let gen = VanityGenerator::new()
-        .contains("Love");
-    
+    let gen = VanityGenerator::new().contains("Love");
+
     let estimates = gen.estimate_difficulty();
     assert_eq!(estimates.len(), 1);
 }
@@ -236,7 +245,7 @@ fn test_config_validation() {
     // No patterns - should fail
     let result = VanityGenerator::new().search();
     assert!(result.is_err());
-    
+
     // With pattern - should work
     let result = VanityGenerator::new()
         .pattern("1")
@@ -251,18 +260,18 @@ fn test_config_validation() {
 // For any found Taproot vanity match, the returned private key SHALL derive to the matched address.
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100))]
-    
+
     #[test]
     fn prop_taproot_vanity_match_validity(seed in 0u64..1000) {
         let _ = seed;
-        
+
         // Search for a Taproot address with bc1p prefix
         let result = VanityGenerator::new()
             .pattern("bc1p")
             .address_type(AddressType::P2TR)
             .max_attempts(100)
             .search();
-        
+
         if let Ok(result) = result {
             // Verify the address starts with bc1p (Taproot prefix)
             prop_assert!(
@@ -270,7 +279,7 @@ proptest! {
                 "Taproot address should start with bc1p, got: {}",
                 result.address
             );
-            
+
             // Verify the address matches the pattern
             prop_assert!(
                 result.matched_pattern.matches(&result.address, true),
@@ -278,18 +287,18 @@ proptest! {
                 result.address,
                 result.matched_pattern
             );
-            
+
             // Re-derive address from private key to verify consistency
             let derived = AddressType::P2TR
                 .derive_address(&result.private_key, false)
                 .unwrap();
-            
+
             prop_assert_eq!(
                 result.address,
                 derived,
                 "Derived Taproot address should match result address"
             );
-            
+
             // Verify the public key is valid
             let pubkey = result.private_key.public_key();
             prop_assert!(
@@ -309,14 +318,14 @@ fn test_taproot_address_generation() {
         .address_type(AddressType::P2TR)
         .max_attempts(100)
         .search();
-    
+
     assert!(result.is_ok());
     let result = result.unwrap();
-    
+
     // Verify it's a valid Taproot address
     assert!(result.address.starts_with("bc1p"));
     assert!(result.address.len() == 62); // Taproot addresses are 62 chars
-    
+
     // Verify key derivation consistency
     let derived = AddressType::P2TR
         .derive_address(&result.private_key, false)
@@ -330,10 +339,10 @@ fn test_taproot_difficulty_estimation() {
     let gen = VanityGenerator::new()
         .pattern("bc1ptest")
         .address_type(AddressType::P2TR);
-    
+
     let estimates = gen.estimate_difficulty();
     assert_eq!(estimates.len(), 1);
-    
+
     let est = &estimates[0];
     assert!(est.expected_attempts > 0);
     assert!(est.probability > 0.0);
@@ -349,7 +358,7 @@ fn test_taproot_testnet() {
         .testnet()
         .max_attempts(100)
         .search();
-    
+
     assert!(result.is_ok());
     let result = result.unwrap();
     assert!(result.address.starts_with("tb1p"));

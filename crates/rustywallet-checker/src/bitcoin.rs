@@ -171,10 +171,7 @@ async fn check_via_blockstream(address: &str) -> Result<BitcoinBalance, CheckerE
 }
 
 async fn check_via_blockchain_info(address: &str) -> Result<BitcoinBalance, CheckerError> {
-    let url = format!(
-        "https://blockchain.info/rawaddr/{}?limit=0",
-        address
-    );
+    let url = format!("https://blockchain.info/rawaddr/{}?limit=0", address);
     let client = reqwest::Client::new();
 
     let response = client

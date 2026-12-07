@@ -258,7 +258,9 @@ mod tests {
         let outpoints = vec![([1u8; 32], 0u32)];
         let (output_pk, _) = generator.generate_change(&outpoints, 2).unwrap();
 
-        let result = generator.is_change_output(&output_pk, &outpoints, 5).unwrap();
+        let result = generator
+            .is_change_output(&output_pk, &outpoints, 5)
+            .unwrap();
         assert!(result.is_some());
         assert_eq!(result.unwrap().0, 2);
     }

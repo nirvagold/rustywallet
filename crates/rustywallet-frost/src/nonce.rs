@@ -51,10 +51,10 @@ impl SigningNonces {
 
         let secp = Secp256k1::new();
 
-        let d_sk = SecretKey::from_slice(&self.d)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let e_sk = SecretKey::from_slice(&self.e)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let d_sk =
+            SecretKey::from_slice(&self.d).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let e_sk =
+            SecretKey::from_slice(&self.e).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         let hiding = PublicKey::from_secret_key(&secp, &d_sk).serialize();
         let binding = PublicKey::from_secret_key(&secp, &e_sk).serialize();
@@ -117,10 +117,8 @@ impl SigningCommitments {
         binding.copy_from_slice(&bytes[33..66]);
 
         // Validate public keys
-        PublicKey::from_slice(&hiding)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        PublicKey::from_slice(&binding)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        PublicKey::from_slice(&hiding).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        PublicKey::from_slice(&binding).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         Ok(Self { hiding, binding })
     }
@@ -180,8 +178,7 @@ pub fn compute_binding_factor(
     let hash: [u8; 32] = hasher.finalize().into();
 
     // Ensure valid scalar
-    let sk = SecretKey::from_slice(&hash)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let sk = SecretKey::from_slice(&hash).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
     Ok(sk.secret_bytes())
 }
@@ -199,10 +196,9 @@ pub fn compute_group_commitment(
             .iter()
             .find(|(id, _)| *id == cs.identifier)
             .map(|(_, b)| b)
-            .ok_or_else(|| FrostError::MissingData(format!(
-                "No binding factor for {}",
-                cs.identifier
-            )))?;
+            .ok_or_else(|| {
+                FrostError::MissingData(format!("No binding factor for {}", cs.identifier))
+            })?;
 
         let d = PublicKey::from_slice(&cs.commitments.hiding)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
@@ -210,17 +206,21 @@ pub fn compute_group_commitment(
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         // R_i = D_i + E_i * rho_i
-        let binding_sk = SecretKey::from_slice(binding)
+        let binding_sk =
+            SecretKey::from_slice(binding).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let e_scaled = e
+            .mul_tweak(&secp, &binding_sk.into())
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let e_scaled = e.mul_tweak(&secp, &binding_sk.into())
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let r_i = d.combine(&e_scaled)
+        let r_i = d
+            .combine(&e_scaled)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         result = match result {
             None => Some(r_i),
-            Some(acc) => Some(acc.combine(&r_i)
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?),
+            Some(acc) => Some(
+                acc.combine(&r_i)
+                    .map_err(|e| FrostError::CryptoError(e.to_string()))?,
+            ),
         };
     }
 

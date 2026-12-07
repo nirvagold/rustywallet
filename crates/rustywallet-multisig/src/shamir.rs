@@ -52,7 +52,9 @@ impl ShamirShare {
             .map_err(|_| MultisigError::ShamirError("Invalid hex".to_string()))?;
 
         if bytes.len() != 35 {
-            return Err(MultisigError::ShamirError("Invalid share length".to_string()));
+            return Err(MultisigError::ShamirError(
+                "Invalid share length".to_string(),
+            ));
         }
 
         let mut data = [0u8; 32];
@@ -241,17 +243,20 @@ fn gf256_inv(a: u8) -> u8 {
 fn rand_byte() -> u8 {
     use std::time::{SystemTime, UNIX_EPOCH};
     static mut COUNTER: u64 = 0;
-    
+
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos() as u64;
-    
+
     unsafe {
         COUNTER = COUNTER.wrapping_add(1);
         let seed = time ^ COUNTER;
         // Simple PRNG
-        ((seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)) >> 56) as u8
+        ((seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407))
+            >> 56) as u8
     }
 }
 
@@ -263,13 +268,13 @@ mod tests {
     fn test_split_and_combine_2_of_3() {
         let secret = [0x42u8; 32];
         let shares = split_secret(&secret, 2, 3).unwrap();
-        
+
         assert_eq!(shares.len(), 3);
-        
+
         // Combine with first 2 shares
         let recovered = combine_shares(&shares[0..2]).unwrap();
         assert_eq!(recovered, secret);
-        
+
         // Combine with last 2 shares
         let recovered = combine_shares(&shares[1..3]).unwrap();
         assert_eq!(recovered, secret);
@@ -279,9 +284,9 @@ mod tests {
     fn test_split_and_combine_3_of_5() {
         let secret = [0xab; 32];
         let shares = split_secret(&secret, 3, 5).unwrap();
-        
+
         assert_eq!(shares.len(), 5);
-        
+
         // Combine with shares 0, 2, 4
         let subset = vec![shares[0].clone(), shares[2].clone(), shares[4].clone()];
         let recovered = combine_shares(&subset).unwrap();
@@ -292,7 +297,7 @@ mod tests {
     fn test_not_enough_shares() {
         let secret = [0x11; 32];
         let shares = split_secret(&secret, 3, 5).unwrap();
-        
+
         // Try with only 2 shares (need 3)
         let result = combine_shares(&shares[0..2]);
         assert!(result.is_err());
@@ -302,7 +307,7 @@ mod tests {
     fn test_duplicate_share_index() {
         let secret = [0x22; 32];
         let shares = split_secret(&secret, 2, 3).unwrap();
-        
+
         // Duplicate the first share
         let duplicate = vec![shares[0].clone(), shares[0].clone()];
         let result = combine_shares(&duplicate);
@@ -314,7 +319,7 @@ mod tests {
         let share = ShamirShare::new(1, 2, 3, [0xab; 32]).unwrap();
         let hex = share.to_hex();
         let recovered = ShamirShare::from_hex(&hex).unwrap();
-        
+
         assert_eq!(recovered.index, share.index);
         assert_eq!(recovered.threshold, share.threshold);
         assert_eq!(recovered.total, share.total);
@@ -334,11 +339,11 @@ mod tests {
     #[test]
     fn test_invalid_threshold() {
         let secret = [0x00; 32];
-        
+
         // threshold = 0
         let result = split_secret(&secret, 0, 3);
         assert!(result.is_err());
-        
+
         // threshold > total
         let result = split_secret(&secret, 5, 3);
         assert!(result.is_err());

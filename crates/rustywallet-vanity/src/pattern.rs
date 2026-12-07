@@ -124,10 +124,10 @@ impl Pattern {
 
         // Base alphabet size
         let alphabet_size: f64 = match address_type {
-            AddressType::P2PKH => 58.0,       // Base58
-            AddressType::P2WPKH => 32.0,      // Bech32
-            AddressType::P2TR => 32.0,        // Bech32
-            AddressType::Ethereum => 16.0,    // Hex
+            AddressType::P2PKH => 58.0,    // Base58
+            AddressType::P2WPKH => 32.0,   // Bech32
+            AddressType::P2TR => 32.0,     // Bech32
+            AddressType::Ethereum => 16.0, // Hex
         };
 
         // Case sensitivity factor

@@ -82,12 +82,7 @@ impl KeyScanner {
     ///
     /// Returns a `KeyStream` that yields keys incrementally.
     pub fn scan_range(self, count: usize) -> KeyStream {
-        let iter = ScanIterator::new(
-            self.base_key,
-            self.direction,
-            self.step,
-            count,
-        );
+        let iter = ScanIterator::new(self.base_key, self.direction, self.step, count);
         KeyStream::new(iter, Some(count))
     }
 
@@ -98,12 +93,7 @@ impl KeyScanner {
     where
         F: Fn(&PrivateKey) -> bool + Send + 'static,
     {
-        let iter = ScanUntilIterator::new(
-            self.base_key,
-            self.direction,
-            self.step,
-            predicate,
-        );
+        let iter = ScanUntilIterator::new(self.base_key, self.direction, self.step, predicate);
         KeyStream::new(iter, None)
     }
 }
@@ -130,11 +120,15 @@ impl ScanIterator {
     fn add_step(&mut self) {
         let step_bytes = self.step.to_be_bytes();
         let mut carry: u64 = 0;
-        
+
         // Add step to the last 8 bytes
         for i in (24..32).rev() {
             let step_idx = 31 - i;
-            let step_byte = if step_idx < 8 { step_bytes[7 - step_idx] } else { 0 };
+            let step_byte = if step_idx < 8 {
+                step_bytes[7 - step_idx]
+            } else {
+                0
+            };
             let sum = self.current_bytes[i] as u64 + step_byte as u64 + carry;
             self.current_bytes[i] = sum as u8;
             carry = sum >> 8;
@@ -161,11 +155,15 @@ impl ScanIterator {
     fn sub_step(&mut self) {
         let step_bytes = self.step.to_be_bytes();
         let mut borrow: i64 = 0;
-        
+
         // Subtract step from the last 8 bytes
         for i in (24..32).rev() {
             let step_idx = 31 - i;
-            let step_byte = if step_idx < 8 { step_bytes[7 - step_idx] } else { 0 };
+            let step_byte = if step_idx < 8 {
+                step_bytes[7 - step_idx]
+            } else {
+                0
+            };
             let diff = self.current_bytes[i] as i64 - step_byte as i64 - borrow;
             if diff < 0 {
                 self.current_bytes[i] = (diff + 256) as u8;
@@ -195,10 +193,9 @@ impl ScanIterator {
         if borrow > 0 || !PrivateKey::is_valid(&self.current_bytes) {
             // Set to curve order - 1 (max valid key)
             self.current_bytes = [
-                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
-                0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B,
-                0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x40,
+                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                0xFF, 0xFE, 0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C,
+                0xD0, 0x36, 0x41, 0x40,
             ];
         }
     }
@@ -217,7 +214,12 @@ impl Iterator for ScanIterator {
         // Create key from current bytes
         let key = match PrivateKey::from_bytes(self.current_bytes) {
             Ok(k) => k,
-            Err(e) => return Some(Err(BatchError::scanner_error(format!("Invalid key: {}", e)))),
+            Err(e) => {
+                return Some(Err(BatchError::scanner_error(format!(
+                    "Invalid key: {}",
+                    e
+                ))))
+            }
         };
 
         // Advance to next key
@@ -259,10 +261,14 @@ where
     fn add_step(&mut self) {
         let step_bytes = self.step.to_be_bytes();
         let mut carry: u64 = 0;
-        
+
         for i in (24..32).rev() {
             let step_idx = 31 - i;
-            let step_byte = if step_idx < 8 { step_bytes[7 - step_idx] } else { 0 };
+            let step_byte = if step_idx < 8 {
+                step_bytes[7 - step_idx]
+            } else {
+                0
+            };
             let sum = self.current_bytes[i] as u64 + step_byte as u64 + carry;
             self.current_bytes[i] = sum as u8;
             carry = sum >> 8;
@@ -286,10 +292,14 @@ where
     fn sub_step(&mut self) {
         let step_bytes = self.step.to_be_bytes();
         let mut borrow: i64 = 0;
-        
+
         for i in (24..32).rev() {
             let step_idx = 31 - i;
-            let step_byte = if step_idx < 8 { step_bytes[7 - step_idx] } else { 0 };
+            let step_byte = if step_idx < 8 {
+                step_bytes[7 - step_idx]
+            } else {
+                0
+            };
             let diff = self.current_bytes[i] as i64 - step_byte as i64 - borrow;
             if diff < 0 {
                 self.current_bytes[i] = (diff + 256) as u8;
@@ -316,10 +326,9 @@ where
 
         if borrow > 0 || !PrivateKey::is_valid(&self.current_bytes) {
             self.current_bytes = [
-                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
-                0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B,
-                0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x40,
+                0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                0xFF, 0xFE, 0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C,
+                0xD0, 0x36, 0x41, 0x40,
             ];
         }
     }
@@ -338,7 +347,12 @@ where
 
         let key = match PrivateKey::from_bytes(self.current_bytes) {
             Ok(k) => k,
-            Err(e) => return Some(Err(BatchError::scanner_error(format!("Invalid key: {}", e)))),
+            Err(e) => {
+                return Some(Err(BatchError::scanner_error(format!(
+                    "Invalid key: {}",
+                    e
+                ))))
+            }
         };
 
         if (self.predicate)(&key) {
@@ -361,81 +375,102 @@ mod tests {
     #[test]
     fn test_scan_forward() {
         let base = PrivateKey::from_hex(
-            "0000000000000000000000000000000000000000000000000000000000000001"
-        ).unwrap();
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap();
 
         let scanner = KeyScanner::new(base);
         let keys: Vec<_> = scanner.scan_range(5).collect();
 
         assert_eq!(keys.len(), 5);
-        
-        // Verify sequential keys
-        let hex_keys: Vec<_> = keys.iter()
-            .map(|r| r.as_ref().unwrap().to_hex())
-            .collect();
 
-        assert_eq!(hex_keys[0], "0000000000000000000000000000000000000000000000000000000000000001");
-        assert_eq!(hex_keys[1], "0000000000000000000000000000000000000000000000000000000000000002");
-        assert_eq!(hex_keys[2], "0000000000000000000000000000000000000000000000000000000000000003");
+        // Verify sequential keys
+        let hex_keys: Vec<_> = keys.iter().map(|r| r.as_ref().unwrap().to_hex()).collect();
+
+        assert_eq!(
+            hex_keys[0],
+            "0000000000000000000000000000000000000000000000000000000000000001"
+        );
+        assert_eq!(
+            hex_keys[1],
+            "0000000000000000000000000000000000000000000000000000000000000002"
+        );
+        assert_eq!(
+            hex_keys[2],
+            "0000000000000000000000000000000000000000000000000000000000000003"
+        );
     }
 
     #[test]
     fn test_scan_backward() {
         let base = PrivateKey::from_hex(
-            "0000000000000000000000000000000000000000000000000000000000000005"
-        ).unwrap();
+            "0000000000000000000000000000000000000000000000000000000000000005",
+        )
+        .unwrap();
 
-        let scanner = KeyScanner::new(base)
-            .direction(ScanDirection::Backward);
-        
+        let scanner = KeyScanner::new(base).direction(ScanDirection::Backward);
+
         let keys: Vec<_> = scanner.scan_range(5).collect();
 
         assert_eq!(keys.len(), 5);
-        
-        let hex_keys: Vec<_> = keys.iter()
-            .map(|r| r.as_ref().unwrap().to_hex())
-            .collect();
 
-        assert_eq!(hex_keys[0], "0000000000000000000000000000000000000000000000000000000000000005");
-        assert_eq!(hex_keys[1], "0000000000000000000000000000000000000000000000000000000000000004");
-        assert_eq!(hex_keys[2], "0000000000000000000000000000000000000000000000000000000000000003");
+        let hex_keys: Vec<_> = keys.iter().map(|r| r.as_ref().unwrap().to_hex()).collect();
+
+        assert_eq!(
+            hex_keys[0],
+            "0000000000000000000000000000000000000000000000000000000000000005"
+        );
+        assert_eq!(
+            hex_keys[1],
+            "0000000000000000000000000000000000000000000000000000000000000004"
+        );
+        assert_eq!(
+            hex_keys[2],
+            "0000000000000000000000000000000000000000000000000000000000000003"
+        );
     }
 
     #[test]
     fn test_scan_with_step() {
         let base = PrivateKey::from_hex(
-            "0000000000000000000000000000000000000000000000000000000000000001"
-        ).unwrap();
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap();
 
-        let scanner = KeyScanner::new(base)
-            .step(10);
-        
+        let scanner = KeyScanner::new(base).step(10);
+
         let keys: Vec<_> = scanner.scan_range(3).collect();
 
-        let hex_keys: Vec<_> = keys.iter()
-            .map(|r| r.as_ref().unwrap().to_hex())
-            .collect();
+        let hex_keys: Vec<_> = keys.iter().map(|r| r.as_ref().unwrap().to_hex()).collect();
 
-        assert_eq!(hex_keys[0], "0000000000000000000000000000000000000000000000000000000000000001");
-        assert_eq!(hex_keys[1], "000000000000000000000000000000000000000000000000000000000000000b"); // 11
-        assert_eq!(hex_keys[2], "0000000000000000000000000000000000000000000000000000000000000015"); // 21
+        assert_eq!(
+            hex_keys[0],
+            "0000000000000000000000000000000000000000000000000000000000000001"
+        );
+        assert_eq!(
+            hex_keys[1],
+            "000000000000000000000000000000000000000000000000000000000000000b"
+        ); // 11
+        assert_eq!(
+            hex_keys[2],
+            "0000000000000000000000000000000000000000000000000000000000000015"
+        ); // 21
     }
 
     #[test]
     fn test_scan_until() {
         let base = PrivateKey::from_hex(
-            "0000000000000000000000000000000000000000000000000000000000000001"
-        ).unwrap();
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap();
 
         let scanner = KeyScanner::new(base);
-        
+
         // Scan until we find key ending with "05"
-        let keys: Vec<_> = scanner.scan_until(|k| {
-            k.to_hex().ends_with("05")
-        }).collect();
+        let keys: Vec<_> = scanner.scan_until(|k| k.to_hex().ends_with("05")).collect();
 
         assert_eq!(keys.len(), 5); // 1, 2, 3, 4, 5
-        
+
         let last_key = keys.last().unwrap().as_ref().unwrap();
         assert!(last_key.to_hex().ends_with("05"));
     }
@@ -445,18 +480,17 @@ mod tests {
         // Property 7: Bidirectional Scanning Consistency
         // Forward N steps then backward N steps should return to original
         let base = PrivateKey::from_hex(
-            "0000000000000000000000000000000000000000000000000000000000000064" // 100
-        ).unwrap();
+            "0000000000000000000000000000000000000000000000000000000000000064", // 100
+        )
+        .unwrap();
 
         // Scan forward 10 steps
-        let forward_scanner = KeyScanner::new(base.clone())
-            .direction(ScanDirection::Forward);
+        let forward_scanner = KeyScanner::new(base.clone()).direction(ScanDirection::Forward);
         let forward_keys: Vec<_> = forward_scanner.scan_range(11).collect();
         let last_forward = forward_keys.last().unwrap().as_ref().unwrap().clone();
 
         // Scan backward 10 steps from the last forward key
-        let backward_scanner = KeyScanner::new(last_forward)
-            .direction(ScanDirection::Backward);
+        let backward_scanner = KeyScanner::new(last_forward).direction(ScanDirection::Backward);
         let backward_keys: Vec<_> = backward_scanner.scan_range(11).collect();
         let last_backward = backward_keys.last().unwrap().as_ref().unwrap();
 

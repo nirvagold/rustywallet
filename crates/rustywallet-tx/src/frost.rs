@@ -8,7 +8,9 @@ use rustywallet_frost::prelude::{
     aggregate, sign, CommitmentShare, KeyPackage, PublicKeyPackage, Signature, SignatureShare,
     SigningNonces,
 };
-use rustywallet_taproot::{sighash::TxOut as TaprootTxOut, taproot_key_path_sighash, TaprootSighashType};
+use rustywallet_taproot::{
+    sighash::TxOut as TaprootTxOut, taproot_key_path_sighash, TaprootSighashType,
+};
 
 /// Sign a P2TR input using FROST threshold signatures.
 ///
@@ -92,7 +94,12 @@ pub fn finalize_frost(
     let sighash = compute_frost_sighash(tx, input_index, prevouts, sighash_type)?;
 
     // Aggregate signature shares
-    let signature = aggregate(commitment_list, signature_shares, public_key_package, &sighash)?;
+    let signature = aggregate(
+        commitment_list,
+        signature_shares,
+        public_key_package,
+        &sighash,
+    )?;
 
     // Build witness with sighash type byte if not DEFAULT
     let mut sig_bytes = signature.to_bytes().to_vec();
@@ -190,9 +197,12 @@ mod tests {
         let num_participants = 3;
 
         // Create DKG participants
-        let mut p1 = DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
-        let mut p2 = DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
-        let mut p3 = DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
+        let mut p1 =
+            DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
+        let mut p2 =
+            DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
+        let mut p3 =
+            DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
 
         // Round 1
         let r1_p1 = p1.round1().unwrap();
@@ -279,9 +289,12 @@ mod tests {
         let threshold = 2;
         let num_participants = 3;
 
-        let mut p1 = DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
-        let mut p2 = DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
-        let mut p3 = DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
+        let mut p1 =
+            DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
+        let mut p2 =
+            DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
+        let mut p3 =
+            DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
 
         let r1_p1 = p1.round1().unwrap();
         let r1_p2 = p2.round1().unwrap();

@@ -35,8 +35,8 @@ pub fn recover_public_key(
     let secp = Secp256k1::new();
 
     // Create recovery id
-    let recovery_id =
-        RecoveryId::from_i32(signature.recovery_id() as i32).map_err(|_| SignerError::RecoveryFailed)?;
+    let recovery_id = RecoveryId::from_i32(signature.recovery_id() as i32)
+        .map_err(|_| SignerError::RecoveryFailed)?;
 
     // Create recoverable signature
     let sig_bytes = signature.signature().to_bytes();

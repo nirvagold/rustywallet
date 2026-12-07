@@ -22,12 +22,12 @@ pub const TAG_BIP340_NONCE: &str = "BIP0340/nonce";
 /// Compute a tagged hash: SHA256(SHA256(tag) || SHA256(tag) || data)
 pub fn tagged_hash(tag: &str, data: &[u8]) -> [u8; 32] {
     let tag_hash = Sha256::digest(tag.as_bytes());
-    
+
     let mut hasher = Sha256::new();
     hasher.update(tag_hash);
     hasher.update(tag_hash);
     hasher.update(data);
-    
+
     let result = hasher.finalize();
     let mut output = [0u8; 32];
     output.copy_from_slice(&result);
@@ -78,7 +78,7 @@ impl TapNodeHash {
     /// Children are sorted lexicographically before hashing
     pub fn from_children(left: &TapNodeHash, right: &TapNodeHash) -> Self {
         let mut data = [0u8; 64];
-        
+
         // Sort lexicographically
         if left.0 <= right.0 {
             data[..32].copy_from_slice(&left.0);
@@ -87,7 +87,7 @@ impl TapNodeHash {
             data[..32].copy_from_slice(&right.0);
             data[32..].copy_from_slice(&left.0);
         }
-        
+
         Self(tagged_hash(TAG_TAP_BRANCH, &data))
     }
 
@@ -125,7 +125,10 @@ pub struct TapTweakHash(pub [u8; 32]);
 
 impl TapTweakHash {
     /// Compute TapTweak hash from internal key and merkle root
-    pub fn from_key_and_merkle_root(internal_key: &[u8; 32], merkle_root: Option<&TapNodeHash>) -> Self {
+    pub fn from_key_and_merkle_root(
+        internal_key: &[u8; 32],
+        merkle_root: Option<&TapNodeHash>,
+    ) -> Self {
         let mut data = Vec::with_capacity(64);
         data.extend_from_slice(internal_key);
         if let Some(root) = merkle_root {
@@ -175,7 +178,7 @@ mod tests {
     fn test_tap_leaf_hash() {
         let script = vec![0x51]; // OP_1
         let leaf_hash = TapLeafHash::from_script(0xc0, &script);
-        
+
         // Should be deterministic
         let leaf_hash2 = TapLeafHash::from_script(0xc0, &script);
         assert_eq!(leaf_hash, leaf_hash2);
@@ -195,14 +198,14 @@ mod tests {
     #[test]
     fn test_tap_tweak_hash() {
         let internal_key = [0x02; 32];
-        
+
         // Without merkle root
         let tweak1 = TapTweakHash::from_key_and_merkle_root(&internal_key, None);
-        
+
         // With merkle root
         let merkle_root = TapNodeHash([0x03; 32]);
         let tweak2 = TapTweakHash::from_key_and_merkle_root(&internal_key, Some(&merkle_root));
-        
+
         assert_ne!(tweak1.0, tweak2.0);
     }
 }

@@ -1,9 +1,9 @@
 //! Transaction builder.
 
-use crate::error::{TxError, Result};
-use crate::types::{Transaction, TxInput, TxOutput, Utxo};
-use crate::fee::{estimate_fee, is_dust, DUST_THRESHOLD_P2WPKH};
 use crate::coin_selection::select_coins;
+use crate::error::{Result, TxError};
+use crate::fee::{estimate_fee, is_dust, DUST_THRESHOLD_P2WPKH};
+use crate::types::{Transaction, TxInput, TxOutput, Utxo};
 
 /// Transaction builder for creating unsigned transactions.
 #[derive(Debug, Clone)]
@@ -157,20 +157,17 @@ impl TxBuilder {
     }
 
     /// Build transaction with automatic coin selection.
-    pub fn build_with_coin_selection(
-        mut self,
-        utxos: &[Utxo],
-    ) -> Result<UnsignedTx> {
+    pub fn build_with_coin_selection(mut self, utxos: &[Utxo]) -> Result<UnsignedTx> {
         let output_total: u64 = self.outputs.iter().map(|o| o.value).sum();
-        
+
         // Select coins
         let (selected, _) = select_coins(utxos, output_total, self.fee_rate)?;
-        
+
         // Add selected UTXOs as inputs
         for utxo in selected {
             self = self.add_input(utxo);
         }
-        
+
         self.build()
     }
 }
@@ -215,33 +212,38 @@ fn address_to_script(address: &str) -> Result<Vec<u8>> {
         let decoded = bs58::decode(address)
             .into_vec()
             .map_err(|e| TxError::InvalidAddress(e.to_string()))?;
-        
+
         if decoded.len() != 25 {
-            return Err(TxError::InvalidAddress("Invalid P2PKH address length".to_string()));
+            return Err(TxError::InvalidAddress(
+                "Invalid P2PKH address length".to_string(),
+            ));
         }
-        
+
         let mut pubkey_hash = [0u8; 20];
         pubkey_hash.copy_from_slice(&decoded[1..21]);
-        
+
         Ok(crate::script::build_p2pkh_script(&pubkey_hash))
     }
     // Try P2WPKH (starts with bc1q or tb1q)
     else if address.starts_with("bc1q") || address.starts_with("tb1q") {
         // Decode bech32
-        let (_, data) = bech32_decode(address)
-            .map_err(TxError::InvalidAddress)?;
-        
+        let (_, data) = bech32_decode(address).map_err(TxError::InvalidAddress)?;
+
         if data.len() != 20 {
-            return Err(TxError::InvalidAddress("Invalid P2WPKH address".to_string()));
+            return Err(TxError::InvalidAddress(
+                "Invalid P2WPKH address".to_string(),
+            ));
         }
-        
+
         let mut pubkey_hash = [0u8; 20];
         pubkey_hash.copy_from_slice(&data);
-        
+
         Ok(crate::script::build_p2wpkh_script(&pubkey_hash))
-    }
-    else {
-        Err(TxError::InvalidAddress(format!("Unsupported address format: {}", address)))
+    } else {
+        Err(TxError::InvalidAddress(format!(
+            "Unsupported address format: {}",
+            address
+        )))
     }
 }
 
@@ -251,7 +253,7 @@ fn bech32_decode(address: &str) -> std::result::Result<(String, Vec<u8>), String
     let pos = address.rfind('1').ok_or("No separator found")?;
     let hrp = &address[..pos];
     let data_part = &address[pos + 1..];
-    
+
     // Decode base32
     const CHARSET: &str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
     let mut values = Vec::new();
@@ -259,13 +261,13 @@ fn bech32_decode(address: &str) -> std::result::Result<(String, Vec<u8>), String
         let idx = CHARSET.find(c).ok_or("Invalid character")?;
         values.push(idx as u8);
     }
-    
+
     // Skip checksum (last 6 values) and version (first value)
     if values.len() < 7 {
         return Err("Too short".to_string());
     }
     let data_values = &values[1..values.len() - 6];
-    
+
     // Convert from 5-bit to 8-bit
     let mut result = Vec::new();
     let mut acc = 0u32;
@@ -279,7 +281,7 @@ fn bech32_decode(address: &str) -> std::result::Result<(String, Vec<u8>), String
             acc &= (1 << bits) - 1;
         }
     }
-    
+
     Ok((hrp.to_string(), result))
 }
 
@@ -299,17 +301,13 @@ mod tests {
 
     #[test]
     fn test_builder_no_inputs() {
-        let result = TxBuilder::new()
-            .add_output(50_000, vec![0x00])
-            .build();
+        let result = TxBuilder::new().add_output(50_000, vec![0x00]).build();
         assert!(matches!(result, Err(TxError::NoInputs)));
     }
 
     #[test]
     fn test_builder_no_outputs() {
-        let result = TxBuilder::new()
-            .add_input(make_utxo(100_000))
-            .build();
+        let result = TxBuilder::new().add_input(make_utxo(100_000)).build();
         assert!(matches!(result, Err(TxError::NoOutputs)));
     }
 
@@ -326,10 +324,16 @@ mod tests {
     fn test_builder_success() {
         let result = TxBuilder::new()
             .add_input(make_utxo(100_000))
-            .add_output(50_000, vec![0x76, 0xa9, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x88, 0xac])
+            .add_output(
+                50_000,
+                vec![
+                    0x76, 0xa9, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x88, 0xac,
+                ],
+            )
             .set_fee_rate(1)
             .build();
-        
+
         assert!(result.is_ok());
         let unsigned = result.unwrap();
         assert_eq!(unsigned.tx.inputs.len(), 1);

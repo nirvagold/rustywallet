@@ -1,7 +1,7 @@
 //! Integration tests for FROST.
 
 use crate::prelude::*;
-use secp256k1::{Secp256k1, SecretKey, Message, Keypair};
+use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 
 /// Simple test: verify that DKG produces valid shares that can reconstruct the secret
 #[test]
@@ -9,9 +9,12 @@ fn test_dkg_share_reconstruction() {
     let threshold = 2;
     let num_participants = 3;
 
-    let mut p1 = DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
-    let mut p2 = DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
-    let mut p3 = DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
+    let mut p1 =
+        DkgParticipant::new(Identifier::new(1).unwrap(), threshold, num_participants).unwrap();
+    let mut p2 =
+        DkgParticipant::new(Identifier::new(2).unwrap(), threshold, num_participants).unwrap();
+    let mut p3 =
+        DkgParticipant::new(Identifier::new(3).unwrap(), threshold, num_participants).unwrap();
 
     let r1_p1 = p1.round1().unwrap();
     let r1_p2 = p2.round1().unwrap();
@@ -47,9 +50,11 @@ fn test_dkg_share_reconstruction() {
     // Verify that lambda_1 * s_1 + lambda_2 * s_2 reconstructs the secret
     // for participants 1 and 2
     let participants = vec![Identifier::new(1).unwrap(), Identifier::new(2).unwrap()];
-    
-    let lambda1 = crate::signing::compute_lagrange_coefficient(&participants[0], &participants).unwrap();
-    let lambda2 = crate::signing::compute_lagrange_coefficient(&participants[1], &participants).unwrap();
+
+    let lambda1 =
+        crate::signing::compute_lagrange_coefficient(&participants[0], &participants).unwrap();
+    let lambda2 =
+        crate::signing::compute_lagrange_coefficient(&participants[1], &participants).unwrap();
 
     let term1 = crate::signing::scalar_mul(&lambda1, kp1.signing_share()).unwrap();
     let term2 = crate::signing::scalar_mul(&lambda2, kp2.signing_share()).unwrap();
@@ -177,7 +182,7 @@ fn test_lagrange_coefficients_sum_to_one() {
     // lambda_1 + lambda_2 = 2 + (-1) = 1
 
     let sum = crate::signing::scalar_add(&lambda1, &lambda2).unwrap();
-    
+
     // sum should be 1
     let mut one = [0u8; 32];
     one[31] = 1;

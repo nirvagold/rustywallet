@@ -112,18 +112,11 @@ impl ControlBlock {
     }
 
     /// Verify the control block against an output key and script
-    pub fn verify(
-        &self,
-        output_key: &XOnlyPublicKey,
-        script: &[u8],
-    ) -> Result<bool, TaprootError> {
+    pub fn verify(&self, output_key: &XOnlyPublicKey, script: &[u8]) -> Result<bool, TaprootError> {
         use crate::tweak::tweak_public_key;
 
         // Compute leaf hash
-        let leaf_hash = crate::tagged_hash::TapLeafHash::from_script(
-            self.leaf_version.0,
-            script,
-        );
+        let leaf_hash = crate::tagged_hash::TapLeafHash::from_script(self.leaf_version.0, script);
 
         // Compute merkle root by walking up the path
         let mut current = TapNodeHash::from_leaf(leaf_hash);
@@ -132,10 +125,8 @@ impl ControlBlock {
         }
 
         // Compute expected output key
-        let (expected_output, expected_parity) = tweak_public_key(
-            &self.internal_key,
-            Some(&current),
-        )?;
+        let (expected_output, expected_parity) =
+            tweak_public_key(&self.internal_key, Some(&current))?;
 
         // Verify
         Ok(expected_output == *output_key && expected_parity == self.output_key_parity)
@@ -162,10 +153,9 @@ mod tests {
     fn get_test_internal_key() -> XOnlyPublicKey {
         let secp = Secp256k1::new();
         let secret = [
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x01,
         ];
         let sk = SecretKey::from_slice(&secret).unwrap();
         let pk = sk.public_key(&secp);
@@ -199,12 +189,7 @@ mod tests {
         let internal_key = get_test_internal_key();
 
         // No merkle path
-        let cb = ControlBlock::new(
-            LeafVersion::TAPSCRIPT,
-            Parity::Even,
-            internal_key,
-            vec![],
-        );
+        let cb = ControlBlock::new(LeafVersion::TAPSCRIPT, Parity::Even, internal_key, vec![]);
         assert_eq!(cb.size(), 33);
 
         // One element in path
@@ -239,22 +224,12 @@ mod tests {
         let internal_key = get_test_internal_key();
 
         // Even parity
-        let cb = ControlBlock::new(
-            LeafVersion::TAPSCRIPT,
-            Parity::Even,
-            internal_key,
-            vec![],
-        );
+        let cb = ControlBlock::new(LeafVersion::TAPSCRIPT, Parity::Even, internal_key, vec![]);
         let bytes = cb.serialize();
         assert_eq!(bytes[0], 0xc0); // 0xc0 | 0 = 0xc0
 
         // Odd parity
-        let cb = ControlBlock::new(
-            LeafVersion::TAPSCRIPT,
-            Parity::Odd,
-            internal_key,
-            vec![],
-        );
+        let cb = ControlBlock::new(LeafVersion::TAPSCRIPT, Parity::Odd, internal_key, vec![]);
         let bytes = cb.serialize();
         assert_eq!(bytes[0], 0xc1); // 0xc0 | 1 = 0xc1
     }

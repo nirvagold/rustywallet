@@ -161,22 +161,30 @@ impl BatchConfig {
     /// Returns an error if any configuration parameter is invalid.
     pub fn validate(&self) -> Result<(), BatchError> {
         if self.batch_size == 0 {
-            return Err(BatchError::invalid_config("batch_size must be greater than 0"));
+            return Err(BatchError::invalid_config(
+                "batch_size must be greater than 0",
+            ));
         }
 
         if self.chunk_size == 0 {
-            return Err(BatchError::invalid_config("chunk_size must be greater than 0"));
+            return Err(BatchError::invalid_config(
+                "chunk_size must be greater than 0",
+            ));
         }
 
         if let Some(count) = self.thread_count {
             if count == 0 {
-                return Err(BatchError::invalid_config("thread_count must be greater than 0"));
+                return Err(BatchError::invalid_config(
+                    "thread_count must be greater than 0",
+                ));
             }
         }
 
         if let Some(limit) = self.memory_limit {
             if limit == 0 {
-                return Err(BatchError::invalid_config("memory_limit must be greater than 0"));
+                return Err(BatchError::invalid_config(
+                    "memory_limit must be greater than 0",
+                ));
             }
         }
 
@@ -187,9 +195,7 @@ impl BatchConfig {
     ///
     /// Returns the configured thread count or the number of available CPU cores.
     pub fn effective_thread_count(&self) -> usize {
-        self.thread_count.unwrap_or_else(|| {
-            rayon::current_num_threads()
-        })
+        self.thread_count.unwrap_or_else(rayon::current_num_threads)
     }
 }
 

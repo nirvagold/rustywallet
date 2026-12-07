@@ -108,11 +108,7 @@ pub struct CsvOptions {
 impl Default for CsvOptions {
     fn default() -> Self {
         Self {
-            columns: vec![
-                CsvColumn::Address,
-                CsvColumn::Wif,
-                CsvColumn::Hex,
-            ],
+            columns: vec![CsvColumn::Address, CsvColumn::Wif, CsvColumn::Hex],
             header: true,
             network: Network::Mainnet,
         }

@@ -51,9 +51,7 @@ proptest! {
         let sender_key = PrivateKey::from_bytes(sender_key_bytes).unwrap();
         let sender_pubkey: [u8; 33] = sender_key
             .public_key()
-            .to_compressed()
-            .try_into()
-            .unwrap();
+            .to_compressed();
 
         // Create payment outputs
         let outpoints = vec![outpoint];
@@ -116,9 +114,7 @@ proptest! {
             .apply_to_pubkey(
                 &spend_key
                     .public_key()
-                    .to_compressed()
-                    .try_into()
-                    .unwrap(),
+                    .to_compressed(),
             )
             .unwrap();
 
@@ -126,9 +122,7 @@ proptest! {
         let labeled_address = SilentPaymentAddress::from_bytes(
             scan_key
                 .public_key()
-                .to_compressed()
-                .try_into()
-                .unwrap(),
+                .to_compressed(),
             labeled_spend_pk.serialize(),
             Network::Mainnet,
         )
@@ -138,9 +132,7 @@ proptest! {
         let sender_key = PrivateKey::from_bytes(sender_key_bytes).unwrap();
         let sender_pubkey: [u8; 33] = sender_key
             .public_key()
-            .to_compressed()
-            .try_into()
-            .unwrap();
+            .to_compressed();
 
         // Create payment to labeled address
         let outpoints = vec![outpoint];

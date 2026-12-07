@@ -3,8 +3,8 @@
 //! Tests Mempool.space API client functionality including new v0.2 features.
 
 use rustywallet_mempool::{
-    MempoolClient,
     websocket::{MempoolWsClient, WsSubscription},
+    MempoolClient,
 };
 
 #[tokio::main]
@@ -41,9 +41,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match client.get_address(satoshi_addr).await {
         Ok(info) => {
             println!("   Address: {}", info.address);
-            println!("   Confirmed balance: {} sats ({:.8} BTC)", 
-                info.confirmed_balance(), 
-                info.confirmed_balance() as f64 / 100_000_000.0);
+            println!(
+                "   Confirmed balance: {} sats ({:.8} BTC)",
+                info.confirmed_balance(),
+                info.confirmed_balance() as f64 / 100_000_000.0
+            );
             println!("   Unconfirmed: {} sats", info.unconfirmed_balance());
             println!("   Total transactions: {}", info.tx_count());
         }
@@ -59,9 +61,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !utxos.is_empty() {
                 println!("   First 3 UTXOs:");
                 for utxo in utxos.iter().take(3) {
-                    let status = if utxo.is_confirmed() { "confirmed" } else { "unconfirmed" };
-                    println!("     - {}:{} = {} sats ({})", 
-                        &utxo.txid[..16], utxo.vout, utxo.value, status);
+                    let status = if utxo.is_confirmed() {
+                        "confirmed"
+                    } else {
+                        "unconfirmed"
+                    };
+                    println!(
+                        "     - {}:{} = {} sats ({})",
+                        &utxo.txid[..16],
+                        utxo.vout,
+                        utxo.value,
+                        status
+                    );
                 }
             }
         }
@@ -75,10 +86,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("5. Getting Lightning Network stats...");
     match client.get_lightning_stats().await {
         Ok(stats) => {
-            println!("   Network capacity: {:.2} BTC", stats.latest.capacity_btc());
+            println!(
+                "   Network capacity: {:.2} BTC",
+                stats.latest.capacity_btc()
+            );
             println!("   Channels: {}", stats.latest.channel_count);
             println!("   Nodes: {}", stats.latest.node_count);
-            println!("   Avg channel capacity: {:.4} BTC", stats.latest.avg_capacity_btc());
+            println!(
+                "   Avg channel capacity: {:.4} BTC",
+                stats.latest.avg_capacity_btc()
+            );
         }
         Err(e) => println!("   ⚠ Error: {}", e),
     }
@@ -91,8 +108,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("   Total blocks: {}", dist.block_count);
             println!("   Top 5 pools:");
             for pool in dist.top_pools(5) {
-                println!("     - {}: {:.1}% ({} blocks)", 
-                    pool.pool.name, pool.share_percent(), pool.block_count);
+                println!(
+                    "     - {}: {:.1}% ({} blocks)",
+                    pool.pool.name,
+                    pool.share_percent(),
+                    pool.block_count
+                );
             }
         }
         Err(e) => println!("   ⚠ Error: {}", e),
@@ -103,8 +124,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("7. Getting difficulty adjustment info...");
     match client.get_difficulty_adjustment().await {
         Ok(adj) => {
-            let direction = if adj.will_increase() { "increase" } else { "decrease" };
-            println!("   Expected change: {:.2}% ({})", adj.difficulty_change_percent(), direction);
+            let direction = if adj.will_increase() {
+                "increase"
+            } else {
+                "decrease"
+            };
+            println!(
+                "   Expected change: {:.2}% ({})",
+                adj.difficulty_change_percent(),
+                direction
+            );
             println!("   Remaining blocks: {}", adj.remaining_blocks);
             println!("   Remaining time: {:.1} days", adj.remaining_days());
             println!("   Next retarget height: {}", adj.next_retarget_height);
@@ -118,13 +147,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ws = MempoolWsClient::new();
     println!("   WebSocket URL: {}", ws.url());
     println!("   Status: {:?}", ws.status().await);
-    
+
     // Configure subscription
     let sub = WsSubscription::new()
         .with_blocks()
         .with_fees()
         .track_address(satoshi_addr);
-    
+
     ws.set_subscription(sub).await;
     let current_sub = ws.get_subscription().await;
     println!("   Subscriptions configured:");
@@ -157,6 +186,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  ✓ Mining pool hashrate distribution");
     println!("  ✓ Difficulty adjustment info");
     println!("  ✓ WebSocket subscription API");
-    
+
     Ok(())
 }

@@ -3,18 +3,18 @@
 //! These tests verify the correctness properties defined in the design document.
 
 use proptest::prelude::*;
+use rustywallet_frost::prelude::*;
 use rustywallet_keys::prelude::PrivateKey;
 use rustywallet_musig::{
     signing::{create_partial_signature, verify_signature},
     AggregatedNonce, KeyAggContext, SecretNonce,
 };
-use rustywallet_frost::prelude::*;
 use rustywallet_silent::{Network, SilentPaymentAddress, SilentPaymentScanner};
-use rustywallet_tx::{
-    create_musig2_session, finalize_musig2, finalize_frost, get_frost_sighash,
-    create_silent_payment_outputs, sign_frost, Transaction, TxInput, TxOutput,
-};
 use rustywallet_taproot::TaprootSighashType;
+use rustywallet_tx::{
+    create_musig2_session, create_silent_payment_outputs, finalize_frost, finalize_musig2,
+    get_frost_sighash, sign_frost, Transaction, TxInput, TxOutput,
+};
 
 /// Generate a random transaction value (1000 to 1_000_000 sats)
 fn arb_tx_value() -> impl Strategy<Value = u64> {
@@ -231,7 +231,7 @@ proptest! {
     ) {
         // Sender setup
         let sender_key = PrivateKey::random();
-        let sender_pubkey: [u8; 33] = sender_key.public_key().to_compressed().try_into().unwrap();
+        let sender_pubkey: [u8; 33] = sender_key.public_key().to_compressed();
 
         // Recipient setup
         let scan_key = PrivateKey::random();

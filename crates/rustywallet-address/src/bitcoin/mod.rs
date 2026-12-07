@@ -1,12 +1,12 @@
 //! Bitcoin address types and generation.
 
 mod p2pkh;
-mod p2wpkh;
 mod p2tr;
+mod p2wpkh;
 
 pub use p2pkh::*;
-pub use p2wpkh::*;
 pub use p2tr::*;
+pub use p2wpkh::*;
 
 use crate::error::AddressError;
 use crate::network::Network;

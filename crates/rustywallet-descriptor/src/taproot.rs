@@ -22,12 +22,12 @@
 
 use crate::error::DescriptorError;
 use crate::key::{parse_key, DescriptorKey};
-use rustywallet_taproot::{
-    TapTree as RwTapTree, TapLeaf, TapNode, XOnlyPublicKey,
-    TaprootOutput, Network as TaprootNetwork,
-};
 use rustywallet_address::Network;
 use rustywallet_keys::public_key::{PublicKey, PublicKeyFormat};
+use rustywallet_taproot::{
+    Network as TaprootNetwork, TapLeaf, TapNode, TapTree as RwTapTree, TaprootOutput,
+    XOnlyPublicKey,
+};
 use std::fmt;
 
 /// A script leaf in a Taproot descriptor tree
@@ -98,10 +98,8 @@ impl TapScript {
                 Ok(script)
             }
             TapScript::MultiA { threshold, keys } => {
-                let pubkeys: Result<Vec<_>, _> = keys
-                    .iter()
-                    .map(|k| k.derive_public_key(index))
-                    .collect();
+                let pubkeys: Result<Vec<_>, _> =
+                    keys.iter().map(|k| k.derive_public_key(index)).collect();
                 let pubkeys = pubkeys?;
                 tapscript_multisig(*threshold, &pubkeys)
             }
@@ -198,9 +196,7 @@ impl TapDescriptorTree {
     pub fn has_wildcard(&self) -> bool {
         match self {
             TapDescriptorTree::Leaf(leaf) => leaf.script.has_wildcard(),
-            TapDescriptorTree::Branch(left, right) => {
-                left.has_wildcard() || right.has_wildcard()
-            }
+            TapDescriptorTree::Branch(left, right) => left.has_wildcard() || right.has_wildcard(),
         }
     }
 
@@ -269,24 +265,24 @@ impl TaprootDescriptor {
     /// Parse a Taproot descriptor string
     pub fn parse(s: &str) -> Result<Self, DescriptorError> {
         let s = s.trim();
-        
+
         // Must start with "tr("
         if !s.starts_with("tr(") {
             return Err(DescriptorError::parse_error(0, "Expected 'tr('"));
         }
-        
+
         // Find matching closing paren
         let content = extract_tr_content(s)?;
-        
+
         // Check for script tree (comma separates key from tree)
         if let Some(comma_pos) = find_top_level_comma(content) {
             // Script path: tr(KEY,{TREE})
             let key_str = &content[..comma_pos];
             let tree_str = &content[comma_pos + 1..];
-            
+
             let internal_key = parse_key(key_str.trim())?;
             let script_tree = parse_tap_tree(tree_str.trim())?;
-            
+
             Ok(TaprootDescriptor::ScriptPath {
                 internal_key,
                 script_tree,
@@ -307,9 +303,10 @@ impl TaprootDescriptor {
     pub fn has_wildcard(&self) -> bool {
         match self {
             TaprootDescriptor::KeyPath(key) => key.has_wildcard(),
-            TaprootDescriptor::ScriptPath { internal_key, script_tree } => {
-                internal_key.has_wildcard() || script_tree.has_wildcard()
-            }
+            TaprootDescriptor::ScriptPath {
+                internal_key,
+                script_tree,
+            } => internal_key.has_wildcard() || script_tree.has_wildcard(),
         }
     }
 
@@ -334,11 +331,11 @@ impl TaprootDescriptor {
         let pubkey = self.internal_key().derive_public_key(index)?;
         let pk_hex = pubkey.to_hex(PublicKeyFormat::Compressed);
         let pk_bytes = hex::decode(&pk_hex).unwrap();
-        
+
         // Convert to x-only (skip the prefix byte)
         let mut xonly_bytes = [0u8; 32];
         xonly_bytes.copy_from_slice(&pk_bytes[1..33]);
-        
+
         XOnlyPublicKey::from_bytes(xonly_bytes)
             .map_err(|e| DescriptorError::InvalidPublicKey(e.to_string()))
     }
@@ -346,12 +343,10 @@ impl TaprootDescriptor {
     /// Derive the Taproot output at a specific index
     pub fn derive_output(&self, index: u32) -> Result<TaprootOutput, DescriptorError> {
         let internal_key = self.derive_internal_xonly(index)?;
-        
+
         match self {
-            TaprootDescriptor::KeyPath(_) => {
-                TaprootOutput::key_path_only(internal_key)
-                    .map_err(|e| DescriptorError::AddressError(e.to_string()))
-            }
+            TaprootDescriptor::KeyPath(_) => TaprootOutput::key_path_only(internal_key)
+                .map_err(|e| DescriptorError::AddressError(e.to_string())),
             TaprootDescriptor::ScriptPath { script_tree, .. } => {
                 let tap_tree = script_tree.to_tap_tree(index)?;
                 TaprootOutput::with_script_tree(internal_key, &tap_tree)
@@ -366,11 +361,14 @@ impl TaprootDescriptor {
         let taproot_network = match network {
             Network::BitcoinMainnet => TaprootNetwork::Mainnet,
             Network::BitcoinTestnet => TaprootNetwork::Testnet,
-            _ => return Err(DescriptorError::AddressError(
-                "Unsupported network for Taproot".into()
-            )),
+            _ => {
+                return Err(DescriptorError::AddressError(
+                    "Unsupported network for Taproot".into(),
+                ))
+            }
         };
-        output.address(taproot_network)
+        output
+            .address(taproot_network)
             .map_err(|e| DescriptorError::AddressError(e.to_string()))
     }
 
@@ -399,7 +397,10 @@ impl fmt::Display for TaprootDescriptor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TaprootDescriptor::KeyPath(key) => write!(f, "tr({})", key),
-            TaprootDescriptor::ScriptPath { internal_key, script_tree } => {
+            TaprootDescriptor::ScriptPath {
+                internal_key,
+                script_tree,
+            } => {
                 write!(f, "tr({},{})", internal_key, script_tree)
             }
         }
@@ -413,7 +414,7 @@ fn extract_tr_content(s: &str) -> Result<&str, DescriptorError> {
     // s starts with "tr("
     let start = 3;
     let mut depth = 1;
-    
+
     for (i, c) in s[start..].char_indices() {
         match c {
             '(' | '{' | '[' => depth += 1,
@@ -426,14 +427,17 @@ fn extract_tr_content(s: &str) -> Result<&str, DescriptorError> {
             _ => {}
         }
     }
-    
-    Err(DescriptorError::parse_error(0, "Unmatched parenthesis in tr()"))
+
+    Err(DescriptorError::parse_error(
+        0,
+        "Unmatched parenthesis in tr()",
+    ))
 }
 
 /// Find top-level comma (not inside nested parens/braces)
 fn find_top_level_comma(s: &str) -> Option<usize> {
     let mut depth = 0;
-    
+
     for (i, c) in s.char_indices() {
         match c {
             '(' | '{' | '[' => depth += 1,
@@ -442,37 +446,37 @@ fn find_top_level_comma(s: &str) -> Option<usize> {
             _ => {}
         }
     }
-    
+
     None
 }
 
 /// Parse a tap tree from string
 fn parse_tap_tree(s: &str) -> Result<TapDescriptorTree, DescriptorError> {
     let s = s.trim();
-    
+
     if s.is_empty() {
         return Err(DescriptorError::parse_error(0, "Empty script tree"));
     }
-    
+
     // Check if it's a branch: {left,right}
     if s.starts_with('{') && s.ends_with('}') {
         let inner = &s[1..s.len() - 1];
-        
+
         // Find the comma separating left and right
         if let Some(comma_pos) = find_top_level_comma(inner) {
             let left_str = &inner[..comma_pos];
             let right_str = &inner[comma_pos + 1..];
-            
+
             let left = parse_tap_tree(left_str.trim())?;
             let right = parse_tap_tree(right_str.trim())?;
-            
+
             return Ok(TapDescriptorTree::branch(left, right));
         } else {
             // Single item in braces - treat as leaf
             return parse_tap_tree(inner.trim());
         }
     }
-    
+
     // Otherwise it's a leaf script
     let script = parse_tap_script(s)?;
     Ok(TapDescriptorTree::leaf(script))
@@ -481,14 +485,15 @@ fn parse_tap_tree(s: &str) -> Result<TapDescriptorTree, DescriptorError> {
 /// Parse a tap script (leaf content)
 fn parse_tap_script(s: &str) -> Result<TapScript, DescriptorError> {
     let s = s.trim();
-    
+
     // Find function name
-    let open_paren = s.find('(')
+    let open_paren = s
+        .find('(')
         .ok_or_else(|| DescriptorError::parse_error(0, "Expected '(' in tap script"))?;
-    
+
     let func_name = &s[..open_paren];
     let content = extract_paren_content(s, open_paren)?;
-    
+
     match func_name {
         "pk" => {
             let key = parse_key(content)?;
@@ -498,12 +503,8 @@ fn parse_tap_script(s: &str) -> Result<TapScript, DescriptorError> {
             let key = parse_key(content)?;
             Ok(TapScript::Pkh(key))
         }
-        "multi_a" => {
-            parse_multi_a(content, false)
-        }
-        "sortedmulti_a" => {
-            parse_multi_a(content, true)
-        }
+        "multi_a" => parse_multi_a(content, false),
+        "sortedmulti_a" => parse_multi_a(content, true),
         "raw" => {
             let bytes = hex::decode(content)
                 .map_err(|_| DescriptorError::parse_error(0, "Invalid hex in raw()"))?;
@@ -519,7 +520,7 @@ fn parse_tap_script(s: &str) -> Result<TapScript, DescriptorError> {
 /// Extract content between parentheses
 fn extract_paren_content(s: &str, open_pos: usize) -> Result<&str, DescriptorError> {
     let mut depth = 0;
-    
+
     for (i, c) in s[open_pos..].char_indices() {
         match c {
             '(' => depth += 1,
@@ -532,29 +533,31 @@ fn extract_paren_content(s: &str, open_pos: usize) -> Result<&str, DescriptorErr
             _ => {}
         }
     }
-    
+
     Err(DescriptorError::parse_error(open_pos, "Unmatched '('"))
 }
 
 /// Parse multi_a or sortedmulti_a content
 fn parse_multi_a(content: &str, sorted: bool) -> Result<TapScript, DescriptorError> {
     let parts: Vec<&str> = split_top_level(content, ',');
-    
+
     if parts.is_empty() {
         return Err(DescriptorError::parse_error(0, "Empty multi_a descriptor"));
     }
-    
+
     // First part is threshold
-    let threshold: usize = parts[0].trim().parse()
+    let threshold: usize = parts[0]
+        .trim()
+        .parse()
         .map_err(|_| DescriptorError::parse_error(0, "Invalid threshold"))?;
-    
+
     // Rest are keys
     let mut keys = Vec::new();
     for part in &parts[1..] {
         let key = parse_key(part.trim())?;
         keys.push(key);
     }
-    
+
     // Validate threshold
     if threshold == 0 || threshold > keys.len() {
         return Err(DescriptorError::InvalidThreshold {
@@ -562,7 +565,7 @@ fn parse_multi_a(content: &str, sorted: bool) -> Result<TapScript, DescriptorErr
             n: keys.len(),
         });
     }
-    
+
     if sorted {
         Ok(TapScript::SortedMultiA { threshold, keys })
     } else {
@@ -575,7 +578,7 @@ fn split_top_level(s: &str, delimiter: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0;
     let mut start = 0;
-    
+
     for (i, c) in s.char_indices() {
         match c {
             '(' | '{' | '[' => depth += 1,
@@ -587,11 +590,11 @@ fn split_top_level(s: &str, delimiter: char) -> Vec<&str> {
             _ => {}
         }
     }
-    
+
     if start < s.len() {
         parts.push(&s[start..]);
     }
-    
+
     parts
 }
 
@@ -603,25 +606,25 @@ fn tapscript_multisig(threshold: usize, pubkeys: &[PublicKey]) -> Result<Vec<u8>
             n: pubkeys.len(),
         });
     }
-    
+
     let mut script = Vec::new();
-    
+
     // Push each x-only pubkey with OP_CHECKSIG or OP_CHECKSIGADD
     for (i, pk) in pubkeys.iter().enumerate() {
         let pk_hex = pk.to_hex(PublicKeyFormat::Compressed);
         let pk_bytes = hex::decode(&pk_hex).unwrap();
-        
+
         // Push 32-byte x-only pubkey
         script.push(0x20); // Push 32 bytes
         script.extend_from_slice(&pk_bytes[1..33]); // Skip prefix
-        
+
         if i == 0 {
             script.push(0xac); // OP_CHECKSIG
         } else {
             script.push(0xba); // OP_CHECKSIGADD
         }
     }
-    
+
     // Push threshold and OP_NUMEQUAL
     if threshold <= 16 {
         script.push(0x50 + threshold as u8); // OP_1 through OP_16
@@ -631,18 +634,18 @@ fn tapscript_multisig(threshold: usize, pubkeys: &[PublicKey]) -> Result<Vec<u8>
         script.push(threshold as u8);
     }
     script.push(0x9c); // OP_NUMEQUAL
-    
+
     Ok(script)
 }
 
 /// HASH160 = RIPEMD160(SHA256(data))
 fn hash160(data: &[u8]) -> [u8; 20] {
-    use sha2::{Sha256, Digest};
     use ripemd::Ripemd160;
-    
+    use sha2::{Digest, Sha256};
+
     let sha = Sha256::digest(data);
     let ripemd = Ripemd160::digest(sha);
-    
+
     let mut result = [0u8; 20];
     result.copy_from_slice(&ripemd);
     result
@@ -655,9 +658,10 @@ mod tests {
     #[test]
     fn test_parse_key_path_only() {
         let desc = TaprootDescriptor::parse(
-            "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)"
-        ).unwrap();
-        
+            "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
+        )
+        .unwrap();
+
         assert!(desc.is_key_path_only());
         assert!(!desc.has_wildcard());
     }
@@ -667,7 +671,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)})"
         ).unwrap();
-        
+
         assert!(!desc.is_key_path_only());
         assert!(desc.script_tree().is_some());
     }
@@ -677,7 +681,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)})"
         ).unwrap();
-        
+
         assert!(!desc.is_key_path_only());
         let tree = desc.script_tree().unwrap();
         assert_eq!(tree.leaves().len(), 2);
@@ -689,7 +693,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)},{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)}})"
         ).unwrap();
-        
+
         assert!(!desc.is_key_path_only());
         let tree = desc.script_tree().unwrap();
         assert_eq!(tree.leaves().len(), 4);
@@ -701,7 +705,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),{pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5),{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)}}})"
         ).unwrap();
-        
+
         assert!(!desc.is_key_path_only());
         let tree = desc.script_tree().unwrap();
         assert_eq!(tree.leaves().len(), 4);
@@ -710,9 +714,10 @@ mod tests {
     #[test]
     fn test_display_key_path() {
         let desc = TaprootDescriptor::parse(
-            "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)"
-        ).unwrap();
-        
+            "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
+        )
+        .unwrap();
+
         let displayed = desc.to_string();
         assert!(displayed.starts_with("tr("));
         assert!(displayed.ends_with(")"));
@@ -723,7 +728,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)})"
         ).unwrap();
-        
+
         let displayed = desc.to_string();
         assert!(displayed.contains("pk("));
     }
@@ -731,9 +736,10 @@ mod tests {
     #[test]
     fn test_derive_address_key_path() {
         let desc = TaprootDescriptor::parse(
-            "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)"
-        ).unwrap();
-        
+            "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)",
+        )
+        .unwrap();
+
         let address = desc.derive_address(0, Network::BitcoinMainnet).unwrap();
         assert!(address.starts_with("bc1p"));
     }
@@ -743,7 +749,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)})"
         ).unwrap();
-        
+
         let address = desc.derive_address(0, Network::BitcoinMainnet).unwrap();
         assert!(address.starts_with("bc1p"));
     }
@@ -753,7 +759,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)},{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)}})"
         ).unwrap();
-        
+
         let address = desc.derive_address(0, Network::BitcoinMainnet).unwrap();
         assert!(address.starts_with("bc1p"));
     }
@@ -764,7 +770,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(original).unwrap();
         let displayed = desc.to_string();
         let reparsed = TaprootDescriptor::parse(&displayed).unwrap();
-        
+
         assert_eq!(desc.to_string(), reparsed.to_string());
     }
 
@@ -774,7 +780,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(original).unwrap();
         let displayed = desc.to_string();
         let reparsed = TaprootDescriptor::parse(&displayed).unwrap();
-        
+
         assert_eq!(desc.to_string(), reparsed.to_string());
     }
 
@@ -783,7 +789,7 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{multi_a(2,0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798,02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)})"
         ).unwrap();
-        
+
         assert!(!desc.is_key_path_only());
     }
 
@@ -792,10 +798,10 @@ mod tests {
         let desc = TaprootDescriptor::parse(
             "tr(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5,{pk(0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798),pk(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)})"
         ).unwrap();
-        
+
         let tree = desc.script_tree().unwrap();
         let tap_tree = tree.to_tap_tree(0).unwrap();
-        
+
         // Verify the tap tree has the expected structure
         assert_eq!(tap_tree.leaves().len(), 2);
     }
@@ -803,13 +809,15 @@ mod tests {
     #[test]
     fn test_tap_descriptor_tree_builder() {
         // Build a tree programmatically
-        let key1 = parse_key("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798").unwrap();
-        let key2 = parse_key("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5").unwrap();
-        
+        let key1 = parse_key("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+            .unwrap();
+        let key2 = parse_key("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
+            .unwrap();
+
         let leaf1 = TapDescriptorTree::leaf(TapScript::Pk(key1));
         let leaf2 = TapDescriptorTree::leaf(TapScript::Pk(key2));
         let tree = TapDescriptorTree::branch(leaf1, leaf2);
-        
+
         assert_eq!(tree.leaves().len(), 2);
     }
 }

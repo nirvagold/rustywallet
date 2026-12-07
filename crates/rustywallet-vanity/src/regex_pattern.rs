@@ -47,8 +47,7 @@ impl RegexPattern {
             return Err(PatternError::EmptyPattern);
         }
 
-        let regex = Regex::new(pattern)
-            .map_err(|e| PatternError::InvalidRegex(e.to_string()))?;
+        let regex = Regex::new(pattern).map_err(|e| PatternError::InvalidRegex(e.to_string()))?;
 
         Ok(Self {
             regex,
@@ -65,8 +64,8 @@ impl RegexPattern {
 
         // Prepend (?i) for case-insensitive matching
         let ci_pattern = format!("(?i){}", pattern);
-        let regex = Regex::new(&ci_pattern)
-            .map_err(|e| PatternError::InvalidRegex(e.to_string()))?;
+        let regex =
+            Regex::new(&ci_pattern).map_err(|e| PatternError::InvalidRegex(e.to_string()))?;
 
         Ok(Self {
             regex,
@@ -104,7 +103,8 @@ impl RegexPattern {
 
         // Estimate based on pattern length (rough approximation)
         // Count non-metacharacters as required matches
-        let effective_len = self.pattern_str
+        let effective_len = self
+            .pattern_str
             .chars()
             .filter(|c| c.is_alphanumeric())
             .count();
@@ -115,7 +115,8 @@ impl RegexPattern {
 
         // Case insensitivity factor
         let case_factor = if self.case_insensitive {
-            let letter_count = self.pattern_str
+            let letter_count = self
+                .pattern_str
                 .chars()
                 .filter(|c| c.is_alphabetic())
                 .count();
@@ -174,9 +175,12 @@ impl CommonPatterns {
     /// Match addresses with alternating characters.
     pub fn alternating(chars: &str) -> Result<RegexPattern, PatternError> {
         if chars.len() < 2 {
-            return Err(PatternError::InvalidPattern("Need at least 2 characters".into()));
+            return Err(PatternError::InvalidPattern(
+                "Need at least 2 characters".into(),
+            ));
         }
-        let pattern: String = chars.chars()
+        let pattern: String = chars
+            .chars()
             .map(|c| regex::escape(&c.to_string()))
             .collect::<Vec<_>>()
             .join("");

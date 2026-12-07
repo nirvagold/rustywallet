@@ -112,8 +112,9 @@ impl Checkpoint {
 
     /// Save checkpoint to file.
     pub fn save<P: AsRef<Path>>(&self, path: P) -> Result<(), BatchError> {
-        let file = File::create(path)
-            .map_err(|e| BatchError::io_error(format!("Failed to create checkpoint file: {}", e)))?;
+        let file = File::create(path).map_err(|e| {
+            BatchError::io_error(format!("Failed to create checkpoint file: {}", e))
+        })?;
         let writer = BufWriter::new(file);
         serde_json::to_writer_pretty(writer, self)
             .map_err(|e| BatchError::io_error(format!("Failed to write checkpoint: {}", e)))?;
@@ -195,9 +196,8 @@ impl ResumableBatchGenerator {
     /// If a checkpoint exists, it will be loaded and generation will resume.
     pub fn new(job_id: &str, total_count: usize, output_path: &str, checkpoint_path: &str) -> Self {
         let checkpoint = if Checkpoint::exists(checkpoint_path) {
-            Checkpoint::load(checkpoint_path).unwrap_or_else(|_| {
-                Checkpoint::new_random(job_id, total_count, output_path)
-            })
+            Checkpoint::load(checkpoint_path)
+                .unwrap_or_else(|_| Checkpoint::new_random(job_id, total_count, output_path))
         } else {
             Checkpoint::new_random(job_id, total_count, output_path)
         };
@@ -260,7 +260,10 @@ impl ResumableBatchGenerator {
     }
 
     /// Generate keys with progress callback.
-    pub fn generate_with_progress<F>(&mut self, mut progress_callback: F) -> Result<usize, BatchError>
+    pub fn generate_with_progress<F>(
+        &mut self,
+        mut progress_callback: F,
+    ) -> Result<usize, BatchError>
     where
         F: FnMut(f64),
     {
@@ -283,7 +286,7 @@ impl ResumableBatchGenerator {
 
         while !self.checkpoint.is_complete() {
             let chunk_count = self.checkpoint.remaining().min(self.chunk_size);
-            
+
             let keys = FastKeyGenerator::new(chunk_count)
                 .parallel(self.parallel)
                 .generate();
@@ -296,10 +299,8 @@ impl ResumableBatchGenerator {
 
             // Update checkpoint
             let last_key = keys.last().map(|k| k.to_hex());
-            self.checkpoint.update(
-                self.checkpoint.generated_count + keys.len(),
-                last_key,
-            );
+            self.checkpoint
+                .update(self.checkpoint.generated_count + keys.len(), last_key);
 
             keys_since_checkpoint += keys.len();
 

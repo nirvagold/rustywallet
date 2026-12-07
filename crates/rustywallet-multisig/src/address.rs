@@ -3,8 +3,8 @@
 use crate::config::MultisigConfig;
 use crate::error::{MultisigError, Result};
 use crate::script::{build_multisig_script, build_p2sh_p2wsh_redeem_script};
-use sha2::{Sha256, Digest};
 use ripemd::Ripemd160;
+use sha2::{Digest, Sha256};
 
 /// Network for address generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +36,7 @@ impl MultisigWallet {
     /// Create a new multisig wallet from configuration.
     pub fn new(config: MultisigConfig, network: Network) -> Result<Self> {
         let redeem_script = build_multisig_script(&config);
-        
+
         // P2SH address
         let script_hash = hash160(&redeem_script);
         let address_p2sh = encode_p2sh_address(&script_hash, network);
@@ -124,7 +124,10 @@ fn encode_p2sh_address(script_hash: &[u8; 20], network: Network) -> String {
 }
 
 /// Encode P2WSH address (bech32).
-fn encode_p2wsh_address(script_hash: &[u8; 32], network: Network) -> std::result::Result<String, String> {
+fn encode_p2wsh_address(
+    script_hash: &[u8; 32],
+    network: Network,
+) -> std::result::Result<String, String> {
     let hrp = match network {
         Network::Mainnet => bech32::Hrp::parse("bc").unwrap(),
         Network::Testnet => bech32::Hrp::parse("tb").unwrap(),
@@ -135,8 +138,7 @@ fn encode_p2wsh_address(script_hash: &[u8; 32], network: Network) -> std::result
     data.push(0); // witness version
     data.extend_from_slice(script_hash);
 
-    bech32::segwit::encode(hrp, bech32::segwit::VERSION_0, script_hash)
-        .map_err(|e| e.to_string())
+    bech32::segwit::encode(hrp, bech32::segwit::VERSION_0, script_hash).map_err(|e| e.to_string())
 }
 
 /// Double SHA256.

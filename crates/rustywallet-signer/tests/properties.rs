@@ -35,10 +35,10 @@ proptest! {
     ) {
         // Sign the message
         let signature = key.sign_schnorr(&message).expect("signing should succeed");
-        
+
         // Get the x-only public key
         let pubkey = key.x_only_public_key();
-        
+
         // Verify the signature
         prop_assert!(
             pubkey.verify_schnorr(&signature, &message),
@@ -57,10 +57,10 @@ proptest! {
         // Sign with auxiliary randomness
         let signature = key.sign_schnorr_with_aux(&message, &aux_rand)
             .expect("signing with aux should succeed");
-        
+
         // Get the x-only public key
         let pubkey = key.x_only_public_key();
-        
+
         // Verify the signature
         prop_assert!(
             pubkey.verify_schnorr(&signature, &message),
@@ -78,14 +78,14 @@ proptest! {
         message2 in arb_message_hash(),
     ) {
         prop_assume!(message1 != message2);
-        
+
         // Use deterministic signing (same aux rand)
         let aux = [0u8; 32];
         let sig1 = key.sign_schnorr_with_aux(&message1, &aux)
             .expect("signing should succeed");
         let sig2 = key.sign_schnorr_with_aux(&message2, &aux)
             .expect("signing should succeed");
-        
+
         // Signatures should be different
         prop_assert_ne!(
             sig1.serialize(),
@@ -103,10 +103,10 @@ proptest! {
         message2 in arb_message_hash(),
     ) {
         prop_assume!(message1 != message2);
-        
+
         let signature = key.sign_schnorr(&message1).expect("signing should succeed");
         let pubkey = key.x_only_public_key();
-        
+
         // Verification with wrong message should fail
         prop_assert!(
             !pubkey.verify_schnorr(&signature, &message2),
@@ -124,10 +124,10 @@ proptest! {
     ) {
         // Skip if keys happen to be the same (extremely unlikely)
         prop_assume!(key1.to_bytes() != key2.to_bytes());
-        
+
         let signature = key1.sign_schnorr(&message).expect("signing should succeed");
         let wrong_pubkey = key2.x_only_public_key();
-        
+
         // Verification with wrong key should fail
         prop_assert!(
             !wrong_pubkey.verify_schnorr(&signature, &message),

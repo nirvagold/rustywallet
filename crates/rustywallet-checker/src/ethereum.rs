@@ -81,9 +81,8 @@ pub async fn check_eth_balance(address: &str) -> Result<EthereumBalance, Checker
         }
     }
 
-    Err(last_error.unwrap_or_else(|| {
-        CheckerError::ApiError("All RPC endpoints failed".to_string())
-    }))
+    Err(last_error
+        .unwrap_or_else(|| CheckerError::ApiError("All RPC endpoints failed".to_string())))
 }
 
 async fn fetch_balance(endpoint: &str, address: &str) -> Result<EthereumBalance, CheckerError> {

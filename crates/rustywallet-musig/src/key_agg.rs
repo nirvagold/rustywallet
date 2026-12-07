@@ -58,8 +58,7 @@ impl KeyAggContext {
         let mut parsed_keys: Vec<PublicKey> = pubkeys
             .iter()
             .map(|pk| {
-                PublicKey::from_slice(pk)
-                    .map_err(|e| MusigError::InvalidPublicKey(e.to_string()))
+                PublicKey::from_slice(pk).map_err(|e| MusigError::InvalidPublicKey(e.to_string()))
             })
             .collect::<Result<Vec<_>>>()?;
 
@@ -175,7 +174,11 @@ fn compute_l_hash(pubkeys: &[PublicKey]) -> [u8; 32] {
 }
 
 /// Compute key aggregation coefficient for a pubkey.
-fn compute_key_agg_coeff(l_hash: &[u8; 32], pubkey: &PublicKey, all_pubkeys: &[PublicKey]) -> [u8; 32] {
+fn compute_key_agg_coeff(
+    l_hash: &[u8; 32],
+    pubkey: &PublicKey,
+    all_pubkeys: &[PublicKey],
+) -> [u8; 32] {
     // BIP327 optimization: second unique key gets coefficient 1
     if is_second_unique(pubkey, all_pubkeys) {
         let mut one = [0u8; 32];

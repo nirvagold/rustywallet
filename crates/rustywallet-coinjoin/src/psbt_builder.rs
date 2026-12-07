@@ -196,11 +196,8 @@ impl PsbtCoinJoinBuilder {
         let shuffled_change = shuffle_with_seed(&change_outputs, &seed);
 
         // Build unsigned transaction
-        let unsigned_tx = self.build_unsigned_tx(
-            &shuffled_inputs,
-            &shuffled_outputs,
-            &shuffled_change,
-        );
+        let unsigned_tx =
+            self.build_unsigned_tx(&shuffled_inputs, &shuffled_outputs, &shuffled_change);
 
         // Create PSBT from unsigned transaction
         let mut psbt = Psbt::from_unsigned_tx(unsigned_tx)
@@ -294,7 +291,9 @@ impl PsbtCoinJoinBuilder {
                 let fees: Vec<u64> = self
                     .participants
                     .iter()
-                    .map(|p| (p.total_input() as f64 / total_input as f64 * total_fee as f64) as u64)
+                    .map(|p| {
+                        (p.total_input() as f64 / total_input as f64 * total_fee as f64) as u64
+                    })
                     .collect();
                 Ok(fees)
             }
@@ -354,9 +353,7 @@ pub fn combine_participant_psbts(psbts: &[Psbt]) -> Result<Psbt> {
         PsbtError::TransactionMismatch => {
             CoinJoinError::InvalidPsbt("PSBTs have different transactions".into())
         }
-        PsbtError::IncompatiblePsbts => {
-            CoinJoinError::InvalidPsbt("PSBTs are incompatible".into())
-        }
+        PsbtError::IncompatiblePsbts => CoinJoinError::InvalidPsbt("PSBTs are incompatible".into()),
         _ => CoinJoinError::InvalidPsbt(e.to_string()),
     })
 }
@@ -440,9 +437,10 @@ mod tests {
         builder.add_participant_simple(
             "alice",
             vec![InputRef::from_outpoint([1u8; 32], 0, 100_000)],
-            vec![0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                 0x00, 0x00],
+            vec![
+                0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
         );
         assert_eq!(builder.participant_count(), 1);
     }
@@ -454,16 +452,18 @@ mod tests {
         builder.add_participant_simple(
             "alice",
             vec![InputRef::from_outpoint([1u8; 32], 0, 100_000)],
-            vec![0x00, 0x14, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                 0x00, 0x00],
+            vec![
+                0x00, 0x14, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
         );
         builder.add_participant_simple(
             "bob",
             vec![InputRef::from_outpoint([2u8; 32], 0, 100_000)],
-            vec![0x00, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                 0x00, 0x00],
+            vec![
+                0x00, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
         );
         builder.set_output_amount(50_000);
         builder.set_fee_rate(1.0);
@@ -491,7 +491,10 @@ mod tests {
         builder.set_output_amount(50_000);
 
         let result = builder.build_psbt();
-        assert!(matches!(result, Err(CoinJoinError::InsufficientFunds { .. })));
+        assert!(matches!(
+            result,
+            Err(CoinJoinError::InsufficientFunds { .. })
+        ));
     }
 
     #[test]

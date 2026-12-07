@@ -227,7 +227,12 @@ impl Bip85 {
             return Err(HdError::InvalidBip85ByteCount(pwd_len));
         }
 
-        let path_str = format!("m/83696968'/{}'/{}'/{}'/0'", app::PWD_BASE64, pwd_len, index);
+        let path_str = format!(
+            "m/83696968'/{}'/{}'/{}'/0'",
+            app::PWD_BASE64,
+            pwd_len,
+            index
+        );
         let path = DerivationPath::parse(&path_str)?;
 
         let entropy = self.derive_entropy(&path)?;
@@ -278,7 +283,9 @@ mod tests {
         let master = get_test_master();
         let bip85 = Bip85::new(master);
 
-        let entropy = bip85.derive_mnemonic_entropy(language::ENGLISH, 12, 0).unwrap();
+        let entropy = bip85
+            .derive_mnemonic_entropy(language::ENGLISH, 12, 0)
+            .unwrap();
         assert_eq!(entropy.len(), 16); // 12 words = 128 bits = 16 bytes
     }
 
@@ -287,7 +294,9 @@ mod tests {
         let master = get_test_master();
         let bip85 = Bip85::new(master);
 
-        let entropy = bip85.derive_mnemonic_entropy(language::ENGLISH, 24, 0).unwrap();
+        let entropy = bip85
+            .derive_mnemonic_entropy(language::ENGLISH, 24, 0)
+            .unwrap();
         assert_eq!(entropy.len(), 32); // 24 words = 256 bits = 32 bytes
     }
 

@@ -4,7 +4,7 @@
 
 use crate::error::TaprootError;
 use crate::xonly::XOnlyPublicKey;
-use secp256k1::{Secp256k1, SecretKey, Message};
+use secp256k1::{Message, Secp256k1, SecretKey};
 use std::fmt;
 
 /// 64-byte Schnorr signature (BIP340)
@@ -17,15 +17,15 @@ impl SchnorrSignature {
     /// Sign a 32-byte message with a private key
     pub fn sign(message: &[u8; 32], secret_key: &[u8; 32]) -> Result<Self, TaprootError> {
         let secp = Secp256k1::new();
-        
+
         let sk = SecretKey::from_slice(secret_key)
             .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
-        
+
         let keypair = secp256k1::Keypair::from_secret_key(&secp, &sk);
         let msg = Message::from_digest(*message);
-        
+
         let sig = secp.sign_schnorr(&msg, &keypair);
-        
+
         Ok(Self { inner: sig })
     }
 
@@ -36,15 +36,15 @@ impl SchnorrSignature {
         aux_rand: &[u8; 32],
     ) -> Result<Self, TaprootError> {
         let secp = Secp256k1::new();
-        
+
         let sk = SecretKey::from_slice(secret_key)
             .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
-        
+
         let keypair = secp256k1::Keypair::from_secret_key(&secp, &sk);
         let msg = Message::from_digest(*message);
-        
+
         let sig = secp.sign_schnorr_with_aux_rand(&msg, &keypair, aux_rand);
-        
+
         Ok(Self { inner: sig })
     }
 
@@ -52,8 +52,9 @@ impl SchnorrSignature {
     pub fn verify(&self, message: &[u8; 32], pubkey: &XOnlyPublicKey) -> bool {
         let secp = Secp256k1::new();
         let msg = Message::from_digest(*message);
-        
-        secp.verify_schnorr(&self.inner, &msg, pubkey.inner()).is_ok()
+
+        secp.verify_schnorr(&self.inner, &msg, pubkey.inner())
+            .is_ok()
     }
 
     /// Serialize to 64 bytes
@@ -69,10 +70,10 @@ impl SchnorrSignature {
                 got: data.len(),
             });
         }
-        
+
         let inner = secp256k1::schnorr::Signature::from_slice(data)
             .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
-        
+
         Ok(Self { inner })
     }
 
@@ -112,10 +113,9 @@ mod tests {
     fn get_test_keypair() -> ([u8; 32], XOnlyPublicKey) {
         let secp = Secp256k1::new();
         let secret = [
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x01,
         ];
         let sk = SecretKey::from_slice(&secret).unwrap();
         let pk = sk.public_key(&secp);
@@ -127,7 +127,7 @@ mod tests {
     fn test_sign_verify() {
         let (secret, pubkey) = get_test_keypair();
         let message = [0x42u8; 32];
-        
+
         let sig = SchnorrSignature::sign(&message, &secret).unwrap();
         assert!(sig.verify(&message, &pubkey));
     }
@@ -137,7 +137,7 @@ mod tests {
         let (secret, pubkey) = get_test_keypair();
         let message = [0x42u8; 32];
         let aux = [0x00u8; 32];
-        
+
         let sig = SchnorrSignature::sign_with_aux(&message, &secret, &aux).unwrap();
         assert!(sig.verify(&message, &pubkey));
     }
@@ -147,7 +147,7 @@ mod tests {
         let (secret, pubkey) = get_test_keypair();
         let message = [0x42u8; 32];
         let wrong_message = [0x43u8; 32];
-        
+
         let sig = SchnorrSignature::sign(&message, &secret).unwrap();
         assert!(!sig.verify(&wrong_message, &pubkey));
     }
@@ -156,11 +156,11 @@ mod tests {
     fn test_signature_roundtrip() {
         let (secret, _) = get_test_keypair();
         let message = [0x42u8; 32];
-        
+
         let sig = SchnorrSignature::sign(&message, &secret).unwrap();
         let bytes = sig.serialize();
         let parsed = SchnorrSignature::from_bytes(bytes).unwrap();
-        
+
         assert_eq!(sig.serialize(), parsed.serialize());
     }
 
@@ -168,10 +168,10 @@ mod tests {
     fn test_signature_display() {
         let (secret, _) = get_test_keypair();
         let message = [0x42u8; 32];
-        
+
         let sig = SchnorrSignature::sign(&message, &secret).unwrap();
         let hex_str = sig.to_string();
-        
+
         assert_eq!(hex_str.len(), 128); // 64 bytes = 128 hex chars
     }
 }

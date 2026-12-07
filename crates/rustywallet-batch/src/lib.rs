@@ -105,7 +105,7 @@
 //! use rustywallet_batch::simd::SimdBatchProcessor;
 //!
 //! // Check SIMD availability
-//! println!("SIMD: {} ({})", 
+//! println!("SIMD: {} ({})",
 //!     SimdBatchProcessor::is_available(),
 //!     SimdBatchProcessor::feature_name()
 //! );

@@ -2,12 +2,11 @@
 //!
 //! Provides key-path and script-path signing for Taproot inputs.
 
+use crate::error::{Result, TxError};
 use crate::types::Transaction;
-use crate::error::{TxError, Result};
 use rustywallet_taproot::{
-    XOnlyPublicKey, SchnorrSignature, TaprootSighashType,
-    taproot_key_path_sighash, tweak_private_key,
-    sighash::TxOut as TaprootTxOut,
+    sighash::TxOut as TaprootTxOut, taproot_key_path_sighash, tweak_private_key, SchnorrSignature,
+    TaprootSighashType, XOnlyPublicKey,
 };
 use secp256k1::{Secp256k1, SecretKey};
 
@@ -24,7 +23,13 @@ pub fn sign_p2tr_key_path(
     prevouts: &[(u64, Vec<u8>)],
     private_key: &[u8; 32],
 ) -> Result<()> {
-    sign_p2tr_key_path_with_sighash(tx, input_index, prevouts, private_key, TaprootSighashType::Default)
+    sign_p2tr_key_path_with_sighash(
+        tx,
+        input_index,
+        prevouts,
+        private_key,
+        TaprootSighashType::Default,
+    )
 }
 
 /// Sign a P2TR key-path input with explicit sighash type
@@ -47,8 +52,8 @@ pub fn sign_p2tr_key_path_with_sighash(
 
     // Derive x-only public key
     let secp = Secp256k1::new();
-    let sk = SecretKey::from_slice(private_key)
-        .map_err(|e| TxError::SigningFailed(e.to_string()))?;
+    let sk =
+        SecretKey::from_slice(private_key).map_err(|e| TxError::SigningFailed(e.to_string()))?;
     let pk = sk.public_key(&secp);
     let (xonly, _) = pk.x_only_public_key();
     let internal_key = XOnlyPublicKey::from_inner(xonly);
@@ -88,7 +93,8 @@ fn compute_key_path_sighash(
         .collect();
 
     // Convert outputs to TaprootTxOut format
-    let taproot_outputs: Vec<TaprootTxOut> = tx.outputs
+    let taproot_outputs: Vec<TaprootTxOut> = tx
+        .outputs
         .iter()
         .map(|o| TaprootTxOut {
             value: o.value,
@@ -147,29 +153,29 @@ mod tests {
         let mut tx = Transaction::new();
         tx.version = 2;
         tx.inputs.push(TxInput::new([0u8; 32], 0));
-        tx.outputs.push(TxOutput::new(50000, vec![0x51, 0x20,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        ]));
+        tx.outputs.push(TxOutput::new(
+            50000,
+            vec![
+                0x51, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        ));
         tx
     }
 
     #[test]
     fn test_is_p2tr_script() {
-        let p2tr = vec![0x51, 0x20, 
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        let p2tr = vec![
+            0x51, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         assert!(is_p2tr_script(&p2tr));
 
-        let p2wpkh = vec![0x00, 0x14, 
+        let p2wpkh = vec![
+            0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00,
         ];
         assert!(!is_p2tr_script(&p2wpkh));
     }
@@ -179,7 +185,7 @@ mod tests {
         let pubkey = [0x42u8; 32];
         let mut script = vec![0x51, 0x20];
         script.extend_from_slice(&pubkey);
-        
+
         let extracted = extract_p2tr_pubkey(&script).unwrap();
         assert_eq!(extracted, pubkey);
     }

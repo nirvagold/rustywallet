@@ -67,7 +67,10 @@ impl Psbt {
     }
 
     /// Finalize P2PKH input
-    fn finalize_p2pkh(&self, index: usize) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
+    fn finalize_p2pkh(
+        &self,
+        index: usize,
+    ) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
         let input = &self.inputs[index];
 
         // Need exactly one signature
@@ -89,7 +92,10 @@ impl Psbt {
     }
 
     /// Finalize P2WPKH input
-    fn finalize_p2wpkh(&self, index: usize) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
+    fn finalize_p2wpkh(
+        &self,
+        index: usize,
+    ) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
         let input = &self.inputs[index];
 
         // Need exactly one signature
@@ -109,7 +115,10 @@ impl Psbt {
     }
 
     /// Finalize P2SH-P2WPKH input
-    fn finalize_p2sh_p2wpkh(&self, index: usize) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
+    fn finalize_p2sh_p2wpkh(
+        &self,
+        index: usize,
+    ) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
         let input = &self.inputs[index];
 
         // Need exactly one signature
@@ -162,7 +171,10 @@ impl Psbt {
     }
 
     /// Finalize P2SH multisig input
-    fn finalize_p2sh_multisig(&self, index: usize) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
+    fn finalize_p2sh_multisig(
+        &self,
+        index: usize,
+    ) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
         let input = &self.inputs[index];
         let redeem_script = input.redeem_script.as_ref().unwrap();
 
@@ -201,7 +213,10 @@ impl Psbt {
     }
 
     /// Finalize P2WSH input
-    fn finalize_p2wsh(&self, index: usize) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
+    fn finalize_p2wsh(
+        &self,
+        index: usize,
+    ) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
         let input = &self.inputs[index];
         let witness_script = input.witness_script.as_ref().unwrap();
 
@@ -224,8 +239,7 @@ impl Psbt {
         let witness = Witness::from_items(vec![sig.clone(), witness_script.clone()]);
 
         // Check for P2SH-P2WSH
-        let script_sig = if input.redeem_script.is_some() {
-            let redeem = input.redeem_script.as_ref().unwrap();
+        let script_sig = if let Some(redeem) = &input.redeem_script {
             let mut ss = Vec::new();
             push_data(&mut ss, redeem);
             Some(ss)
@@ -237,7 +251,10 @@ impl Psbt {
     }
 
     /// Finalize P2WSH multisig input
-    fn finalize_p2wsh_multisig(&self, index: usize) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
+    fn finalize_p2wsh_multisig(
+        &self,
+        index: usize,
+    ) -> Result<(Option<Vec<u8>>, Option<Witness>), PsbtError> {
         let input = &self.inputs[index];
         let witness_script = input.witness_script.as_ref().unwrap();
 
@@ -274,8 +291,7 @@ impl Psbt {
         let witness = Witness::from_items(items);
 
         // Check for P2SH-P2WSH
-        let script_sig = if input.redeem_script.is_some() {
-            let redeem = input.redeem_script.as_ref().unwrap();
+        let script_sig = if let Some(redeem) = &input.redeem_script {
             let mut ss = Vec::new();
             push_data(&mut ss, redeem);
             Some(ss)
@@ -300,7 +316,9 @@ impl Psbt {
         if !input.tap_script_sigs.is_empty() {
             // This is a simplified implementation
             // Full implementation would handle script path properly
-            return Err(PsbtError::CannotSign("Taproot script path not fully implemented".into()));
+            return Err(PsbtError::CannotSign(
+                "Taproot script path not fully implemented".into(),
+            ));
         }
 
         Err(PsbtError::CannotSign("No Taproot signature found".into()))
@@ -317,7 +335,11 @@ impl Psbt {
             return Err(PsbtError::NotFinalized);
         }
 
-        let unsigned_tx = self.global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
+        let unsigned_tx = self
+            .global
+            .unsigned_tx
+            .as_ref()
+            .ok_or(PsbtError::NoUnsignedTx)?;
 
         // Build the signed transaction
         let mut tx = Vec::new();
@@ -534,10 +556,8 @@ mod tests {
     #[test]
     fn test_is_p2pkh_script() {
         let script = vec![
-            0x76, 0xa9, 0x14,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x88, 0xac,
+            0x76, 0xa9, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x88, 0xac,
         ];
         assert!(is_p2pkh_script(&script));
     }
@@ -545,9 +565,8 @@ mod tests {
     #[test]
     fn test_is_p2wpkh_script() {
         let script = vec![
-            0x00, 0x14,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         assert!(is_p2wpkh_script(&script));
     }
@@ -555,11 +574,9 @@ mod tests {
     #[test]
     fn test_is_p2tr_script() {
         let script = vec![
-            0x51, 0x20,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00,
+            0x51, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         assert!(is_p2tr_script(&script));
     }

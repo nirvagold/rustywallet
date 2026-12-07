@@ -75,7 +75,8 @@ impl KeyStream {
 
     /// Get the number of remaining keys (if known).
     pub fn remaining(&self) -> Option<usize> {
-        self.total_count.map(|total| total.saturating_sub(self.generated_count))
+        self.total_count
+            .map(|total| total.saturating_sub(self.generated_count))
     }
 
     /// Collect a chunk of keys from the stream.
@@ -130,12 +131,11 @@ mod tests {
 
     #[test]
     fn test_stream_progress() {
-        let keys: Vec<Result<PrivateKey, BatchError>> = (0..10)
-            .map(|_| Ok(PrivateKey::random()))
-            .collect();
-        
+        let keys: Vec<Result<PrivateKey, BatchError>> =
+            (0..10).map(|_| Ok(PrivateKey::random())).collect();
+
         let mut stream = KeyStream::new(keys.into_iter(), Some(10));
-        
+
         assert_eq!(stream.progress(), Some(0.0));
         assert_eq!(stream.generated(), 0);
         assert_eq!(stream.total(), Some(10));
@@ -153,12 +153,11 @@ mod tests {
 
     #[test]
     fn test_stream_collect_chunk() {
-        let keys: Vec<Result<PrivateKey, BatchError>> = (0..100)
-            .map(|_| Ok(PrivateKey::random()))
-            .collect();
-        
+        let keys: Vec<Result<PrivateKey, BatchError>> =
+            (0..100).map(|_| Ok(PrivateKey::random())).collect();
+
         let mut stream = KeyStream::new(keys.into_iter(), Some(100));
-        
+
         let chunk = stream.collect_chunk(25);
         assert_eq!(chunk.len(), 25);
         assert_eq!(stream.generated(), 25);
@@ -167,18 +166,17 @@ mod tests {
 
     #[test]
     fn test_stream_size_hint() {
-        let keys: Vec<Result<PrivateKey, BatchError>> = (0..50)
-            .map(|_| Ok(PrivateKey::random()))
-            .collect();
-        
+        let keys: Vec<Result<PrivateKey, BatchError>> =
+            (0..50).map(|_| Ok(PrivateKey::random())).collect();
+
         let mut stream = KeyStream::new(keys.into_iter(), Some(50));
-        
+
         assert_eq!(stream.size_hint(), (50, Some(50)));
-        
+
         for _ in 0..20 {
             stream.next();
         }
-        
+
         assert_eq!(stream.size_hint(), (30, Some(30)));
     }
 }

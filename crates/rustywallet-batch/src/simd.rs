@@ -112,7 +112,7 @@ impl SimdBatchProcessor {
         F: FnMut(&PrivateKey),
     {
         let mut keys = Vec::with_capacity(count);
-        
+
         // Generate in SIMD-friendly batches
         let full_batches = count / self.batch_size;
         let remainder = count % self.batch_size;
@@ -140,11 +140,11 @@ impl SimdBatchProcessor {
     fn generate_batch(&self, count: usize) -> Vec<PrivateKey> {
         // Pre-allocate aligned buffer for SIMD operations
         let mut keys = Vec::with_capacity(count);
-        
+
         for _ in 0..count {
             keys.push(PrivateKey::random());
         }
-        
+
         keys
     }
 
@@ -152,9 +152,7 @@ impl SimdBatchProcessor {
     pub fn keys_to_hex(&self, keys: &[PrivateKey]) -> Vec<String> {
         // Process in batches for cache efficiency
         keys.chunks(self.batch_size)
-            .flat_map(|chunk| {
-                chunk.iter().map(|k| k.to_hex()).collect::<Vec<_>>()
-            })
+            .flat_map(|chunk| chunk.iter().map(|k| k.to_hex()).collect::<Vec<_>>())
             .collect()
     }
 
@@ -165,7 +163,7 @@ impl SimdBatchProcessor {
         use rayon::prelude::*;
 
         let num_batches = count.div_ceil(self.batch_size);
-        
+
         (0..num_batches)
             .into_par_iter()
             .flat_map(|batch_idx| {
@@ -189,14 +187,14 @@ pub fn simd_hex_encode(bytes: &[u8]) -> String {
 /// Fast hex encoding using lookup table.
 fn hex_encode_fast(bytes: &[u8]) -> String {
     const HEX_CHARS: &[u8; 16] = b"0123456789abcdef";
-    
+
     let mut result = String::with_capacity(bytes.len() * 2);
-    
+
     for &byte in bytes {
         result.push(HEX_CHARS[(byte >> 4) as usize] as char);
         result.push(HEX_CHARS[(byte & 0x0f) as usize] as char);
     }
-    
+
     result
 }
 
@@ -213,9 +211,7 @@ pub fn simd_compare_keys(a: &[u8; 32], b: &[u8; 32]) -> std::cmp::Ordering {
 ///
 /// Validates multiple keys in parallel using SIMD operations.
 pub fn simd_validate_keys(keys: &[[u8; 32]]) -> Vec<bool> {
-    keys.iter()
-        .map(PrivateKey::is_valid)
-        .collect()
+    keys.iter().map(PrivateKey::is_valid).collect()
 }
 
 #[cfg(test)]
@@ -240,11 +236,11 @@ mod tests {
     fn test_simd_batch_processor() {
         let processor = SimdBatchProcessor::new();
         let mut count = 0;
-        
+
         let keys = processor.process_batch(100, |_| {
             count += 1;
         });
-        
+
         assert_eq!(keys.len(), 100);
         assert_eq!(count, 100);
     }
@@ -253,9 +249,9 @@ mod tests {
     fn test_parallel_generate() {
         let processor = SimdBatchProcessor::new();
         let keys = processor.parallel_generate(1000);
-        
+
         assert_eq!(keys.len(), 1000);
-        
+
         // Verify uniqueness
         let hex_keys: std::collections::HashSet<_> = keys.iter().map(|k| k.to_hex()).collect();
         assert_eq!(hex_keys.len(), 1000);
@@ -272,9 +268,9 @@ mod tests {
     fn test_keys_to_hex() {
         let processor = SimdBatchProcessor::new();
         let keys: Vec<_> = (0..10).map(|_| PrivateKey::random()).collect();
-        
+
         let hex_strings = processor.keys_to_hex(&keys);
-        
+
         assert_eq!(hex_strings.len(), 10);
         assert!(hex_strings.iter().all(|s| s.len() == 64));
     }

@@ -5,8 +5,8 @@
 //! Full MuSig2 signing requires nonce handling which is complex.
 
 use crate::error::{MultisigError, Result};
-use secp256k1::{Secp256k1, PublicKey, SecretKey};
-use sha2::{Sha256, Digest};
+use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use sha2::{Digest, Sha256};
 
 /// MuSig2 key aggregation context
 #[derive(Debug, Clone)]
@@ -40,7 +40,9 @@ impl MuSigKeyAgg {
         }
 
         if pubkeys.len() > 100 {
-            return Err(MultisigError::TooManyKeys { count: pubkeys.len() });
+            return Err(MultisigError::TooManyKeys {
+                count: pubkeys.len(),
+            });
         }
 
         // Check for duplicates
@@ -80,8 +82,10 @@ impl MuSigKeyAgg {
 
             agg_point = match agg_point {
                 None => Some(tweaked),
-                Some(acc) => Some(acc.combine(&tweaked)
-                    .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))?),
+                Some(acc) => Some(
+                    acc.combine(&tweaked)
+                        .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))?,
+                ),
             };
         }
 
@@ -137,7 +141,8 @@ impl MuSigKeyAgg {
         let pk = PublicKey::from_slice(&self.aggregated_pubkey)
             .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))?;
 
-        let tweaked = pk.add_exp_tweak(&secp, &secp256k1::Scalar::from_be_bytes(*tweak).unwrap())
+        let tweaked = pk
+            .add_exp_tweak(&secp, &secp256k1::Scalar::from_be_bytes(*tweak).unwrap())
             .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))?;
 
         Ok(tweaked.serialize())
@@ -162,7 +167,11 @@ fn compute_l_hash(pubkeys: &[[u8; 33]]) -> [u8; 32] {
 }
 
 /// Compute key aggregation coefficient for a pubkey
-fn compute_key_agg_coeff(l_hash: &[u8; 32], pubkey: &[u8; 33], all_pubkeys: &[[u8; 33]]) -> [u8; 32] {
+fn compute_key_agg_coeff(
+    l_hash: &[u8; 32],
+    pubkey: &[u8; 33],
+    all_pubkeys: &[[u8; 33]],
+) -> [u8; 32] {
     // If this is the "second" unique pubkey, coefficient is 1
     // This is an optimization from BIP327
     if is_second_unique(pubkey, all_pubkeys) {
@@ -203,7 +212,11 @@ fn is_second_unique(pubkey: &[u8; 33], all_pubkeys: &[[u8; 33]]) -> bool {
 }
 
 /// Multiply a public key by a scalar
-fn tweak_pubkey_mul(secp: &Secp256k1<secp256k1::All>, pk: &PublicKey, scalar: &[u8; 32]) -> Result<PublicKey> {
+fn tweak_pubkey_mul(
+    secp: &Secp256k1<secp256k1::All>,
+    pk: &PublicKey,
+    scalar: &[u8; 32],
+) -> Result<PublicKey> {
     // Convert scalar to SecretKey (which acts as a scalar)
     let sk = SecretKey::from_slice(scalar)
         .map_err(|e| MultisigError::InvalidPublicKey(format!("Invalid scalar: {}", e)))?;
@@ -215,7 +228,10 @@ fn tweak_pubkey_mul(secp: &Secp256k1<secp256k1::All>, pk: &PublicKey, scalar: &[
 }
 
 /// Generate a P2TR address from aggregated MuSig key
-pub fn musig_to_p2tr_address(key_agg: &MuSigKeyAgg, network: crate::address::Network) -> Result<String> {
+pub fn musig_to_p2tr_address(
+    key_agg: &MuSigKeyAgg,
+    network: crate::address::Network,
+) -> Result<String> {
     use bech32::Hrp;
 
     let hrp = match network {
@@ -319,7 +335,8 @@ mod tests {
         let address = musig_to_p2tr_address(&key_agg, crate::address::Network::Mainnet).unwrap();
         assert!(address.starts_with("bc1p"));
 
-        let testnet_addr = musig_to_p2tr_address(&key_agg, crate::address::Network::Testnet).unwrap();
+        let testnet_addr =
+            musig_to_p2tr_address(&key_agg, crate::address::Network::Testnet).unwrap();
         assert!(testnet_addr.starts_with("tb1p"));
     }
 }

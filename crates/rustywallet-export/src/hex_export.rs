@@ -28,13 +28,19 @@ use rustywallet_keys::prelude::PrivateKey;
 /// ```
 pub fn export_hex(key: &PrivateKey, options: HexOptions) -> String {
     let bytes = key.to_bytes();
-    
+
     let hex = if options.uppercase {
-        bytes.iter().map(|b| format!("{:02X}", b)).collect::<String>()
+        bytes
+            .iter()
+            .map(|b| format!("{:02X}", b))
+            .collect::<String>()
     } else {
-        bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+        bytes
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect::<String>()
     };
-    
+
     if options.prefix {
         format!("0x{}", hex)
     } else {
@@ -45,7 +51,7 @@ pub fn export_hex(key: &PrivateKey, options: HexOptions) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_export_hex_default() {
         let key = PrivateKey::random();
@@ -53,7 +59,7 @@ mod tests {
         assert_eq!(hex.len(), 64);
         assert!(hex.chars().all(|c| c.is_ascii_hexdigit()));
     }
-    
+
     #[test]
     fn test_export_hex_with_prefix() {
         let key = PrivateKey::random();
@@ -61,14 +67,17 @@ mod tests {
         assert!(hex.starts_with("0x"));
         assert_eq!(hex.len(), 66);
     }
-    
+
     #[test]
     fn test_export_hex_uppercase() {
         let key = PrivateKey::random();
         let hex = export_hex(&key, HexOptions::new().with_uppercase(true));
-        assert!(hex.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_uppercase()));
+        assert!(hex
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .all(|c| c.is_uppercase()));
     }
-    
+
     #[test]
     fn test_export_hex_roundtrip() {
         let key = PrivateKey::random();

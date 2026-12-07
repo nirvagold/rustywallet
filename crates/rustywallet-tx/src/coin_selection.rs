@@ -1,8 +1,8 @@
 //! Coin selection algorithms.
 
-use crate::error::{TxError, Result};
-use crate::types::Utxo;
+use crate::error::{Result, TxError};
 use crate::fee::estimate_fee;
+use crate::types::Utxo;
 
 /// Select coins using largest-first algorithm.
 ///
@@ -16,11 +16,7 @@ use crate::fee::estimate_fee;
 ///
 /// # Returns
 /// Selected UTXOs and the total value
-pub fn select_coins(
-    utxos: &[Utxo],
-    target: u64,
-    sat_per_vb: u64,
-) -> Result<(Vec<Utxo>, u64)> {
+pub fn select_coins(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<(Vec<Utxo>, u64)> {
     if utxos.is_empty() {
         return Err(TxError::InsufficientFunds {
             needed: target,
@@ -30,7 +26,7 @@ pub fn select_coins(
 
     // Sort by value descending (largest first)
     let mut sorted: Vec<_> = utxos.to_vec();
-    sorted.sort_by(|a, b| b.value.cmp(&a.value));
+    sorted.sort_by_key(|a| std::cmp::Reverse(a.value));
 
     let mut selected = Vec::new();
     let mut total = 0u64;
@@ -86,11 +82,7 @@ mod tests {
 
     #[test]
     fn test_select_coins_multiple() {
-        let utxos = vec![
-            make_utxo(10_000),
-            make_utxo(50_000),
-            make_utxo(30_000),
-        ];
+        let utxos = vec![make_utxo(10_000), make_utxo(50_000), make_utxo(30_000)];
         let (selected, _) = select_coins(&utxos, 70_000, 1).unwrap();
         // Should select largest first: 50k, then 30k
         assert!(selected.len() >= 2);
@@ -112,11 +104,7 @@ mod tests {
 
     #[test]
     fn test_total_value() {
-        let utxos = vec![
-            make_utxo(10_000),
-            make_utxo(20_000),
-            make_utxo(30_000),
-        ];
+        let utxos = vec![make_utxo(10_000), make_utxo(20_000), make_utxo(30_000)];
         assert_eq!(total_value(&utxos), 60_000);
     }
 }

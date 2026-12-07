@@ -251,10 +251,7 @@ mod tests {
 
     #[test]
     fn test_generate_sequential() {
-        let keys = BatchGenerator::new()
-            .count(100)
-            .generate_vec()
-            .unwrap();
+        let keys = BatchGenerator::new().count(100).generate_vec().unwrap();
 
         assert_eq!(keys.len(), 100);
     }
@@ -272,10 +269,7 @@ mod tests {
 
     #[test]
     fn test_generate_stream() {
-        let stream = BatchGenerator::new()
-            .count(100)
-            .generate()
-            .unwrap();
+        let stream = BatchGenerator::new().count(100).generate().unwrap();
 
         let keys: Vec<_> = stream.collect();
         assert_eq!(keys.len(), 100);
@@ -313,7 +307,7 @@ mod tests {
     fn test_with_config() {
         let config = BatchConfig::fast();
         let generator = BatchGenerator::with_config(config);
-        
+
         let keys = generator.count(500).generate_vec().unwrap();
         assert_eq!(keys.len(), 500);
     }

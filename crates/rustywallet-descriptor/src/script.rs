@@ -5,7 +5,7 @@
 use crate::descriptor::Descriptor;
 use crate::error::DescriptorError;
 use rustywallet_keys::public_key::{PublicKey, PublicKeyFormat};
-use sha2::{Sha256, Digest};
+use sha2::{Digest, Sha256};
 
 /// Script pubkey generated from a descriptor
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ impl ScriptPubkey {
         script.push(pk_bytes.len() as u8); // Push pubkey length
         script.extend_from_slice(&pk_bytes);
         script.push(0xac); // OP_CHECKSIG
-        
+
         Self {
             script,
             script_type: ScriptType::P2pk,
@@ -52,7 +52,7 @@ impl ScriptPubkey {
     pub fn p2pkh(pubkey: &PublicKey) -> Self {
         let pk_bytes = hex::decode(pubkey.to_hex(PublicKeyFormat::Compressed)).unwrap();
         let pubkey_hash = hash160(&pk_bytes);
-        
+
         let mut script = Vec::with_capacity(25);
         script.push(0x76); // OP_DUP
         script.push(0xa9); // OP_HASH160
@@ -60,7 +60,7 @@ impl ScriptPubkey {
         script.extend_from_slice(&pubkey_hash);
         script.push(0x88); // OP_EQUALVERIFY
         script.push(0xac); // OP_CHECKSIG
-        
+
         Self {
             script,
             script_type: ScriptType::P2pkh,
@@ -70,13 +70,13 @@ impl ScriptPubkey {
     /// Create a P2SH script
     pub fn p2sh(redeem_script: &[u8]) -> Self {
         let script_hash = hash160(redeem_script);
-        
+
         let mut script = Vec::with_capacity(23);
         script.push(0xa9); // OP_HASH160
         script.push(0x14); // Push 20 bytes
         script.extend_from_slice(&script_hash);
         script.push(0x87); // OP_EQUAL
-        
+
         Self {
             script,
             script_type: ScriptType::P2sh,
@@ -87,12 +87,12 @@ impl ScriptPubkey {
     pub fn p2wpkh(pubkey: &PublicKey) -> Self {
         let pk_bytes = hex::decode(pubkey.to_hex(PublicKeyFormat::Compressed)).unwrap();
         let pubkey_hash = hash160(&pk_bytes);
-        
+
         let mut script = Vec::with_capacity(22);
         script.push(0x00); // OP_0 (witness version 0)
         script.push(0x14); // Push 20 bytes
         script.extend_from_slice(&pubkey_hash);
-        
+
         Self {
             script,
             script_type: ScriptType::P2wpkh,
@@ -102,12 +102,12 @@ impl ScriptPubkey {
     /// Create a P2WSH script
     pub fn p2wsh(witness_script: &[u8]) -> Self {
         let script_hash = sha256(witness_script);
-        
+
         let mut script = Vec::with_capacity(34);
         script.push(0x00); // OP_0 (witness version 0)
         script.push(0x20); // Push 32 bytes
         script.extend_from_slice(&script_hash);
-        
+
         Self {
             script,
             script_type: ScriptType::P2wsh,
@@ -120,7 +120,7 @@ impl ScriptPubkey {
         script.push(0x51); // OP_1 (witness version 1)
         script.push(0x20); // Push 32 bytes
         script.extend_from_slice(output_key);
-        
+
         Self {
             script,
             script_type: ScriptType::P2tr,
@@ -135,25 +135,25 @@ impl ScriptPubkey {
                 n: pubkeys.len(),
             });
         }
-        
+
         let mut script = Vec::new();
-        
+
         // OP_k (threshold)
         script.push(0x50 + threshold as u8); // OP_1 = 0x51, etc.
-        
+
         // Push each pubkey
         for pk in pubkeys {
             let pk_bytes = hex::decode(pk.to_hex(PublicKeyFormat::Compressed)).unwrap();
             script.push(pk_bytes.len() as u8);
             script.extend_from_slice(&pk_bytes);
         }
-        
+
         // OP_n (total keys)
         script.push(0x50 + pubkeys.len() as u8);
-        
+
         // OP_CHECKMULTISIG
         script.push(0xae);
-        
+
         Ok(script)
     }
 
@@ -214,10 +214,8 @@ pub fn generate_script_pubkey(
             Ok(ScriptPubkey::p2tr(&xonly))
         }
         Descriptor::Multi { threshold, keys } => {
-            let pubkeys: Result<Vec<_>, _> = keys
-                .iter()
-                .map(|k| k.derive_public_key(index))
-                .collect();
+            let pubkeys: Result<Vec<_>, _> =
+                keys.iter().map(|k| k.derive_public_key(index)).collect();
             let pubkeys = pubkeys?;
             let script = ScriptPubkey::multisig(*threshold, &pubkeys)?;
             // Bare multisig - wrap in P2SH
@@ -257,10 +255,8 @@ fn generate_redeem_script(descriptor: &Descriptor, index: u32) -> Result<Vec<u8>
             Ok(script.script)
         }
         Descriptor::Multi { threshold, keys } => {
-            let pubkeys: Result<Vec<_>, _> = keys
-                .iter()
-                .map(|k| k.derive_public_key(index))
-                .collect();
+            let pubkeys: Result<Vec<_>, _> =
+                keys.iter().map(|k| k.derive_public_key(index)).collect();
             ScriptPubkey::multisig(*threshold, &pubkeys?)
         }
         Descriptor::SortedMulti { threshold, keys } => {
@@ -283,13 +279,14 @@ fn generate_redeem_script(descriptor: &Descriptor, index: u32) -> Result<Vec<u8>
 }
 
 /// Generate witness script for P2WSH
-fn generate_witness_script(descriptor: &Descriptor, index: u32) -> Result<Vec<u8>, DescriptorError> {
+fn generate_witness_script(
+    descriptor: &Descriptor,
+    index: u32,
+) -> Result<Vec<u8>, DescriptorError> {
     match descriptor {
         Descriptor::Multi { threshold, keys } => {
-            let pubkeys: Result<Vec<_>, _> = keys
-                .iter()
-                .map(|k| k.derive_public_key(index))
-                .collect();
+            let pubkeys: Result<Vec<_>, _> =
+                keys.iter().map(|k| k.derive_public_key(index)).collect();
             ScriptPubkey::multisig(*threshold, &pubkeys?)
         }
         Descriptor::SortedMulti { threshold, keys } => {
@@ -314,10 +311,10 @@ fn generate_witness_script(descriptor: &Descriptor, index: u32) -> Result<Vec<u8
 /// HASH160 = RIPEMD160(SHA256(data))
 fn hash160(data: &[u8]) -> [u8; 20] {
     use ripemd::Ripemd160;
-    
+
     let sha = Sha256::digest(data);
     let ripemd = Ripemd160::digest(sha);
-    
+
     let mut result = [0u8; 20];
     result.copy_from_slice(&ripemd);
     result
@@ -339,9 +336,9 @@ mod tests {
     fn test_p2pkh_script() {
         let pubkey_hex = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
         let pubkey = PublicKey::from_hex(pubkey_hex).unwrap();
-        
+
         let script = ScriptPubkey::p2pkh(&pubkey);
-        
+
         assert_eq!(script.script_type, ScriptType::P2pkh);
         assert_eq!(script.script.len(), 25);
         assert_eq!(script.script[0], 0x76); // OP_DUP
@@ -352,9 +349,9 @@ mod tests {
     fn test_p2wpkh_script() {
         let pubkey_hex = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
         let pubkey = PublicKey::from_hex(pubkey_hex).unwrap();
-        
+
         let script = ScriptPubkey::p2wpkh(&pubkey);
-        
+
         assert_eq!(script.script_type, ScriptType::P2wpkh);
         assert_eq!(script.script.len(), 22);
         assert_eq!(script.script[0], 0x00); // OP_0
@@ -365,7 +362,7 @@ mod tests {
     fn test_p2tr_script() {
         let output_key = [0x42u8; 32];
         let script = ScriptPubkey::p2tr(&output_key);
-        
+
         assert_eq!(script.script_type, ScriptType::P2tr);
         assert_eq!(script.script.len(), 34);
         assert_eq!(script.script[0], 0x51); // OP_1
@@ -376,12 +373,12 @@ mod tests {
     fn test_multisig_script() {
         let pk1_hex = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
         let pk2_hex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
-        
+
         let pk1 = PublicKey::from_hex(pk1_hex).unwrap();
         let pk2 = PublicKey::from_hex(pk2_hex).unwrap();
-        
+
         let script = ScriptPubkey::multisig(2, &[pk1, pk2]).unwrap();
-        
+
         assert_eq!(script[0], 0x52); // OP_2
         assert_eq!(*script.last().unwrap(), 0xae); // OP_CHECKMULTISIG
     }

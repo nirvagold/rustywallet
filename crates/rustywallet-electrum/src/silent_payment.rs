@@ -38,7 +38,7 @@
 
 use crate::client::ElectrumClient;
 use crate::error::{ElectrumError, Result};
-use rustywallet_silent::{SilentPaymentScanner as CoreScanner};
+use rustywallet_silent::SilentPaymentScanner as CoreScanner;
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -106,7 +106,7 @@ impl SilentPaymentScanKey {
         // Validate keys by attempting to create a scanner
         CoreScanner::new(&scan_privkey, &spend_privkey)
             .map_err(|e| ElectrumError::InvalidResponse(format!("Invalid keys: {}", e)))?;
-        
+
         Ok(Self {
             scan_privkey,
             spend_privkey,
@@ -274,12 +274,12 @@ impl SilentPaymentScanner {
     pub async fn scan_block(&self, height: u32) -> Result<Vec<DetectedPayment>> {
         // Get block hash
         let block_hash = self.get_block_hash(height).await?;
-        
+
         // Get block transactions
         let txids = self.get_block_txids(&block_hash).await?;
-        
+
         let mut payments = Vec::new();
-        
+
         for txid in txids {
             if let Ok(tx_payments) = self.scan_transaction(&txid, height as u64).await {
                 payments.extend(tx_payments);
@@ -326,15 +326,12 @@ impl SilentPaymentScanner {
     ///
     /// # Returns
     /// Vector of detected payments
-    pub async fn scan_address_history(
-        &self,
-        p2tr_address: &str,
-    ) -> Result<Vec<DetectedPayment>> {
+    pub async fn scan_address_history(&self, p2tr_address: &str) -> Result<Vec<DetectedPayment>> {
         // Get transaction history for the address
         let history = self.client.get_history(p2tr_address).await?;
-        
+
         let mut all_payments = Vec::new();
-        
+
         for tx in history {
             let height = if tx.height > 0 { tx.height as u64 } else { 0 };
             if let Ok(payments) = self.scan_transaction(&tx.txid, height).await {
@@ -360,19 +357,18 @@ impl SilentPaymentScanner {
     ) -> Result<Vec<DetectedPayment>> {
         // Get raw transaction
         let raw_tx = self.client.get_transaction(txid).await?;
-        
+
         // Parse transaction to extract P2TR outputs and input public keys
         let (p2tr_outputs, input_pubkeys, outpoints) = self.parse_transaction(&raw_tx)?;
-        
+
         if p2tr_outputs.is_empty() || input_pubkeys.is_empty() {
             return Ok(Vec::new());
         }
 
         // Create core scanner
-        let mut core_scanner = CoreScanner::new(
-            self.scan_key.scan_privkey(),
-            self.scan_key.spend_privkey(),
-        ).map_err(|e| ElectrumError::InvalidResponse(format!("Scanner error: {}", e)))?;
+        let mut core_scanner =
+            CoreScanner::new(self.scan_key.scan_privkey(), self.scan_key.spend_privkey())
+                .map_err(|e| ElectrumError::InvalidResponse(format!("Scanner error: {}", e)))?;
 
         // Add labels
         for label in &self.labels {
@@ -380,10 +376,7 @@ impl SilentPaymentScanner {
         }
 
         // Extract output pubkeys (x-only, 32 bytes)
-        let output_pubkeys: Vec<[u8; 32]> = p2tr_outputs
-            .iter()
-            .map(|(pk, _)| *pk)
-            .collect();
+        let output_pubkeys: Vec<[u8; 32]> = p2tr_outputs.iter().map(|(pk, _)| *pk).collect();
 
         // Scan for payments
         let detected = core_scanner
@@ -417,11 +410,10 @@ impl SilentPaymentScanner {
     /// Get block hash for a given height.
     async fn get_block_hash(&self, height: u32) -> Result<String> {
         let id = self.next_id();
-        let result = self.client.transport_request(
-            id,
-            "blockchain.block.header",
-            vec![json!(height)],
-        ).await?;
+        let result = self
+            .client
+            .transport_request(id, "blockchain.block.header", vec![json!(height)])
+            .await?;
 
         // The header is returned as hex, we need to extract the block hash
         // For simplicity, we'll use the header directly as identifier
@@ -444,10 +436,7 @@ impl SilentPaymentScanner {
     }
 
     /// Parse a raw transaction to extract P2TR outputs and input public keys.
-    fn parse_transaction(
-        &self,
-        raw_tx: &str,
-    ) -> Result<ParsedTxData> {
+    fn parse_transaction(&self, raw_tx: &str) -> Result<ParsedTxData> {
         let tx_bytes = hex::decode(raw_tx)
             .map_err(|e| ElectrumError::InvalidResponse(format!("Invalid hex: {}", e)))?;
 

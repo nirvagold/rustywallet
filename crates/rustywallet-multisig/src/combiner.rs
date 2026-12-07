@@ -212,7 +212,10 @@ mod tests {
         let sig1 = sign_p2sh_multisig(&sighash, &key1, &wallet).unwrap();
 
         let result = combine_signatures(&[sig1], &wallet);
-        assert!(matches!(result, Err(MultisigError::NotEnoughSignatures { .. })));
+        assert!(matches!(
+            result,
+            Err(MultisigError::NotEnoughSignatures { .. })
+        ));
     }
 
     #[test]

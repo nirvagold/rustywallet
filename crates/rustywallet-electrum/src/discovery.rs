@@ -22,10 +22,7 @@ pub const DNS_SEEDS: &[&str] = &[
 ];
 
 /// Testnet DNS seeds.
-pub const TESTNET_DNS_SEEDS: &[&str] = &[
-    "electrum.blockstream.info",
-    "testnet.aranguren.org",
-];
+pub const TESTNET_DNS_SEEDS: &[&str] = &["electrum.blockstream.info", "testnet.aranguren.org"];
 
 /// Discovered server information.
 #[derive(Debug, Clone)]
@@ -146,16 +143,20 @@ impl ServerDiscovery {
 
         for seed in &self.seeds {
             let mut server = DiscoveredServer::new(seed);
-            
+
             // Special handling for known servers with non-standard ports
             if seed.contains("bluewallet") {
                 server = server.with_ports(443, 50001);
             }
 
             // Resolve DNS
-            let port = if self.prefer_ssl { server.ssl_port } else { server.tcp_port };
+            let port = if self.prefer_ssl {
+                server.ssl_port
+            } else {
+                server.tcp_port
+            };
             let addr_str = format!("{}:{}", seed, port);
-            
+
             if let Ok(addrs) = addr_str.to_socket_addrs() {
                 server.addresses = addrs.collect();
                 server.reachable = !server.addresses.is_empty();
@@ -178,17 +179,16 @@ impl ServerDiscovery {
                 continue;
             }
 
-            let port = if self.prefer_ssl { server.ssl_port } else { server.tcp_port };
+            let port = if self.prefer_ssl {
+                server.ssl_port
+            } else {
+                server.tcp_port
+            };
             let addr = format!("{}:{}", server.hostname, port);
 
             let start = std::time::Instant::now();
-            
-            match tokio::time::timeout(
-                self.timeout,
-                tokio::net::TcpStream::connect(&addr),
-            )
-            .await
-            {
+
+            match tokio::time::timeout(self.timeout, tokio::net::TcpStream::connect(&addr)).await {
                 Ok(Ok(_)) => {
                     server.reachable = true;
                     server.latency_ms = Some(start.elapsed().as_millis() as u64);
@@ -205,7 +205,7 @@ impl ServerDiscovery {
     /// Get the best server based on latency.
     pub async fn best_server(&self) -> Result<DiscoveredServer> {
         let servers = self.discover_and_test().await;
-        
+
         servers
             .into_iter()
             .filter(|s| s.reachable)
@@ -216,10 +216,10 @@ impl ServerDiscovery {
     /// Get all reachable servers sorted by latency.
     pub async fn reachable_servers(&self) -> Vec<DiscoveredServer> {
         let mut servers = self.discover_and_test().await;
-        
+
         servers.retain(|s| s.reachable);
         servers.sort_by_key(|s| s.latency_ms.unwrap_or(u64::MAX));
-        
+
         servers
     }
 
@@ -229,15 +229,17 @@ impl ServerDiscovery {
         use std::hash::{BuildHasher, Hasher};
 
         let servers = self.reachable_servers().await;
-        
+
         if servers.is_empty() {
-            return Err(ElectrumError::ConnectionFailed("No reachable servers found".into()));
+            return Err(ElectrumError::ConnectionFailed(
+                "No reachable servers found".into(),
+            ));
         }
 
         // Simple random selection using hash
         let random = RandomState::new().build_hasher().finish() as usize;
         let index = random % servers.len();
-        
+
         Ok(servers.into_iter().nth(index).unwrap())
     }
 }

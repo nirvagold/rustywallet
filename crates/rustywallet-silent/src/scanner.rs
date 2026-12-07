@@ -387,7 +387,7 @@ mod tests {
 
         let scanner = LightScanner::new(
             &scan_key.to_bytes(),
-            &spend_key.public_key().to_compressed().try_into().unwrap(),
+            &spend_key.public_key().to_compressed(),
         )
         .unwrap();
 
@@ -399,11 +399,7 @@ mod tests {
     fn test_end_to_end_payment() {
         // Sender setup
         let sender_key = PrivateKey::random();
-        let sender_pubkey: [u8; 33] = sender_key
-            .public_key()
-            .to_compressed()
-            .try_into()
-            .unwrap();
+        let sender_pubkey: [u8; 33] = sender_key.public_key().to_compressed();
 
         // Receiver setup
         let scan_key = PrivateKey::random();
@@ -418,8 +414,7 @@ mod tests {
 
         // Create payment
         let outpoints = vec![([1u8; 32], 0u32)];
-        let outputs =
-            create_outputs(&[sender_key.to_bytes()], &outpoints, &[sp_address]).unwrap();
+        let outputs = create_outputs(&[sender_key.to_bytes()], &outpoints, &[sp_address]).unwrap();
 
         assert_eq!(outputs.len(), 1);
 

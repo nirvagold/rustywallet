@@ -4,7 +4,9 @@
 
 use crate::error::{Result, TxError};
 use crate::types::TxOutput;
-use rustywallet_silent::{create_outputs, create_multiple_outputs, SilentPaymentAddress, SilentPaymentOutput};
+use rustywallet_silent::{
+    create_multiple_outputs, create_outputs, SilentPaymentAddress, SilentPaymentOutput,
+};
 
 /// Create Silent Payment outputs for recipients.
 ///
@@ -108,7 +110,8 @@ pub fn create_multiple_silent_payment_outputs(
     }
 
     // Create Silent Payment outputs
-    let sp_outputs = create_multiple_outputs(sender_keys, outpoints, recipient, amounts.len() as u32)?;
+    let sp_outputs =
+        create_multiple_outputs(sender_keys, outpoints, recipient, amounts.len() as u32)?;
 
     // Convert to TxOutput with amounts
     let tx_outputs: Vec<TxOutput> = sp_outputs
@@ -183,13 +186,9 @@ mod tests {
         let outpoints = vec![([0u8; 32], 0u32)];
         let amounts = vec![50000u64];
 
-        let outputs = create_silent_payment_outputs(
-            &[sender.to_bytes()],
-            &outpoints,
-            &[recipient],
-            &amounts,
-        )
-        .unwrap();
+        let outputs =
+            create_silent_payment_outputs(&[sender.to_bytes()], &outpoints, &[recipient], &amounts)
+                .unwrap();
 
         assert_eq!(outputs.len(), 1);
         assert_eq!(outputs[0].value, 50000);
@@ -273,12 +272,8 @@ mod tests {
         let outpoints = vec![([0u8; 32], 0u32)];
         let amounts = vec![50000u64, 60000u64]; // 2 amounts but 1 recipient
 
-        let result = create_silent_payment_outputs(
-            &[sender.to_bytes()],
-            &outpoints,
-            &[recipient],
-            &amounts,
-        );
+        let result =
+            create_silent_payment_outputs(&[sender.to_bytes()], &outpoints, &[recipient], &amounts);
         assert!(matches!(result, Err(TxError::SilentPaymentError(_))));
     }
 
@@ -300,7 +295,7 @@ mod tests {
         let outputs = get_silent_payment_output_data(
             &[sender.to_bytes()],
             &outpoints,
-            &[recipient.clone()],
+            std::slice::from_ref(&recipient),
         )
         .unwrap();
 
