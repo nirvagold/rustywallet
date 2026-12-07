@@ -16,7 +16,7 @@ categories = ["cryptography", "authentication"]
 [dependencies]
 rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
 sha2 = "0.10"
-pbkdf2 = "0.12"
+pbkdf2 = "0.13"
 hmac = "0.12"
 rand = "0.8"
 zeroize = { version = "1.9", features = ["derive"] }
