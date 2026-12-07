@@ -4,17 +4,17 @@
 [![CI](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg)](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A fast, zero-panic Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI built on the `rustywallet` ecosystem. Every subcommand supports clean human output and machine-readable `--json`, safe secret input via stdin (`-`) or environment variables, and script-friendly exit codes.
+A fast, zero-panic **21-command** Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI built on the `rustywallet` ecosystem. Every subcommand supports clean human output and machine-readable `--json`, safe secret input via stdin (`-`) or environment variables, and script-friendly exit codes.
 
 ## Installation
 
 ### From Crates.io
 
 ```bash
-# Full CLI (offline tools + Electrum & Mempool.space clients)
+# Full CLI (18 offline crypto/air-gap commands + Electrum, Mempool.space & AI Agent MCP server)
 cargo install rustywallet-cli
 
-# Strictly air-gapped / offline-only build (zero tokio/networking dependencies)
+# Strictly air-gapped / offline-only build (18 offline commands incl. BBQr QR, BIP-329, Vault & Taproot Policy — zero tokio)
 cargo install rustywallet-cli --no-default-features
 ```
 
@@ -134,6 +134,39 @@ rustywallet lightning preimage --json
 rustywallet import --file sparrow-wallet.json --json
 rustywallet export --key - --format bip21 --address-type segwit --amount 0.01 --label "Coffee"
 rustywallet export --key - --format paper --address-type taproot
+```
+
+### Air-Gapped Custody (`qr`, `labels`, `vault`, `policy`)
+
+```bash
+# Coldcard BBQr animated QR split/join + crisp terminal Unicode QR & SVG export
+rustywallet qr encode "cHNidP8..." --file-type psbt --encoding base32 --svg-dir ./qr-frames
+rustywallet qr encode "Air-gapped hello" --frames-only | rustywallet qr decode - --json
+
+# BIP-329 wallet labels validation, merging & export
+rustywallet labels validate wallet-labels.jsonl --json
+rustywallet labels import sparrow.jsonl coldcard.jsonl --output merged.jsonl
+rustywallet labels export merged.jsonl --type output
+
+# Authenticated encrypted local vault (scrypt + ChaCha20 + constant-time HMAC-SHA256)
+echo "strong-passphrase" | rustywallet vault init ./treasury.vault.json --name "Treasury" --password -
+rustywallet vault show ./treasury.vault.json --json
+RUSTYWALLET_PASSWORD="strong-passphrase" rustywallet vault add-label ./treasury.vault.json \
+  --type output --ref "deadbeef:0" --label "Cold Storage" --spendable true
+RUSTYWALLET_PASSWORD="strong-passphrase" rustywallet vault unlock ./treasury.vault.json --json
+
+# Taproot Vault Policy Compiler (BIP-341 / BIP-342 MAST -> P2TR address, TapTree, ControlBlocks)
+rustywallet policy inheritance --owner <XONLY_HEX> --heir <XONLY_HEX> --csv-blocks 52560 --qr
+rustywallet policy social-recovery --owner <XONLY_HEX> --guardian <G1> --guardian <G2> --threshold 2 --csv-blocks 4320 --json
+rustywallet policy htlc --receiver <RECV> --refund <REFUND> --payment-hash <SHA256_HEX> --csv-blocks 144 --json
+```
+
+### Non-Custodial AI Agent MCP Server (`mcp`, enabled by default `mcp` feature)
+
+```bash
+# Launch the watch-only, policy-guarded Bitcoin MCP stdio server for Claude Code / Cursor / Antigravity
+rustywallet mcp --max-tx-sats 100000 --daily-limit-sats 500000
+rustywallet mcp --policy ./spending-policy.json
 ```
 
 ### Live Blockchain Queries (`electrum` & `mempool`, enabled by default `network` feature)

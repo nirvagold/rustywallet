@@ -10,7 +10,7 @@ use std::str::FromStr;
 /// Unified Bitcoin network selector across the `rustywallet` SDK.
 ///
 /// Implements `From`/`Into` conversions for every enabled sub-crate's `Network`
-/// enum (`keys`, `address`, `hd`, `taproot`, `silent`, `multisig`, `export`).
+/// enum (`keys`, `address`, `hd`, `taproot`, `silent`, `multisig`, `export`, `mcp`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WalletNetwork {
     /// Bitcoin Mainnet (`bc1...`, `1...`, `xprv`/`xpub`).
@@ -248,6 +248,32 @@ impl From<crate::export::Network> for WalletNetwork {
         match n {
             crate::export::Network::Mainnet => WalletNetwork::Mainnet,
             crate::export::Network::Testnet => WalletNetwork::Testnet,
+        }
+    }
+}
+
+// ---- Conversions for `rustywallet-mcp` ----
+
+#[cfg(feature = "mcp")]
+impl From<WalletNetwork> for crate::mcp::BitcoinNetworkKind {
+    #[inline]
+    fn from(n: WalletNetwork) -> Self {
+        match n {
+            WalletNetwork::Mainnet => Self::Mainnet,
+            WalletNetwork::Testnet => Self::Testnet,
+        }
+    }
+}
+
+#[cfg(feature = "mcp")]
+impl From<crate::mcp::BitcoinNetworkKind> for WalletNetwork {
+    #[inline]
+    fn from(n: crate::mcp::BitcoinNetworkKind) -> Self {
+        match n {
+            crate::mcp::BitcoinNetworkKind::Mainnet => WalletNetwork::Mainnet,
+            crate::mcp::BitcoinNetworkKind::Testnet
+            | crate::mcp::BitcoinNetworkKind::Signet
+            | crate::mcp::BitcoinNetworkKind::Regtest => WalletNetwork::Testnet,
         }
     }
 }

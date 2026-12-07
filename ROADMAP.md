@@ -1,8 +1,9 @@
 # `rustywallet` Roadmap
 
-`rustywallet` is a modular Rust ecosystem of **26 crates** and a developer CLI
+`rustywallet` is a modular Rust ecosystem of **28 crates** and a **21-command** developer CLI
 covering Bitcoin wallet primitives, modern threshold/Taproot cryptography,
-PSBT v2, Silent Payments, Lightning utilities, and high-throughput scanning.
+PSBT v2, Silent Payments, Coldcard BBQr air-gapped custody, non-custodial AI agent MCP tooling,
+Lightning utilities, Bitcoin Core `-regtest` consensus verification, and high-throughput scanning.
 
 ---
 
@@ -63,16 +64,28 @@ PSBT v2, Silent Payments, Lightning utilities, and high-throughput scanning.
 - [x] Real Bitcoin Testnet4 end-to-end sweep proof & live mainnet testbed
 - [x] MSRV `1.85` pinned and verified in CI, RustSec `cargo audit`, Dependabot, and cross-platform CLI release automation
 
+### Phase 6: AI Agent MCP, Air-Gapped Custody & Bitcoin Core Regtest Consensus — Complete
+
+| Crate / Suite | Version | Highlights |
+| --- | --- | --- |
+| `rustywallet-mcp` | `0.1.0` | Non-custodial, policy-guarded Bitcoin MCP stdio server (18 tools, rolling 24h `PolicyEngine`, `allow_mainnet = false` default, watch-only key rejection, 4 MiB hardened framing, `#![forbid(unsafe_code)]`) |
+| `rustywallet-airgap` | `0.1.0` | Coldcard BBQr animated QR protocol, pure-Rust ISO/IEC 18004 QR encoder (Unicode/SVG), BIP-329 wallet labels JSONL, `scrypt`+ChaCha20+HMAC-SHA256 encrypted local vault, and BIP-341/342 Taproot vault policy compiler (`Inheritance`, `SocialRecovery`, `Htlc`) |
+| `rustywallet` | `0.3.0` | Re-exports `airgap` (in `full` + `full-network`) and `mcp` (in `full-network`) with collision-free prelude and `WalletNetwork` conversions |
+| `rustywallet-cli` | `0.3.0` | Expanded to 21 commands adding `qr`, `labels`, `vault`, `policy`, and `mcp` (preserving strictly offline zero-`tokio` `--no-default-features` builds) |
+| `rustywallet-regtest-suite` | `0.1.0` | 10 real `bitcoind -regtest` consensus spend tests + `.github/workflows/regtest.yml` CI + >15,000 adversarial parser stress tests across 8 crates |
+
 ---
 
 ## Upcoming & `v1.0` Vision
 
 ### Near-Term (`v0.x` Polish & Interop)
 
-- [ ] **Hardware Wallet Integration (HWI / USB / QR):** PSBT signing bridges for Coldcard, Jade, BitBox02, Ledger, and SeedSigner (BBQr / UR animated QR support).
+- [x] **Air-Gapped Animated QR & Custody Suite:** Coldcard/Sparrow BBQr split/join, pure-Rust terminal/SVG QR renderer, BIP-329 wallet labels, and encrypted local vaults (`rustywallet-airgap`). *(USB/HID HWI device bridges remain planned.)*
+- [x] **Deterministic Regtest Consensus CI Harness:** Automated `bitcoind -regtest` CI workflow (`.github/workflows/regtest.yml`) exercising P2PKH, P2WPKH, P2SH Multisig, Taproot key-path & MAST script-path, MuSig2, FROST, PSBT v0/v2, RBF, and CPFP end-to-end.
+- [x] **Taproot Vault Policy Templates:** Audited Inheritance, Social Recovery (`OP_CHECKSIGADD`), and 2-leaf HTLC policy compiler (`rustywallet-airgap::policy`). *(General Miniscript `wsh()`/`tr()` policy compiler remains planned.)*
+- [ ] **USB Hardware Wallet Transport Bridges (HWI):** Direct USB/HID PSBT bridges for Coldcard, Jade, BitBox02, and Ledger alongside existing BBQr QR support.
 - [ ] **PayJoin v2 (BIP77):** Serverless asynchronous PayJoin over OHTTP relays in `rustywallet-coinjoin`.
-- [ ] **Full Miniscript Policy Compiler:** Compile spending policies (timelocks, thresholds, recovery paths) into `wsh()` and Tapscript `tr()` trees in `rustywallet-descriptor`.
-- [ ] **Deterministic Signet / Regtest CI Harness:** Automated `bitcoind` regtest integration tests exercising Taproot script-path, MuSig2, FROST, Silent Payments, RBF, and CPFP spends end-to-end.
+- [ ] **General Miniscript Policy Compiler:** Compile arbitrary Miniscript spending policies into `wsh()` and Tapscript `tr()` descriptors in `rustywallet-descriptor`.
 
 ### `v1.0` & Platform Expansion
 

@@ -1,13 +1,13 @@
 # `rustywallet` Documentation
 
-Welcome to the `rustywallet` documentation — a modular ecosystem of **26 Rust crates** and a **17-command developer CLI** for Bitcoin and cryptocurrency wallet engineering.
+Welcome to the `rustywallet` documentation — a modular ecosystem of **28 Rust crates** and a **21-command developer CLI** for Bitcoin and cryptocurrency wallet engineering.
 
 ## Table of Contents
 
 ### Getting Started
 - [Installation](./getting-started/installation.md) — Umbrella feature bundles, individual crate versions, and MSRV (`1.85+`)
 - [Quick Start](./getting-started/quick-start.md) — Unified `Wallet` facade, addresses, Electrum, transactions, and import/export
-- [Choosing the Right Crate](./getting-started/choosing-crates.md) — Use-case matrix and Mermaid dependency graph across all 26 crates
+- [Choosing the Right Crate](./getting-started/choosing-crates.md) — Use-case matrix and Mermaid dependency graph across all 28 crates
 
 ### Guides
 - [Key Management](./guides/key-management.md) — `PrivateKey`, `PublicKey`, WIF, zeroization, constant-time ops
@@ -19,7 +19,9 @@ Welcome to the `rustywallet` documentation — a modular ecosystem of **26 Rust 
 - [Balance Checking](./guides/balance-checking.md) — Electrum TLS + certificate pinning, Mempool.space (incl. Testnet4), multi-provider checker
 - [Import & Export](./guides/import-export.md) — WIF, hex, mini-key, BIP38, descriptors, Sparrow/Electrum/Core wallets, PSBT, BIP21
 - [Privacy](./guides/privacy.md) — BIP352 Silent Payments, CoinJoin, BIP78 PayJoin, and Bloom filters
-- [CLI Guide](./guides/cli.md) — Complete reference for the `rustywallet` 17-command Swiss-Army CLI
+- [AI Agent MCP Server](./guides/mcp-server.md) — Non-custodial, policy-guarded Bitcoin MCP server (18 tools, Claude Code / Cursor / Antigravity configs)
+- [Air-Gapped Custody & Taproot Vaults](./guides/airgap-vaults.md) — Coldcard BBQr animated QRs, pure-Rust QR encoder, BIP-329 labels, encrypted vaults, Taproot policy compiler
+- [CLI Guide](./guides/cli.md) — Complete reference for the `rustywallet` 21-command Swiss-Army CLI
 
 ### Advanced Topics
 - [High-Performance Batch Generation](./advanced/batch-generation.md) — CSPRNG `FastKeyGenerator`, EC `P += G` + Montgomery batch-inversion `BatchKeypairGenerator`, `BatchAddressGenerator`, mmap

@@ -175,3 +175,19 @@ pub use crate::recovery::{
     ElectrumBackend, ParallelRecoveryScanner, RecoveryConfig, RecoveryResult, RecoveryScanner,
     ScanPath,
 };
+
+// Air-gapped custody, BBQr QR, BIP-329 labels, encrypted vaults & Taproot vault policies
+#[cfg(feature = "airgap")]
+pub use crate::airgap::{
+    export_jsonl, parse_jsonl, split_bbqr, split_psbt, try_join, AirgapError, BbqrHeader,
+    BbqrJoiner, BbqrPayload, CompiledLeaf, EcLevel, Encoding as BbqrEncoding, EncryptedVault,
+    FileType as BbqrFileType, JoinStatus, KdfParams, LabelRecord, LabelStore, QrCode, QrMode,
+    RecordType, SplitOptions, TaprootSpendInfo, VaultPayload, VaultPolicy,
+};
+
+// Non-custodial Bitcoin MCP server & spending policy engine
+#[cfg(feature = "mcp")]
+pub use crate::mcp::{
+    run_stdio as run_mcp_stdio, BitcoinNetworkKind, McpError, McpServer, PolicyDecision,
+    PolicyEngine, PolicyEvaluationReport, ProposedOutput, ProposedSpend, SpendingPolicy,
+};

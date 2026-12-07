@@ -1,6 +1,6 @@
 # Choosing the Right Crate
 
-`rustywallet` is split into **26 modular crates** so you only compile the layers your project needs. You can depend on individual crates directly or enable matching feature flags on the [`rustywallet`](../../crates/rustywallet) umbrella crate.
+`rustywallet` is split into **28 modular crates** so you only compile the layers your project needs. You can depend on individual crates directly or enable matching feature flags on the [`rustywallet`](../../crates/rustywallet) umbrella crate.
 
 ## Use-Case Matrix
 
@@ -31,7 +31,9 @@
 | Generate millions of CSPRNG keys or EC keypairs/addresses | `rustywallet-batch` | `batch` |
 | Search multi-threaded vanity addresses (P2PKH/P2WPKH/P2TR/ETH) | `rustywallet-vanity` | `vanity` |
 | Fast set membership (64B cache-line Blocked or Counting Bloom) | `rustywallet-bloom` | `bloom` |
-| Run everything from the terminal (`--json`, stdin, completions) | `rustywallet-cli` | *(binary)* |
+| Split/join Coldcard BBQr QRs, render Unicode/SVG QRs, manage BIP-329 labels, encrypted local vaults, or compile Taproot vault policies | `rustywallet-airgap` | `airgap` |
+| Expose watch-only Bitcoin tools & policy-guarded unsigned PSBT construction to AI agents (Claude Code, Cursor, Antigravity) | `rustywallet-mcp` | `mcp` |
+| Run everything from the terminal (21 commands, `--json`, stdin, completions) | `rustywallet-cli` | *(binary)* |
 
 ## Crate Layering Graph
 
@@ -41,9 +43,11 @@ flowchart TD
     UMB --> CORE[keys · address · mnemonic · hd · signer · descriptor]
     UMB --> TX[tx · psbt · multisig · coinjoin]
     UMB --> ADV[taproot · musig · frost · silent · lightning]
-    UMB --> NET[electrum · mempool · checker · recovery]
+    UMB --> AIR[airgap: BBQr · QR · BIP-329 · Vault · Taproot Policies]
+    UMB --> NET[electrum · mempool · checker · recovery · mcp]
     UMB --> UTIL[batch · vanity · bloom · import · export]
 
+    AIR --> ADV & TX & CORE
     TX --> ADV & CORE
     ADV --> CORE
     NET --> CORE
@@ -56,33 +60,48 @@ flowchart TD
 
 ```toml
 [dependencies]
-rustywallet = { version = "0.1", features = ["descriptor"] }
+rustywallet = { version = "0.3", features = ["descriptor"] }
 ```
 
 ### Transaction & PSBT Signer (with Taproot)
 
 ```toml
 [dependencies]
-rustywallet-keys = "0.1"
-rustywallet-tx = "0.4"
-rustywallet-psbt = "0.2"
-rustywallet-taproot = "0.1"
+rustywallet-keys = "0.2"
+rustywallet-tx = "0.5"
+rustywallet-psbt = "0.3"
+rustywallet-taproot = "0.2"
+```
+
+### Air-Gapped Coldcard BBQr QR, BIP-329, Encrypted Vault & Taproot Vault Policies
+
+```toml
+[dependencies]
+rustywallet-airgap = "0.1"
 ```
 
 ### Multi-Party Threshold Custody (MuSig2 / FROST / Coordinator)
 
 ```toml
 [dependencies]
-rustywallet-multisig = "0.3"
-rustywallet-musig = "0.1"
-rustywallet-frost = "0.1"
+rustywallet-multisig = "0.4"
+rustywallet-musig = "0.2"
+rustywallet-frost = "0.2"
+```
+
+### Non-Custodial AI Agent MCP Server
+
+```toml
+[dependencies]
+rustywallet-mcp = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
 ### Async Balance, UTXO & Broadcast Client
 
 ```toml
 [dependencies]
-rustywallet-electrum = "0.3"
-rustywallet-mempool = "0.2"
+rustywallet-electrum = "0.4"
+rustywallet-mempool = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```

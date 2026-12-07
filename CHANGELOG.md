@@ -8,6 +8,34 @@ Per-crate release notes also live in each crate's `crates/<crate>/CHANGELOG.md`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+Wave 2 ecosystem expansion to **28 crates** and a **21-command CLI** (`rustywallet` `0.3.0`, `rustywallet-cli` `0.3.0`, `rustywallet-address` `0.4.1`, new `rustywallet-mcp` `0.1.0`, new `rustywallet-airgap` `0.1.0`, and new `examples/rustywallet-regtest-suite` + `.github/workflows/regtest.yml`).
+
+### Added
+
+- **Non-Custodial Bitcoin AI Agent MCP Server (`rustywallet-mcp` `0.1.0`):**
+  - Hardened stdio JSON-RPC 2.0 MCP server (`#![forbid(unsafe_code)]`, newline & `Content-Length` dual framing, 4 MiB bounded frame cap, zero panics on malformed UTF-8/JSON).
+  - Non-custodial `SpendingPolicy` & `PolicyEngine` with `allow_mainnet = false` default, per-tx caps, rolling 24h spend ledger, destination allowlist checking all outputs (including change), human-approval thresholds, checked overflow-safe fee ceilings, and fail-closed PSBT evaluation.
+  - 18 MCP tools (15 offline core + 3 optional `network` tools for Electrum/Mempool), 2 resources (`rustywallet://policy`, `rustywallet://capabilities`), 3 prompts (`audit_psbt`, `plan_fee_bump`, `verify_receive_descriptor`), standalone `rustywallet-mcp` binary, and offline `--no-default-features` support.
+- **Air-Gapped Custody, BBQr QR, BIP-329 & Taproot Vaults (`rustywallet-airgap` `0.1.0`):**
+  - Official Coinkite/Coldcard **BBQr** animated QR protocol (`B$<enc><type><total><index>`, RFC 4648 unpadded Base32 & uppercase Hex, `split_bbqr`, `split_psbt`, out-of-order `BbqrJoiner`).
+  - Pure-Rust, zero-external-dep **ISO/IEC 18004 QR Code encoder** (Versions `1..=15`, Alphanumeric & Byte modes, ECC L/M, GF(256) Reed-Solomon, 8-mask N1–N4 scoring) with crisp Unicode half-block terminal art and vector SVG output.
+  - Official **BIP-329 Wallet Labels** JSONL parser, strict validator, deduplicating `LabelStore`, and exporter across all 6 record types.
+  - **Authenticated Encrypted Local Vault** (`scrypt` with 256 MiB combined DoS memory cap + HKDF-SHA256 + RFC 8439 ChaCha20 + Encrypt-then-MAC `HMAC-SHA256` verified via `subtle::ConstantTimeEq`, `ZeroizeOnDrop`, redacted `Debug`, atomic `0600` persistence).
+  - **Taproot Vault Policy Compiler** (`Inheritance`, `SocialRecovery` with BIP-342 `OP_CHECKSIGADD`, and 2-leaf `Htlc` with BIP-341 NUMS key) generating real MAST `TapTree`s, `ControlBlock`s, and P2TR Bech32m addresses cross-validated byte-for-byte against `bitcoin 0.32`.
+- **Bitcoin Core `-regtest` Consensus CI & Adversarial Parser Fuzzing (`examples/rustywallet-regtest-suite` & `.github/workflows/regtest.yml`):**
+  - 10 real `bitcoind -regtest` consensus integration tests exercising P2PKH, BIP84 P2WPKH, 2-of-3 P2SH Multisig (`CoordinatorSession`), BIP86 P2TR key-path, 2-leaf MAST Taproot script-path, 2-of-2 BIP327 MuSig2, 2-of-3 FROST Pedersen DKG, PSBT v0/v2 roundtrips, BIP125 RBF replacement, and CPFP package mining (`bitcoin 28.0` SHA256-pinned in CI).
+  - Adversarial parser stress suite (`tests/parser_adversarial_stress.rs`) running >15,000 curated & `proptest` malformed inputs across 8 parser crates in <0.3s with zero panics or OOMs.
+- **Umbrella SDK (`rustywallet` `0.3.0`) & 21-Command CLI (`rustywallet-cli` `0.3.0`):**
+  - Wired `airgap` (in `full` & `full-network`, zero `tokio`) and `mcp` (in `full-network`) into `rustywallet` with collision-free `prelude` re-exports and `WalletNetwork` <-> `BitcoinNetworkKind` conversions.
+  - Expanded `rustywallet-cli` from 16 to **21 commands** adding `qr encode|decode`, `labels validate|import|export`, `vault init|unlock|show|add-label`, `policy inheritance|social-recovery|htlc`, and feature-gated `mcp` (preserving strictly offline zero-`tokio` `--no-default-features` builds), updated 4-shell completions, and added full e2e CLI integration tests.
+- **Documentation:** Added [`docs/guides/mcp-server.md`](./docs/guides/mcp-server.md) and [`docs/guides/airgap-vaults.md`](./docs/guides/airgap-vaults.md); upgraded `README.md`, `docs/`, `ROADMAP.md`, and `examples/README.md`.
+
+### Fixed
+
+- **`rustywallet-address` (`0.4.1`):** Fixed UTF-8 multi-byte slicing panic in `HexEncoder::decode` uncovered by the new adversarial parser fuzzer (`crates/rustywallet-address/src/encoding/hex.rs`), replacing `&str[..]` slicing with ASCII-checked byte-pair nibble decoding and adding deterministic regression tests.
+
 ## [0.2.0] - 2026-12-07
 
 Coordinated ecosystem release across all 26 crates (`rustywallet` / `cli` / `keys` / `taproot` / `musig` / `frost` / `silent` `0.2.0`; `bloom` / `checker` / `coinjoin` / `descriptor` / `export` / `import` / `lightning` / `mempool` / `mnemonic` / `psbt` / `recovery` / `signer` `0.3.0`; `address` / `batch` / `electrum` / `hd` / `multisig` / `vanity` `0.4.0`; `tx` `0.5.0`).

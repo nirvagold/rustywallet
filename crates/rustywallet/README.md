@@ -5,7 +5,7 @@
 [![CI](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg)](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Modular Bitcoin & cryptocurrency wallet SDK for Rust. This umbrella crate unifies all **24 library crates** of the `rustywallet` ecosystem behind clean Cargo feature flags, a unified `WalletNetwork` type, and an ergonomic high-level `Wallet` facade.
+Modular Bitcoin & cryptocurrency wallet SDK for Rust. This umbrella crate unifies all **26 library crates** of the `rustywallet` ecosystem behind clean Cargo feature flags, a unified `WalletNetwork` type, and an ergonomic high-level `Wallet` facade.
 
 ## Quick Start
 
@@ -13,7 +13,7 @@ Add `rustywallet` to your `Cargo.toml` (default `core` features are fast, offlin
 
 ```toml
 [dependencies]
-rustywallet = "0.2"
+rustywallet = "0.3"
 ```
 
 ### High-Level `Wallet` Facade
@@ -51,14 +51,14 @@ assert!(watch_only.verify_schnorr(0, &digest, &schnorr).is_ok());
 Pick a meta-bundle or cherry-pick individual crates with `default-features = false`:
 
 ```toml
-# Offline full Bitcoin stack (20 crates, zero tokio)
-rustywallet = { version = "0.2", features = ["full"] }
+# Offline full Bitcoin stack (21 crates incl. airgap BBQr/vaults/policies, zero tokio)
+rustywallet = { version = "0.3", features = ["full"] }
 
-# Everything including async Electrum, Mempool, Checker & Recovery (24 crates)
-rustywallet = { version = "0.2", features = ["full-network"] }
+# Everything including async Electrum, Mempool, Checker, Recovery & AI Agent MCP (26 crates)
+rustywallet = { version = "0.3", features = ["full-network"] }
 
 # Minimal: keys + addresses only
-rustywallet = { version = "0.2", default-features = false, features = ["keys", "address"] }
+rustywallet = { version = "0.3", default-features = false, features = ["keys", "address"] }
 ```
 
 ### Meta-Bundles
@@ -70,11 +70,13 @@ rustywallet = { version = "0.2", default-features = false, features = ["keys", "
 | `advanced` | `musig`, `frost`, `multisig`, `silent`, `lightning`, `coinjoin` | No |
 | `io` | `import`, `export` | No |
 | `perf` | `batch`, `vanity`, `bloom` | No |
+| `airgap` | `rustywallet-airgap` (BBQr QR, pure-Rust QR, BIP-329, encrypted vaults, Taproot policies) | No |
 | `network` | `electrum`, `mempool`, `checker`, `recovery` | Yes |
-| `full` | `core` + `tx-suite` + `advanced` + `io` + `perf` (20 crates) | No |
-| `full-network` | `full` + `network` (all 24 library crates) | Yes |
+| `mcp` | `rustywallet-mcp` (non-custodial AI agent MCP server + spending policy engine) | Yes |
+| `full` | `core` + `tx-suite` + `advanced` + `io` + `perf` + `airgap` (21 crates) | No |
+| `full-network` | `full` + `network` + `mcp` (all 26 library crates) | Yes |
 
-### Individual Crate Features (All 24 Library Crates)
+### Individual Crate Features (All 26 Library Crates)
 
 | Feature | Module | Underlying Crate | Description |
 |---------|--------|------------------|-------------|
@@ -98,10 +100,12 @@ rustywallet = { version = "0.2", default-features = false, features = ["keys", "
 | `batch` | `rustywallet::batch` | `rustywallet-batch` | High-throughput parallel key & address batch generation |
 | `vanity` | `rustywallet::vanity` | `rustywallet-vanity` | Multi-threaded vanity address search & difficulty estimator |
 | `bloom` | `rustywallet::bloom` | `rustywallet-bloom` | Fast Bloom & Counting Bloom filters |
+| `airgap` | `rustywallet::airgap` | `rustywallet-airgap` | Coldcard BBQr animated QRs, pure-Rust QR encoder, BIP-329 labels, encrypted vaults & Taproot policies |
 | `electrum` | `rustywallet::electrum` | `rustywallet-electrum` | Async Electrum client with TLS pinning, pooling & subscriptions |
 | `mempool` | `rustywallet::mempool` | `rustywallet-mempool` | Async Mempool.space API & WebSocket client |
 | `checker` | `rustywallet::checker` | `rustywallet-checker` | Async BTC & ETH balance checker |
 | `recovery` | `rustywallet::recovery` | `rustywallet-recovery` | Async HD & descriptor wallet recovery scanner |
+| `mcp` | `rustywallet::mcp` | `rustywallet-mcp` | Non-custodial, policy-guarded Bitcoin MCP server for AI agents |
 
 ## License
 

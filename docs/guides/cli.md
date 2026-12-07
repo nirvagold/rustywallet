@@ -1,14 +1,14 @@
 # CLI Guide (`rustywallet-cli`)
 
-`rustywallet-cli` installs the `rustywallet` binary — a fast, zero-panic 17-command Swiss-Army-Knife Bitcoin and cryptocurrency developer CLI.
+`rustywallet-cli` installs the `rustywallet` binary — a fast, zero-panic 21-command Swiss-Army-Knife Bitcoin and cryptocurrency developer CLI.
 
 ## Installation
 
 ```bash
-# Full CLI (offline crypto/wallet tools + Electrum & Mempool.space queries)
+# Full CLI (18 offline crypto/air-gap tools + Electrum, Mempool.space & AI Agent MCP server)
 cargo install rustywallet-cli
 
-# Air-gapped / offline-only build (zero tokio or networking dependencies)
+# Air-gapped / offline-only build (18 offline commands incl. BBQr QR, BIP-329, Vault & Taproot Policy — zero tokio)
 cargo install rustywallet-cli --no-default-features
 ```
 
@@ -150,7 +150,84 @@ rustywallet export --key - --format descriptor --address-type taproot
 rustywallet export --key - --format bip38 --password "strong-passphrase"
 ```
 
-### 12. `electrum` & `mempool` — Live Network Clients *(default `network` feature)*
+### 12. `qr` — Coldcard BBQr Animated QR Split/Join & Terminal/SVG Renderer
+
+```bash
+# Encode a PSBT into BBQr Base32 animated frames and render scannable Unicode QR codes
+rustywallet qr encode "cHNidP8..." --file-type psbt --encoding base32 --max-version 12
+
+# Export vector SVGs for each BBQr frame into ./qr-frames
+rustywallet qr encode --file unsigned.psbt --file-type psbt --svg-dir ./qr-frames
+
+# Pipe raw BBQr frames (even out-of-order or with duplicates) back to decoded payload
+rustywallet qr encode "Air-gapped hello" --frames-only | rustywallet qr decode - --json
+```
+
+### 13. `labels` — BIP-329 Wallet Labels (`JSONL`)
+
+```bash
+# Strictly validate BIP-329 JSONL (exits 0 if valid, 1 if invalid)
+rustywallet labels validate wallet-labels.jsonl --json
+
+# Merge & deduplicate multiple BIP-329 JSONL files
+rustywallet labels import sparrow.jsonl coldcard.jsonl --output merged.jsonl
+
+# Filter and export labels from JSONL or directly from an encrypted local vault
+rustywallet labels export merged.jsonl --type output
+RUSTYWALLET_PASSWORD="strong-passphrase" rustywallet labels export --vault ./treasury.vault.json
+```
+
+### 14. `vault` — Authenticated Encrypted Local Vault (`scrypt` + `ChaCha20` + `HMAC-SHA256`)
+
+```bash
+# Initialize a new encrypted vault (reads password from stdin or RUSTYWALLET_PASSWORD)
+echo "strong-passphrase" | rustywallet vault init ./treasury.vault.json \
+  --name "Treasury" --network mainnet \
+  --descriptor "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)" \
+  --password -
+
+# Inspect encrypted envelope metadata without unlocking (or pass --decrypt / --password)
+rustywallet vault show ./treasury.vault.json --json
+
+# Add BIP-329 labels (single record or --from-jsonl bulk import; re-seals with fresh salt & nonce)
+RUSTYWALLET_PASSWORD="strong-passphrase" rustywallet vault add-label ./treasury.vault.json \
+  --type output --ref "deadbeef:0" --label "Cold UTXO" --spendable true
+
+# Authenticate (constant-time HMAC-SHA256) and inspect decrypted vault contents
+RUSTYWALLET_PASSWORD="strong-passphrase" rustywallet vault unlock ./treasury.vault.json --json
+```
+
+### 15. `policy` — Taproot Vault Policy Compiler (`BIP-341` / `BIP-342` MAST)
+
+```bash
+# Inheritance vault (owner key-path immediate; heir CSV script-path after ~1 year) + terminal QR
+rustywallet policy inheritance \
+  --owner 79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 \
+  --heir  c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 \
+  --csv-blocks 52560 --network mainnet --qr
+
+# Social Recovery vault (owner key-path + M-of-N BIP-342 OP_CHECKSIGADD guardians)
+rustywallet policy social-recovery --owner <OWNER_HEX> \
+  --guardian <G1_HEX> --guardian <G2_HEX> --threshold 2 --csv-blocks 4320 --network testnet --json
+
+# 2-Leaf Taproot HTLC (defaults to BIP-341 unspendable NUMS internal key)
+rustywallet policy htlc --receiver <RECV_HEX> --refund <REFUND_HEX> \
+  --payment-hash <64_CHAR_SHA256_HEX> --csv-blocks 144 --network regtest --json
+```
+
+### 16. `mcp` — Non-Custodial Bitcoin MCP Server *(default `mcp` feature)*
+
+```bash
+# Launch the watch-only, policy-guarded MCP stdio server for Claude Code / Cursor / Antigravity
+rustywallet mcp --max-tx-sats 100000 --daily-limit-sats 500000
+
+# Load a custom SpendingPolicy JSON file (mainnet disabled unless --allow-mainnet is explicit)
+rustywallet mcp --policy ./spending-policy.json
+```
+
+See the [AI Agent MCP Server Guide](./mcp-server.md) for host JSON configs and full tool reference.
+
+### 17. `electrum` & `mempool` — Live Network Clients *(default `network` feature)*
 
 ```bash
 # Electrum TLS queries (no API rate limits)
@@ -171,7 +248,7 @@ rustywallet mempool height --network signet
 rustywallet mempool broadcast <raw_tx_hex> --network testnet4
 ```
 
-### 13. `completions` — Shell Autocomplete Scripts
+### 18. `completions` — Shell Autocomplete Scripts
 
 ```bash
 rustywallet completions bash > ~/.local/share/bash-completion/completions/rustywallet

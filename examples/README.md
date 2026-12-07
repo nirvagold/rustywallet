@@ -20,6 +20,7 @@ workflows.
 
 | Demo | Crates Used | Network | Description |
 | --- | --- | --- | --- |
+| [`rustywallet-regtest-suite`](./rustywallet-regtest-suite) | `keys`, `hd`, `address`, `tx`, `psbt`, `taproot`, `musig`, `frost`, `multisig`, `descriptor`, `lightning`, `silent`, `import`, `coinjoin` | Regtest (`bitcoind`) & Offline | **Bitcoin Core `-regtest` consensus & parser stress suite:** 10 real on-chain consensus tests (P2PKH, P2WPKH, 2-of-3 P2SH Coordinator, P2TR key-path & 2-leaf MAST script-path, BIP327 MuSig2, FROST DKG, PSBT v0/v2, BIP125 RBF, CPFP package mining) + `bitcoin 0.32` offline verification + >15,000 adversarial parser fuzz invocations across 8 crates. |
 | [`rustywallet-testnet-demo`](./rustywallet-testnet-demo) | `keys`, `address`, `tx`, `electrum` | Testnet4 | **End-to-end Bitcoin Testnet4 proof:** generates throwaway P2WPKH keys, detects faucet-funded UTXOs, builds and locally signs a BIP143 sweep transaction, broadcasts via `rustywallet-electrum` (TLS), and polls for a real block confirmation. |
 | [`rustywallet-live-demo`](./rustywallet-live-demo) | `electrum`, `tx` (+ `bitcoin` cross-check) | Mainnet | **Live-data testbed:** fetches real UTXOs over Electrum TLS, compares greedy, Branch-and-Bound, and random coin selection, calculates CPFP fee bumps using live fee rates, and cross-validates transaction serialization + TXID byte-for-byte against the reference `bitcoin` crate. |
 | [`rustywallet-psbt-demo`](./rustywallet-psbt-demo) | `psbt`, `keys` | Offline | Demonstrates PSBT v0 (BIP174) and PSBT v2 (BIP370) creation, inspection, UTXO updating, multi-party combining, and Base64/hex serialization. |
@@ -32,6 +33,12 @@ workflows.
 ### Quick Commands
 
 ```bash
+# Offline adversarial parser stress & bitcoin 0.32 cross-validation (no bitcoind needed)
+cargo test -p rustywallet-regtest-suite
+
+# Full Bitcoin Core -regtest consensus suite (requires bitcoind in PATH or BITCOIND_RPC_URL)
+REQUIRE_BITCOIND=1 cargo test -p rustywallet-regtest-suite -- --nocapture --test-threads=1
+
 # Offline demos (no network required)
 cargo run --release -p rustywallet-psbt-demo
 cargo run --release -p rustywallet-generator-demo

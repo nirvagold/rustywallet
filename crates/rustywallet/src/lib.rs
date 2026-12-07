@@ -2,7 +2,7 @@
 //!
 //! A modular, batteries-included Rust SDK for Bitcoin and cryptocurrency wallets.
 //!
-//! `rustywallet` unifies all 24 library crates in the rustywallet ecosystem behind
+//! `rustywallet` unifies all 26 library crates in the rustywallet ecosystem behind
 //! clean Cargo feature flags, a unified [`WalletNetwork`] type, and an ergonomic
 //! high-level [`Wallet`] facade (BIP39/32/44/84/86, watch-only `xpub`, descriptors,
 //! and BIP-137 / BIP340 Schnorr signing).
@@ -16,15 +16,17 @@
 //! | `advanced` | `musig`, `frost`, `multisig`, `silent`, `lightning`, `coinjoin` | No |
 //! | `io` | `import`, `export` | No |
 //! | `perf` | `batch`, `vanity`, `bloom` | No |
+//! | `airgap` | `rustywallet-airgap` (BBQr, QR, BIP-329, encrypted vaults, Taproot policies) | No |
 //! | `network` | `electrum`, `mempool`, `checker`, `recovery` | Yes |
-//! | `full` | `core` + `tx-suite` + `advanced` + `io` + `perf` (all 20 offline crates) | No |
-//! | `full-network` | `full` + `network` (all 24 library crates) | Yes |
+//! | `mcp` | `rustywallet-mcp` (non-custodial AI agent MCP server + spending policy engine) | Yes |
+//! | `full` | `core` + `tx-suite` + `advanced` + `io` + `perf` + `airgap` (all 21 offline crates) | No |
+//! | `full-network` | `full` + `network` + `mcp` (all 26 library crates) | Yes |
 //!
 //! You can also enable any single crate individually with `default-features = false`:
 //!
 //! ```toml
 //! [dependencies]
-//! rustywallet = { version = "0.1", default-features = false, features = ["keys", "address"] }
+//! rustywallet = { version = "0.3", default-features = false, features = ["keys", "address"] }
 //! ```
 //!
 //! ## Quick Start — High-Level `Wallet` Facade
@@ -158,7 +160,12 @@ pub use rustywallet_vanity as vanity;
 #[cfg(feature = "bloom")]
 pub use rustywallet_bloom as bloom;
 
-// ---- Async network & blockchain backend re-exports ----
+// ---- Air-gapped custody, BBQr QR, BIP-329 & Taproot vault policies ----
+
+#[cfg(feature = "airgap")]
+pub use rustywallet_airgap as airgap;
+
+// ---- Async network, blockchain backend & AI agent MCP server re-exports ----
 
 #[cfg(feature = "electrum")]
 pub use rustywallet_electrum as electrum;
@@ -171,6 +178,9 @@ pub use rustywallet_checker as checker;
 
 #[cfg(feature = "recovery")]
 pub use rustywallet_recovery as recovery;
+
+#[cfg(feature = "mcp")]
+pub use rustywallet_mcp as mcp;
 
 #[cfg(test)]
 mod tests {
@@ -268,5 +278,33 @@ mod tests {
             crate::silent::SilentPaymentAddress::decode(&encoded_a).unwrap(),
             silent_crate
         );
+    }
+
+    #[test]
+    #[cfg(feature = "airgap")]
+    fn test_airgap_feature_reexports() {
+        let frames = split_bbqr(
+            b"rustywallet-airgap",
+            BbqrFileType::UnicodeText,
+            BbqrEncoding::Base32,
+            SplitOptions::default(),
+        )
+        .unwrap();
+        let qr = QrCode::encode_str(&frames[0], EcLevel::Low).unwrap();
+        assert!(!qr.render_unicode().is_empty());
+        let decoded = try_join(&frames).unwrap();
+        assert_eq!(decoded.data, b"rustywallet-airgap");
+    }
+
+    #[test]
+    #[cfg(feature = "mcp")]
+    fn test_mcp_feature_reexports() {
+        let policy = SpendingPolicy::default();
+        assert!(!policy.allow_mainnet);
+        let server = McpServer::new(policy);
+        assert!(!server.is_initialized());
+        let net: BitcoinNetworkKind = WalletNetwork::Testnet.into();
+        assert_eq!(net, BitcoinNetworkKind::Testnet);
+        assert_eq!(WalletNetwork::from(net), WalletNetwork::Testnet);
     }
 }

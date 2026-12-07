@@ -1,13 +1,13 @@
 [package]
 name = "rustywallet"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
 documentation = "https://docs.rs/rustywallet"
-description = "Modular Bitcoin & cryptocurrency wallet SDK for Rust — keys, addresses, BIP39/32/85, Taproot, MuSig2, FROST, PSBT, Descriptors, Silent Payments, Lightning & Electrum"
+description = "Modular Bitcoin & cryptocurrency wallet SDK for Rust — keys, BIP39/32/85, Taproot, MuSig2, FROST, PSBT, Descriptors, Silent Payments, Air-Gap BBQr/Vaults, AI Agent MCP Server, Lightning & Electrum"
 keywords = ["bitcoin", "wallet", "taproot", "psbt", "cryptography"]
 categories = ["cryptography::cryptocurrencies", "cryptography"]
 readme = "README.md"
@@ -23,10 +23,10 @@ advanced = ["musig", "frost", "multisig", "silent", "lightning", "coinjoin"]
 io = ["import", "export"]
 perf = ["batch", "vanity", "bloom"]
 network = ["electrum", "mempool", "checker", "recovery"]
-full = ["core", "tx-suite", "advanced", "io", "perf"]
-full-network = ["full", "network"]
+full = ["core", "tx-suite", "advanced", "io", "perf", "airgap"]
+full-network = ["full", "network", "mcp"]
 
-# Individual library crate features (all 24 library sub-crates)
+# Individual library crate features (all 26 library sub-crates)
 keys = ["dep:rustywallet-keys"]
 address = ["dep:rustywallet-address", "keys"]
 mnemonic = ["dep:rustywallet-mnemonic", "keys"]
@@ -47,10 +47,12 @@ export = ["dep:rustywallet-export", "keys", "address", "import"]
 batch = ["dep:rustywallet-batch", "keys", "address"]
 vanity = ["dep:rustywallet-vanity", "keys", "address", "batch"]
 bloom = ["dep:rustywallet-bloom"]
+airgap = ["dep:rustywallet-airgap"]
 electrum = ["dep:rustywallet-electrum", "keys", "silent"]
 mempool = ["dep:rustywallet-mempool"]
 checker = ["dep:rustywallet-checker"]
 recovery = ["dep:rustywallet-recovery", "keys", "address", "hd", "mnemonic", "electrum", "descriptor"]
+mcp = ["dep:rustywallet-mcp"]
 
 [dependencies]
 thiserror.workspace = true
@@ -85,11 +87,15 @@ rustywallet-batch = { path = "../rustywallet-batch", version = "0.4", optional =
 rustywallet-vanity = { path = "../rustywallet-vanity", version = "0.4", optional = true }
 rustywallet-bloom = { path = "../rustywallet-bloom", version = "0.3", optional = true }
 
-# Async network & blockchain backends (tokio)
+# Air-gapped custody, BBQr QR, BIP-329 labels, encrypted vaults & Taproot policies (sync / offline)
+rustywallet-airgap = { path = "../rustywallet-airgap", version = "0.1", optional = true }
+
+# Async network, blockchain backends & AI agent MCP server (tokio)
 rustywallet-electrum = { path = "../rustywallet-electrum", version = "0.4", optional = true }
 rustywallet-mempool = { path = "../rustywallet-mempool", version = "0.3", optional = true }
 rustywallet-checker = { path = "../rustywallet-checker", version = "0.3", optional = true }
 rustywallet-recovery = { path = "../rustywallet-recovery", version = "0.3", optional = true }
+rustywallet-mcp = { path = "../rustywallet-mcp", version = "0.1", optional = true }
 
 [dev-dependencies]
 sha2 = "0.10"

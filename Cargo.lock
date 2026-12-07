@@ -1726,9 +1726,10 @@ dependencies = [
 
 [[package]]
 name = "rustywallet"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rustywallet-address",
+ "rustywallet-airgap",
  "rustywallet-batch",
  "rustywallet-bloom",
  "rustywallet-checker",
@@ -1741,6 +1742,7 @@ dependencies = [
  "rustywallet-import",
  "rustywallet-keys",
  "rustywallet-lightning",
+ "rustywallet-mcp",
  "rustywallet-mempool",
  "rustywallet-mnemonic",
  "rustywallet-multisig",
@@ -1758,7 +1760,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-address"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "bech32",
  "bs58",
@@ -1770,6 +1772,31 @@ dependencies = [
  "sha2",
  "thiserror",
  "tiny-keccak",
+]
+
+[[package]]
+name = "rustywallet-airgap"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bitcoin",
+ "hex",
+ "hmac",
+ "proptest",
+ "rand 0.8.8",
+ "rustywallet-address",
+ "rustywallet-descriptor",
+ "rustywallet-keys",
+ "rustywallet-psbt",
+ "rustywallet-taproot",
+ "scrypt",
+ "secp256k1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "zeroize",
 ]
 
 [[package]]
@@ -1881,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1896,6 +1923,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -2095,6 +2123,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustywallet-mcp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bech32",
+ "bs58",
+ "hex",
+ "ripemd",
+ "rustywallet-address",
+ "rustywallet-descriptor",
+ "rustywallet-electrum",
+ "rustywallet-frost",
+ "rustywallet-hd",
+ "rustywallet-keys",
+ "rustywallet-lightning",
+ "rustywallet-mempool",
+ "rustywallet-mnemonic",
+ "rustywallet-multisig",
+ "rustywallet-musig",
+ "rustywallet-psbt",
+ "rustywallet-signer",
+ "rustywallet-silent",
+ "rustywallet-taproot",
+ "rustywallet-tx",
+ "secp256k1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "rustywallet-mempool"
 version = "0.3.0"
 dependencies = [
@@ -2218,6 +2280,35 @@ dependencies = [
  "rustywallet-hd",
  "rustywallet-keys",
  "rustywallet-mnemonic",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "rustywallet-regtest-suite"
+version = "0.1.0"
+dependencies = [
+ "bitcoin",
+ "hex",
+ "proptest",
+ "reqwest",
+ "rustywallet-address",
+ "rustywallet-coinjoin",
+ "rustywallet-descriptor",
+ "rustywallet-frost",
+ "rustywallet-hd",
+ "rustywallet-import",
+ "rustywallet-keys",
+ "rustywallet-lightning",
+ "rustywallet-multisig",
+ "rustywallet-musig",
+ "rustywallet-psbt",
+ "rustywallet-silent",
+ "rustywallet-taproot",
+ "rustywallet-tx",
+ "secp256k1",
  "serde",
  "serde_json",
  "thiserror",

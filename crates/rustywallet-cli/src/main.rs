@@ -12,7 +12,7 @@ use output::{OutputMode, SilentExit};
 #[command(
     version,
     about = "Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI",
-    long_about = "Offline-first Bitcoin & cryptocurrency developer toolkit: keys, BIP39/32/44/84/86/85 HD wallets, address inspection, BIP380-386 descriptors, BIP174/370 PSBTs, raw tx decoding, BIP-137/EIP-191/BIP340 Schnorr signing, vanity generation, Lightning BOLT11/12, Electrum & Mempool.space."
+    long_about = "Offline-first Bitcoin & cryptocurrency developer toolkit: keys, BIP39/32/44/84/86/85 HD wallets, address inspection, BIP380-386 descriptors, BIP174/370 PSBTs, raw tx decoding, BIP-137/EIP-191/BIP340 Schnorr signing, Coldcard BBQr animated QRs, BIP-329 labels, encrypted local vaults, Taproot vault policy compiler, non-custodial AI agent MCP server, vanity generation, Lightning BOLT11/12, Electrum & Mempool.space."
 )]
 struct Cli {
     /// Emit machine-readable JSON output to stdout
@@ -283,6 +283,50 @@ enum Commands {
         message: Option<String>,
     },
 
+    /// Air-gapped BBQr animated QR split/join and pure-Rust terminal/SVG QR rendering
+    Qr {
+        #[command(subcommand)]
+        action: QrAction,
+    },
+
+    /// Import, export, deduplicate, and validate BIP-329 wallet labels (JSONL)
+    Labels {
+        #[command(subcommand)]
+        action: LabelsAction,
+    },
+
+    /// Authenticated encrypted local vault (scrypt + ChaCha20 + HMAC-SHA256)
+    Vault {
+        #[command(subcommand)]
+        action: VaultAction,
+    },
+
+    /// Compile Taproot vault policies (Inheritance, Social Recovery, HTLC) into BIP341 MAST
+    Policy {
+        #[command(subcommand)]
+        action: PolicyAction,
+    },
+
+    /// Launch the non-custodial, policy-guarded Bitcoin MCP stdio server for AI agents
+    #[cfg(feature = "mcp")]
+    Mcp {
+        /// Optional SpendingPolicy JSON file path
+        #[arg(long)]
+        policy: Option<String>,
+
+        /// Permit mainnet spending (disabled by default for safety)
+        #[arg(long)]
+        allow_mainnet: bool,
+
+        /// Override per-transaction spending cap (satoshis)
+        #[arg(long)]
+        max_tx_sats: Option<u64>,
+
+        /// Override rolling 24-hour spending cap (satoshis)
+        #[arg(long)]
+        daily_limit_sats: Option<u64>,
+    },
+
     /// Query balances, UTXOs, history, fees, and broadcast via Electrum protocol
     #[cfg(feature = "network")]
     Electrum {
@@ -469,6 +513,302 @@ enum LightningAction {
         /// Optional existing 32-byte preimage hex
         #[arg(long)]
         preimage: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum QrAction {
+    /// Split data (PSBT, raw TX, JSON, text, binary) into BBQr frames and render terminal/SVG QRs
+    Encode {
+        /// Payload string (Base64/hex for PSBT, hex for TX/binary, or UTF-8 text; '-' for stdin)
+        input: Option<String>,
+
+        /// Read payload from a file path instead of positional argument
+        #[arg(short, long)]
+        file: Option<String>,
+
+        /// BBQr file type
+        #[arg(short = 't', long = "file-type", default_value = "text", value_parser = ["psbt", "tx", "json", "text", "binary", "cbor"])]
+        file_type: String,
+
+        /// BBQr payload encoding
+        #[arg(short, long, default_value = "base32", value_parser = ["base32", "hex"])]
+        encoding: String,
+
+        /// Maximum QR version (1..=15)
+        #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u8).range(1..=15))]
+        max_version: u8,
+
+        /// Explicit maximum payload characters per BBQr frame (overrides --max-version capacity)
+        #[arg(long)]
+        max_chunk: Option<usize>,
+
+        /// QR error correction level
+        #[arg(long, default_value = "low", value_parser = ["low", "medium"])]
+        ec: String,
+
+        /// Invert Unicode QR polarity (ideal for dark terminal backgrounds)
+        #[arg(long)]
+        invert: bool,
+
+        /// Print raw BBQr frame strings only without rendering Unicode QR codes
+        #[arg(long)]
+        frames_only: bool,
+
+        /// Export each QR frame as a vector SVG file (frame-00.svg, ...) into this directory
+        #[arg(long)]
+        svg_dir: Option<String>,
+    },
+
+    /// Reassemble BBQr animated QR frames (supports out-of-order & duplicate frames)
+    Decode {
+        /// BBQr frame string(s) (or '-' to read whitespace/newline-separated frames from stdin)
+        frames: Vec<String>,
+
+        /// Read BBQr frames from a text file (one per line)
+        #[arg(short, long)]
+        file: Option<String>,
+
+        /// Write raw decoded payload bytes to a file path
+        #[arg(short, long)]
+        output: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum LabelsAction {
+    /// Strictly validate a BIP-329 JSONL file or stdin (exits 1 if invalid)
+    Validate {
+        /// Path to BIP-329 .jsonl file (or '-' for stdin)
+        input: String,
+    },
+
+    /// Import, validate, and deduplicate one or more BIP-329 JSONL files
+    Import {
+        /// BIP-329 .jsonl file path(s) (or '-' for stdin)
+        #[arg(required = true)]
+        inputs: Vec<String>,
+
+        /// Filter imported labels by BIP-329 record type
+        #[arg(short = 't', long = "type", value_parser = ["tx", "addr", "pubkey", "input", "output", "xpub"])]
+        record_type: Option<String>,
+
+        /// Write merged & deduplicated BIP-329 JSONL to a file
+        #[arg(short, long)]
+        output: Option<String>,
+    },
+
+    /// Export canonical BIP-329 JSONL from a labels file or an encrypted local vault
+    Export {
+        /// Path to BIP-329 .jsonl file (or '-' for stdin)
+        input: Option<String>,
+
+        /// Export embedded BIP-329 labels directly from an encrypted vault file
+        #[arg(long)]
+        vault: Option<String>,
+
+        /// Vault password when exporting from --vault (or '-' for stdin, or RUSTYWALLET_PASSWORD)
+        #[arg(short, long)]
+        password: Option<String>,
+
+        /// Filter exported labels by BIP-329 record type
+        #[arg(short = 't', long = "type", value_parser = ["tx", "addr", "pubkey", "input", "output", "xpub"])]
+        record_type: Option<String>,
+
+        /// Filter exported labels by exact BIP-329 ref ID
+        #[arg(long = "ref")]
+        ref_id: Option<String>,
+
+        /// Write canonical BIP-329 JSONL to a file instead of stdout
+        #[arg(short, long)]
+        output: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum VaultAction {
+    /// Initialize and encrypt a new local vault file (scrypt + ChaCha20 + HMAC-SHA256)
+    Init {
+        /// Destination encrypted vault JSON file path
+        path: String,
+
+        /// Human-readable vault name
+        #[arg(short, long, default_value = "default")]
+        name: String,
+
+        /// Target Bitcoin network
+        #[arg(long, default_value = "mainnet", value_parser = ["mainnet", "testnet", "signet", "regtest"])]
+        network: String,
+
+        /// Validated BIP-380/386 output descriptor to store (repeatable)
+        #[arg(short, long = "descriptor")]
+        descriptors: Vec<String>,
+
+        /// Watch-only extended public key to store (repeatable)
+        #[arg(long = "xpub")]
+        xpubs: Vec<String>,
+
+        /// Encryption password (or '-' for stdin, or RUSTYWALLET_PASSWORD)
+        #[arg(short, long)]
+        password: Option<String>,
+
+        /// Overwrite existing vault file if present
+        #[arg(long)]
+        force: bool,
+
+        /// Use fast scrypt KDF (N=1024) for testing/development only (NOT for real funds)
+        #[arg(long)]
+        fast_kdf: bool,
+    },
+
+    /// Authenticate (HMAC-SHA256) and decrypt a local vault file
+    Unlock {
+        /// Path to encrypted vault file
+        path: String,
+
+        /// Decryption password (or '-' for stdin, or RUSTYWALLET_PASSWORD)
+        #[arg(short, long)]
+        password: Option<String>,
+
+        /// Also print decrypted secret values (redacted by default)
+        #[arg(long)]
+        show_secrets: bool,
+    },
+
+    /// Inspect encrypted vault metadata (or pass --password/--decrypt to also show summary)
+    Show {
+        /// Path to encrypted vault file
+        path: String,
+
+        /// Optional decryption password (or '-' for stdin) to unlock & display summary
+        #[arg(short, long)]
+        password: Option<String>,
+
+        /// Decrypt using RUSTYWALLET_PASSWORD environment variable
+        #[arg(long)]
+        decrypt: bool,
+    },
+
+    /// Add or import BIP-329 label(s) into an encrypted vault (re-seals with fresh salt & nonce)
+    AddLabel {
+        /// Path to encrypted vault file
+        path: String,
+
+        /// Vault password (or '-' for stdin, or RUSTYWALLET_PASSWORD)
+        #[arg(short, long)]
+        password: Option<String>,
+
+        /// BIP-329 record type (required unless --from-jsonl is used)
+        #[arg(short = 't', long = "type", value_parser = ["tx", "addr", "pubkey", "input", "output", "xpub"])]
+        record_type: Option<String>,
+
+        /// BIP-329 reference ID (txid, address, pubkey, txid:vout, or xpub)
+        #[arg(long = "ref")]
+        ref_id: Option<String>,
+
+        /// Human-readable label text
+        #[arg(short, long)]
+        label: Option<String>,
+
+        /// Optional BIP-380 key origin descriptor prefix
+        #[arg(long)]
+        origin: Option<String>,
+
+        /// Output spendability flag (strictly valid only for --type output)
+        #[arg(long)]
+        spendable: Option<bool>,
+
+        /// Optional relative derivation path (e.g. /0/0)
+        #[arg(long)]
+        keypath: Option<String>,
+
+        /// Bulk-import BIP-329 labels from a .jsonl file (or '-' for stdin)
+        #[arg(long)]
+        from_jsonl: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum PolicyAction {
+    /// Compile an Inheritance Taproot vault (owner key-path + heir CSV script-path)
+    Inheritance {
+        /// Owner x-only (64 hex) or compressed (66 hex) public key
+        #[arg(long)]
+        owner: String,
+
+        /// Heir x-only (64 hex) or compressed (66 hex) public key
+        #[arg(long)]
+        heir: String,
+
+        /// Relative block delay for heir claim leaf (BIP68: 1..=65535, e.g. 52560 ≈ 1 year)
+        #[arg(long)]
+        csv_blocks: u32,
+
+        /// Target Bitcoin network
+        #[arg(short, long, default_value = "mainnet", value_parser = ["mainnet", "testnet", "signet", "regtest"])]
+        network: String,
+
+        /// Render the compiled P2TR vault address as a terminal Unicode QR code
+        #[arg(long)]
+        qr: bool,
+    },
+
+    /// Compile a Social Recovery Taproot vault (owner key-path + M-of-N OP_CHECKSIGADD guardians)
+    SocialRecovery {
+        /// Owner x-only (64 hex) or compressed (66 hex) public key
+        #[arg(long)]
+        owner: String,
+
+        /// Guardian public key(s) in hex (repeatable or comma-separated)
+        #[arg(long = "guardian", required = true)]
+        guardians: Vec<String>,
+
+        /// Required guardian signature threshold M (1..=N)
+        #[arg(long)]
+        threshold: usize,
+
+        /// Relative block delay for guardian recovery leaf (BIP68: 1..=65535)
+        #[arg(long)]
+        csv_blocks: u32,
+
+        /// Target Bitcoin network
+        #[arg(short, long, default_value = "mainnet", value_parser = ["mainnet", "testnet", "signet", "regtest"])]
+        network: String,
+
+        /// Render the compiled P2TR vault address as a terminal Unicode QR code
+        #[arg(long)]
+        qr: bool,
+    },
+
+    /// Compile a 2-leaf Taproot HTLC vault (SHA-256 hashlock claim + CSV timeout refund)
+    Htlc {
+        /// Optional cooperative key-path internal key (defaults to BIP341 unspendable NUMS point H)
+        #[arg(long)]
+        internal_key: Option<String>,
+
+        /// Receiver x-only (64 hex) or compressed (66 hex) public key for claim leaf
+        #[arg(long)]
+        receiver: String,
+
+        /// Refund x-only (64 hex) or compressed (66 hex) public key for timeout leaf
+        #[arg(long)]
+        refund: String,
+
+        /// 32-byte SHA-256 payment hash (64 hex chars)
+        #[arg(long)]
+        payment_hash: String,
+
+        /// Relative block delay for refund leaf (BIP68: 1..=65535)
+        #[arg(long)]
+        csv_blocks: u32,
+
+        /// Target Bitcoin network
+        #[arg(short, long, default_value = "mainnet", value_parser = ["mainnet", "testnet", "signet", "regtest"])]
+        network: String,
+
+        /// Render the compiled P2TR vault address as a terminal Unicode QR code
+        #[arg(long)]
+        qr: bool,
     },
 }
 
@@ -670,6 +1010,182 @@ fn main() {
                 message,
             },
             mode,
+        ),
+
+        Commands::Qr { action } => match action {
+            QrAction::Encode {
+                input,
+                file,
+                file_type,
+                encoding,
+                max_version,
+                max_chunk,
+                ec,
+                invert,
+                frames_only,
+                svg_dir,
+            } => commands::qr::run_encode(
+                commands::qr::QrEncodeArgs {
+                    input,
+                    file,
+                    file_type,
+                    encoding,
+                    max_version,
+                    max_chunk,
+                    ec,
+                    invert,
+                    frames_only,
+                    svg_dir,
+                },
+                mode,
+            ),
+            QrAction::Decode {
+                frames,
+                file,
+                output,
+            } => commands::qr::run_decode(&frames, file.as_deref(), output.as_deref(), mode),
+        },
+
+        Commands::Labels { action } => match action {
+            LabelsAction::Validate { input } => commands::labels::run_validate(&input, mode),
+            LabelsAction::Import {
+                inputs,
+                record_type,
+                output,
+            } => commands::labels::run_import(
+                &inputs,
+                record_type.as_deref(),
+                output.as_deref(),
+                mode,
+            ),
+            LabelsAction::Export {
+                input,
+                vault,
+                password,
+                record_type,
+                ref_id,
+                output,
+            } => commands::labels::run_export(
+                input.as_deref(),
+                vault.as_deref(),
+                password.as_deref(),
+                record_type.as_deref(),
+                ref_id.as_deref(),
+                output.as_deref(),
+                mode,
+            ),
+        },
+
+        Commands::Vault { action } => match action {
+            VaultAction::Init {
+                path,
+                name,
+                network,
+                descriptors,
+                xpubs,
+                password,
+                force,
+                fast_kdf,
+            } => commands::vault::run_init(
+                commands::vault::VaultInitArgs {
+                    path,
+                    name,
+                    network,
+                    descriptors,
+                    xpubs,
+                    password,
+                    force,
+                    fast_kdf,
+                },
+                mode,
+            ),
+            VaultAction::Unlock {
+                path,
+                password,
+                show_secrets,
+            } => commands::vault::run_unlock(&path, password.as_deref(), show_secrets, mode),
+            VaultAction::Show {
+                path,
+                password,
+                decrypt,
+            } => commands::vault::run_show(&path, password.as_deref(), decrypt, mode),
+            VaultAction::AddLabel {
+                path,
+                password,
+                record_type,
+                ref_id,
+                label,
+                origin,
+                spendable,
+                keypath,
+                from_jsonl,
+            } => commands::vault::run_add_label(
+                commands::vault::VaultAddLabelArgs {
+                    path,
+                    password,
+                    record_type,
+                    ref_id,
+                    label,
+                    origin,
+                    spendable,
+                    keypath,
+                    from_jsonl,
+                },
+                mode,
+            ),
+        },
+
+        Commands::Policy { action } => match action {
+            PolicyAction::Inheritance {
+                owner,
+                heir,
+                csv_blocks,
+                network,
+                qr,
+            } => commands::policy::run_inheritance(&owner, &heir, csv_blocks, &network, qr, mode),
+            PolicyAction::SocialRecovery {
+                owner,
+                guardians,
+                threshold,
+                csv_blocks,
+                network,
+                qr,
+            } => commands::policy::run_social_recovery(
+                &owner, &guardians, threshold, csv_blocks, &network, qr, mode,
+            ),
+            PolicyAction::Htlc {
+                internal_key,
+                receiver,
+                refund,
+                payment_hash,
+                csv_blocks,
+                network,
+                qr,
+            } => commands::policy::run_htlc(
+                commands::policy::HtlcArgs {
+                    internal_key,
+                    receiver,
+                    refund,
+                    payment_hash,
+                    csv_blocks,
+                    network,
+                    show_qr: qr,
+                },
+                mode,
+            ),
+        },
+
+        #[cfg(feature = "mcp")]
+        Commands::Mcp {
+            policy,
+            allow_mainnet,
+            max_tx_sats,
+            daily_limit_sats,
+        } => commands::mcp::run(
+            policy.as_deref(),
+            allow_mainnet,
+            max_tx_sats,
+            daily_limit_sats,
         ),
 
         #[cfg(feature = "network")]
