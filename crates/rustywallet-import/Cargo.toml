@@ -23,7 +23,7 @@ rustywallet-descriptor = { version = "0.2", path = "../rustywallet-descriptor" }
 
 # Crypto
 sha2 = "0.10"
-ripemd = "0.1"
+ripemd = "0.2"
 aes = "0.8"
 scrypt = "0.11"
 

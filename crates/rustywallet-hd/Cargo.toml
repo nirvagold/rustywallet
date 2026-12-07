@@ -16,7 +16,7 @@ categories = ["cryptography", "authentication"]
 rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
 hmac = "0.12"
 sha2 = "0.10"
-ripemd = "0.1"
+ripemd = "0.2"
 bs58 = { version = "0.5", features = ["check"] }
 secp256k1 = { workspace = true }
 zeroize = { version = "1.9", features = ["derive"] }

@@ -20,7 +20,7 @@ k256 = { version = "0.13", features = ["arithmetic"] }
 rand.workspace = true
 zeroize.workspace = true
 sha2.workspace = true
-ripemd = "0.1"
+ripemd = "0.2"
 bs58.workspace = true
 bech32 = "0.11"
 thiserror.workspace = true

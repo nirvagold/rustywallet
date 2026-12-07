@@ -21,7 +21,7 @@ sha2 = "0.10"
 tiny-keccak = { version = "2.0", features = ["keccak"] }
 thiserror = "2"
 base64 = "0.22"
-ripemd = "0.1"
+ripemd = "0.2"
 bs58 = "0.5"
 
 [dev-dependencies]

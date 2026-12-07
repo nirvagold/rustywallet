@@ -17,7 +17,7 @@ categories = ["cryptography", "encoding"]
 rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
 secp256k1 = { workspace = true }
 sha2 = { workspace = true }
-ripemd = "0.1"
+ripemd = "0.2"
 bech32 = "0.11"
 bs58 = { workspace = true }
 tiny-keccak = { version = "2.0", features = ["keccak"] }

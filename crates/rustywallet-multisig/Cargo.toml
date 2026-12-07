@@ -21,7 +21,7 @@ rustywallet-taproot = { version = "0.1", path = "../rustywallet-taproot" }
 
 # Crypto
 sha2 = { workspace = true }
-ripemd = "0.1"
+ripemd = "0.2"
 secp256k1 = { workspace = true }
 rand = { workspace = true }
 

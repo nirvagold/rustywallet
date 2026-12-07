@@ -11,6 +11,6 @@ k256 = { version = "0.13", features = ["arithmetic"] }
 num_cpus = "1.16"
 ctrlc = "3.4"
 sha2 = "0.10"
-ripemd = "0.1"
+ripemd = "0.2"
 hex = "0.4"
 bs58 = "0.5"

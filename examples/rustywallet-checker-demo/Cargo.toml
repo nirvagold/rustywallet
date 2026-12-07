@@ -17,7 +17,7 @@ ctrlc = "3.4"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 # SHA256 hashing (pure Rust, auto-vectorized)
 sha2 = "0.10"
-ripemd = "0.1"
+ripemd = "0.2"
 bs58 = "0.5"
 crossbeam-channel = "0.5"
 rand = "0.8"
