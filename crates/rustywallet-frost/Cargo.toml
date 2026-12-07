@@ -15,7 +15,7 @@ readme = "README.md"
 [dependencies]
 secp256k1 = { version = "0.29", features = ["rand-std", "global-context"] }
 rand = "0.8"
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 thiserror = "2"
 zeroize = { workspace = true }

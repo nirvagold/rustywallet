@@ -22,7 +22,7 @@ rustywallet-address = { version = "0.3", path = "../rustywallet-address" }
 rustywallet-descriptor = { version = "0.2", path = "../rustywallet-descriptor" }
 
 # Crypto
-sha2 = "0.10"
+sha2 = "0.11"
 ripemd = "0.1"
 aes = "0.8"
 scrypt = "0.11"

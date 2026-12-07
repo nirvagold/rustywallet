@@ -92,4 +92,4 @@ rustywallet-checker = { path = "../rustywallet-checker", version = "0.2", option
 rustywallet-recovery = { path = "../rustywallet-recovery", version = "0.2", optional = true }
 
 [dev-dependencies]
-sha2 = "0.10"
+sha2 = "0.11"

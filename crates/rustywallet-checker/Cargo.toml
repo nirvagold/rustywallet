@@ -17,7 +17,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2.0"
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 bs58 = "0.5"
 

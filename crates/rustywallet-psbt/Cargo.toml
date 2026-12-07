@@ -18,7 +18,7 @@ rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.1" }
 rustywallet-musig = { path = "../rustywallet-musig", version = "0.1" }
 rustywallet-frost = { path = "../rustywallet-frost", version = "0.1" }
 secp256k1 = { version = "0.29", features = ["global-context", "rand-std"] }
-sha2 = "0.10"
+sha2 = "0.11"
 ripemd = "0.1"
 base64 = "0.22"
 thiserror = "2"
