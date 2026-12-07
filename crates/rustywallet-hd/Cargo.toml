@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-hd"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["RustyWallet Contributors"]
@@ -13,7 +13,7 @@ keywords = ["bitcoin", "bip32", "bip44", "bip85", "slip39"]
 categories = ["cryptography", "authentication"]
 
 [dependencies]
-rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
+rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
 hmac = "0.12"
 sha2 = "0.10"
 ripemd = "0.1"
@@ -26,5 +26,5 @@ hex = "0.4"
 
 [dev-dependencies]
 proptest = "1.4"
-rustywallet-mnemonic = { version = "0.2", path = "../rustywallet-mnemonic" }
+rustywallet-mnemonic = { version = "0.3", path = "../rustywallet-mnemonic" }
 bitcoin = "0.32"

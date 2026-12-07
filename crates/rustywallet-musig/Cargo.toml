@@ -2,7 +2,7 @@
 name = "rustywallet-musig"
 description = "MuSig2 Schnorr multisig implementation (BIP327)"
 readme = "README.md"
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 rust-version = "1.85"
 license.workspace = true
@@ -20,6 +20,6 @@ hex = "0.4"
 zeroize = { workspace = true }
 
 [dev-dependencies]
-rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
+rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
 
 proptest = { workspace = true }

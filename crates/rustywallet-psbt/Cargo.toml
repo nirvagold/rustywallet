@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-psbt"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["rustywallet contributors"]
@@ -13,10 +13,10 @@ categories = ["cryptography::cryptocurrencies"]
 readme = "README.md"
 
 [dependencies]
-rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
-rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.1" }
-rustywallet-musig = { path = "../rustywallet-musig", version = "0.1" }
-rustywallet-frost = { path = "../rustywallet-frost", version = "0.1" }
+rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
+rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.2" }
+rustywallet-musig = { path = "../rustywallet-musig", version = "0.2" }
+rustywallet-frost = { path = "../rustywallet-frost", version = "0.2" }
 secp256k1 = { version = "0.29", features = ["global-context", "rand-std"] }
 sha2 = "0.10"
 ripemd = "0.1"

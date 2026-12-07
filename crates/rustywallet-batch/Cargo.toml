@@ -2,7 +2,7 @@
 name = "rustywallet-batch"
 description = "High-performance batch key and address generation for cryptocurrency wallets"
 readme = "README.md"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -13,8 +13,8 @@ keywords = ["crypto", "bitcoin", "batch", "wallet", "performance"]
 categories = ["cryptography", "concurrency"]
 
 [dependencies]
-rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
-rustywallet-address = { path = "../rustywallet-address", version = "0.3" }
+rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
+rustywallet-address = { path = "../rustywallet-address", version = "0.4" }
 secp256k1.workspace = true
 k256 = { version = "0.13", features = ["arithmetic"] }
 rand.workspace = true

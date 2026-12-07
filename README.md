@@ -128,10 +128,10 @@ Enable only the feature bundles you need in `Cargo.toml`:
 ```toml
 [dependencies]
 # Default `core` bundle: keys, address, mnemonic, hd, signer (fast, offline, zero tokio)
-rustywallet = "0.1"
+rustywallet = "0.2"
 
 # Or compose granular bundles: tx-suite, advanced, io, perf, network, full, full-network
-# rustywallet = { version = "0.1", features = ["tx-suite", "advanced"] }
+# rustywallet = { version = "0.2", features = ["tx-suite", "advanced"] }
 ```
 
 ```rust
@@ -354,32 +354,32 @@ cargo bench -p rustywallet-keys -p rustywallet-batch -p rustywallet-vanity -p ru
 
 | Crate | Version | Umbrella Feature | Description |
 | --- | --- | --- | --- |
-| [`rustywallet`](./crates/rustywallet) | `0.1.3` | — | Umbrella SDK + unified `Wallet` facade & `WalletNetwork` |
-| [`rustywallet-cli`](./crates/rustywallet-cli) | `0.1.2` | *(binary)* | 17-command Swiss-Army Bitcoin CLI (`--json`, stdin, completions) |
-| [`rustywallet-keys`](./crates/rustywallet-keys) | `0.1.3` | `keys` | Zeroizing `PrivateKey`, `PublicKey`, WIF, constant-time ops |
-| [`rustywallet-address`](./crates/rustywallet-address) | `0.3.0` | `address` | P2PKH, P2WPKH, BIP341-tweaked P2TR, BIP352 Silent Payment, Ethereum |
-| [`rustywallet-mnemonic`](./crates/rustywallet-mnemonic) | `0.2.0` | `mnemonic` | BIP39 mnemonics (5 languages, auto-detect, zeroized seeds) |
-| [`rustywallet-hd`](./crates/rustywallet-hd) | `0.3.0` | `hd` | BIP32/44/49/84/86 HD wallets, BIP85 deterministic entropy, SLIP39 |
-| [`rustywallet-signer`](./crates/rustywallet-signer) | `0.2.0` | `signer` | ECDSA (BIP-137, EIP-191, raw) & BIP340 Schnorr signing/verification |
-| [`rustywallet-descriptor`](./crates/rustywallet-descriptor) | `0.2.0` | `descriptor` | Output descriptors (BIP380–386) with Taproot trees & exact checksums |
-| [`rustywallet-tx`](./crates/rustywallet-tx) | `0.4.0` | `tx` | TX builder, Branch-and-Bound, RBF, CPFP, batching, SegWit/Taproot/MuSig2/FROST |
-| [`rustywallet-psbt`](./crates/rustywallet-psbt) | `0.2.0` | `psbt` | PSBT v0 (BIP174), PSBT v2 (BIP370), Taproot (BIP371), MuSig2/FROST |
-| [`rustywallet-multisig`](./crates/rustywallet-multisig) | `0.3.0` | `multisig` | M-of-N P2SH/P2WSH, multi-scheme `CoordinatorSession`, CSPRNG Shamir |
-| [`rustywallet-coinjoin`](./crates/rustywallet-coinjoin) | `0.2.1` | `coinjoin` | CoinJoin builder/sessions & BIP78 PayJoin with anti-theft checks |
-| [`rustywallet-taproot`](./crates/rustywallet-taproot) | `0.1.0` | `taproot` | BIP340 Schnorr, BIP341 key/script-path sighash, MAST `TapTree`, control blocks |
-| [`rustywallet-musig`](./crates/rustywallet-musig) | `0.1.1` | `musig` | BIP327 MuSig2 key aggregation, Taproot tweaks, partial-sig verify, adaptors |
-| [`rustywallet-frost`](./crates/rustywallet-frost) | `0.1.0` | `frost` | T-of-N FROST threshold Schnorr, Pedersen DKG w/ PoK, blame, Taproot tweak |
-| [`rustywallet-silent`](./crates/rustywallet-silent) | `0.1.0` | `silent` | BIP352 Silent Payments address encoding, sender, scanner, scan-key labels |
-| [`rustywallet-lightning`](./crates/rustywallet-lightning) | `0.2.1` | `lightning` | BOLT11 invoice decode/sign/verify, BOLT12 offers, channel/node/preimage tools |
-| [`rustywallet-electrum`](./crates/rustywallet-electrum) | `0.3.0` | `electrum` | Async Electrum client (`rustls`, cert pinning, pooling, batching, SP scanner) |
-| [`rustywallet-mempool`](./crates/rustywallet-mempool) | `0.2.1` | `mempool` | Mempool.space REST & WebSocket client (Mainnet, Testnet, Testnet4, Signet) |
-| [`rustywallet-checker`](./crates/rustywallet-checker) | `0.2.0` | `checker` | Multi-provider Bitcoin & Ethereum balance checker (API + Electrum) |
-| [`rustywallet-recovery`](./crates/rustywallet-recovery) | `0.2.0` | `recovery` | Parallel HD & descriptor wallet recovery scanner with gap limit |
-| [`rustywallet-batch`](./crates/rustywallet-batch) | `0.3.0` | `batch` | CSPRNG batch keygen & EC `P += G` + Montgomery batch-inversion keypair/address gen |
-| [`rustywallet-vanity`](./crates/rustywallet-vanity) | `0.3.0` | `vanity` | Multi-threaded P2PKH, P2WPKH, P2TR & Ethereum vanity search + regex/distributed |
-| [`rustywallet-bloom`](./crates/rustywallet-bloom) | `0.2.1` | `bloom` | Fast `BloomFilter`, 64B cache-line `BlockedBloomFilter`, & `CountingBloomFilter` |
-| [`rustywallet-import`](./crates/rustywallet-import) | `0.2.0` | `import` | Auto-detect WIF, hex, mini-key, BIP38, mnemonic, descriptor, Sparrow/Electrum/Core |
-| [`rustywallet-export`](./crates/rustywallet-export) | `0.2.0` | `export` | Export WIF, hex, JSON, CSV, BIP38, paper wallet, BIP21, descriptors & PSBTs |
+| [`rustywallet`](./crates/rustywallet) | `0.2.0` | — | Umbrella SDK + unified `Wallet` facade & `WalletNetwork` |
+| [`rustywallet-cli`](./crates/rustywallet-cli) | `0.2.0` | *(binary)* | 17-command Swiss-Army Bitcoin CLI (`--json`, stdin, completions) |
+| [`rustywallet-keys`](./crates/rustywallet-keys) | `0.2.0` | `keys` | Zeroizing `PrivateKey`, `PublicKey`, WIF, constant-time ops |
+| [`rustywallet-address`](./crates/rustywallet-address) | `0.4.0` | `address` | P2PKH, P2WPKH, BIP341-tweaked P2TR, BIP352 Silent Payment, Ethereum |
+| [`rustywallet-mnemonic`](./crates/rustywallet-mnemonic) | `0.3.0` | `mnemonic` | BIP39 mnemonics (5 languages, auto-detect, zeroized seeds) |
+| [`rustywallet-hd`](./crates/rustywallet-hd) | `0.4.0` | `hd` | BIP32/44/49/84/86 HD wallets, BIP85 deterministic entropy, SLIP39 |
+| [`rustywallet-signer`](./crates/rustywallet-signer) | `0.3.0` | `signer` | ECDSA (BIP-137, EIP-191, raw) & BIP340 Schnorr signing/verification |
+| [`rustywallet-descriptor`](./crates/rustywallet-descriptor) | `0.3.0` | `descriptor` | Output descriptors (BIP380–386) with Taproot trees & exact checksums |
+| [`rustywallet-tx`](./crates/rustywallet-tx) | `0.5.0` | `tx` | TX builder, Branch-and-Bound, RBF, CPFP, batching, SegWit/Taproot/MuSig2/FROST |
+| [`rustywallet-psbt`](./crates/rustywallet-psbt) | `0.3.0` | `psbt` | PSBT v0 (BIP174), PSBT v2 (BIP370), Taproot (BIP371), MuSig2/FROST |
+| [`rustywallet-multisig`](./crates/rustywallet-multisig) | `0.4.0` | `multisig` | M-of-N P2SH/P2WSH, multi-scheme `CoordinatorSession`, CSPRNG Shamir |
+| [`rustywallet-coinjoin`](./crates/rustywallet-coinjoin) | `0.3.0` | `coinjoin` | CoinJoin builder/sessions & BIP78 PayJoin with anti-theft checks |
+| [`rustywallet-taproot`](./crates/rustywallet-taproot) | `0.2.0` | `taproot` | BIP340 Schnorr, BIP341 key/script-path sighash, MAST `TapTree`, control blocks |
+| [`rustywallet-musig`](./crates/rustywallet-musig) | `0.2.0` | `musig` | BIP327 MuSig2 key aggregation, Taproot tweaks, partial-sig verify, adaptors |
+| [`rustywallet-frost`](./crates/rustywallet-frost) | `0.2.0` | `frost` | T-of-N FROST threshold Schnorr, Pedersen DKG w/ PoK, blame, Taproot tweak |
+| [`rustywallet-silent`](./crates/rustywallet-silent) | `0.2.0` | `silent` | BIP352 Silent Payments address encoding, sender, scanner, scan-key labels |
+| [`rustywallet-lightning`](./crates/rustywallet-lightning) | `0.3.0` | `lightning` | BOLT11 invoice decode/sign/verify, BOLT12 offers, channel/node/preimage tools |
+| [`rustywallet-electrum`](./crates/rustywallet-electrum) | `0.4.0` | `electrum` | Async Electrum client (`rustls`, cert pinning, pooling, batching, SP scanner) |
+| [`rustywallet-mempool`](./crates/rustywallet-mempool) | `0.3.0` | `mempool` | Mempool.space REST & WebSocket client (Mainnet, Testnet, Testnet4, Signet) |
+| [`rustywallet-checker`](./crates/rustywallet-checker) | `0.3.0` | `checker` | Multi-provider Bitcoin & Ethereum balance checker (API + Electrum) |
+| [`rustywallet-recovery`](./crates/rustywallet-recovery) | `0.3.0` | `recovery` | Parallel HD & descriptor wallet recovery scanner with gap limit |
+| [`rustywallet-batch`](./crates/rustywallet-batch) | `0.4.0` | `batch` | CSPRNG batch keygen & EC `P += G` + Montgomery batch-inversion keypair/address gen |
+| [`rustywallet-vanity`](./crates/rustywallet-vanity) | `0.4.0` | `vanity` | Multi-threaded P2PKH, P2WPKH, P2TR & Ethereum vanity search + regex/distributed |
+| [`rustywallet-bloom`](./crates/rustywallet-bloom) | `0.3.0` | `bloom` | Fast `BloomFilter`, 64B cache-line `BlockedBloomFilter`, & `CountingBloomFilter` |
+| [`rustywallet-import`](./crates/rustywallet-import) | `0.3.0` | `import` | Auto-detect WIF, hex, mini-key, BIP38, mnemonic, descriptor, Sparrow/Electrum/Core |
+| [`rustywallet-export`](./crates/rustywallet-export) | `0.3.0` | `export` | Export WIF, hex, JSON, CSV, BIP38, paper wallet, BIP21, descriptors & PSBTs |
 
 ---
 

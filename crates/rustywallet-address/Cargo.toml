@@ -1,7 +1,7 @@
 [package]
 name = "rustywallet-address"
 description = "Cryptocurrency address generation and validation for Bitcoin and Ethereum"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,7 +14,7 @@ keywords = ["bitcoin", "ethereum", "address", "cryptocurrency", "wallet"]
 categories = ["cryptography", "encoding"]
 
 [dependencies]
-rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
+rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
 secp256k1 = { workspace = true }
 sha2 = { workspace = true }
 ripemd = "0.1"

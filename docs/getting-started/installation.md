@@ -12,7 +12,7 @@ The umbrella crate re-exports all 24 library sub-crates behind modular feature f
 ```toml
 [dependencies]
 # Default `core` bundle: keys, address, mnemonic, hd, signer + Wallet facade
-rustywallet = "0.1"
+rustywallet = "0.2"
 ```
 
 ### Selecting Feature Bundles
@@ -20,19 +20,19 @@ rustywallet = "0.1"
 ```toml
 [dependencies]
 # Offline wallet + transactions + PSBT + Descriptors + Taproot
-rustywallet = { version = "0.1", features = ["tx-suite"] }
+rustywallet = { version = "0.2", features = ["tx-suite"] }
 
 # Add MuSig2, FROST, Multisig, Silent Payments, Lightning, CoinJoin
-rustywallet = { version = "0.1", features = ["tx-suite", "advanced"] }
+rustywallet = { version = "0.2", features = ["tx-suite", "advanced"] }
 
 # All 20 offline/sync library crates (zero tokio)
-rustywallet = { version = "0.1", features = ["full"] }
+rustywallet = { version = "0.2", features = ["full"] }
 
 # All 24 library crates including async Electrum, Mempool, Checker & Recovery
-rustywallet = { version = "0.1", features = ["full-network"] }
+rustywallet = { version = "0.2", features = ["full-network"] }
 
 # Minimal single-crate selection via umbrella
-rustywallet = { version = "0.1", default-features = false, features = ["keys", "address"] }
+rustywallet = { version = "0.2", default-features = false, features = ["keys", "address"] }
 ```
 
 | Meta-Bundle | Included Sub-Crates | Pulls `tokio`? |
@@ -53,38 +53,38 @@ For minimal dependency trees, depend directly on the exact crate(s) you need:
 ```toml
 [dependencies]
 # Core
-rustywallet-keys = "0.1"
-rustywallet-address = "0.3"
-rustywallet-mnemonic = "0.2"
-rustywallet-hd = "0.3"
-rustywallet-signer = "0.2"
-rustywallet-descriptor = "0.2"
+rustywallet-keys = "0.2"
+rustywallet-address = "0.4"
+rustywallet-mnemonic = "0.3"
+rustywallet-hd = "0.4"
+rustywallet-signer = "0.3"
+rustywallet-descriptor = "0.3"
 
 # Transactions, PSBT & Multisig
-rustywallet-tx = "0.4"
-rustywallet-psbt = "0.2"
-rustywallet-multisig = "0.3"
-rustywallet-coinjoin = "0.2"
+rustywallet-tx = "0.5"
+rustywallet-psbt = "0.3"
+rustywallet-multisig = "0.4"
+rustywallet-coinjoin = "0.3"
 
 # Advanced Cryptography & Lightning
-rustywallet-taproot = "0.1"
-rustywallet-musig = "0.1"
-rustywallet-frost = "0.1"
-rustywallet-silent = "0.1"
-rustywallet-lightning = "0.2"
+rustywallet-taproot = "0.2"
+rustywallet-musig = "0.2"
+rustywallet-frost = "0.2"
+rustywallet-silent = "0.2"
+rustywallet-lightning = "0.3"
 
 # Network & Recovery (async — pair with tokio)
-rustywallet-electrum = "0.3"
-rustywallet-mempool = "0.2"
-rustywallet-checker = "0.2"
-rustywallet-recovery = "0.2"
+rustywallet-electrum = "0.4"
+rustywallet-mempool = "0.3"
+rustywallet-checker = "0.3"
+rustywallet-recovery = "0.3"
 
 # Performance & IO
-rustywallet-batch = "0.3"
-rustywallet-vanity = "0.3"
-rustywallet-bloom = "0.2"
-rustywallet-import = "0.2"
-rustywallet-export = "0.2"
+rustywallet-batch = "0.4"
+rustywallet-vanity = "0.4"
+rustywallet-bloom = "0.3"
+rustywallet-import = "0.3"
+rustywallet-export = "0.3"
 ```
 
 ### Async Runtime for Network Crates
@@ -93,7 +93,7 @@ Network crates (`electrum`, `mempool`, `checker`, `recovery`) require `tokio`:
 
 ```toml
 [dependencies]
-rustywallet-electrum = "0.3"
+rustywallet-electrum = "0.4"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 

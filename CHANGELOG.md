@@ -8,6 +8,10 @@ Per-crate release notes also live in each crate's `crates/<crate>/CHANGELOG.md`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+Coordinated ecosystem release across all 26 crates (`rustywallet` / `cli` / `keys` / `taproot` / `musig` / `frost` / `silent` `0.2.0`; `bloom` / `checker` / `coinjoin` / `descriptor` / `export` / `import` / `lightning` / `mempool` / `mnemonic` / `psbt` / `recovery` / `signer` `0.3.0`; `address` / `batch` / `electrum` / `hd` / `multisig` / `vanity` `0.4.0`; `tx` `0.5.0`).
+
 ### Added
 
 - **Unified SDK (`rustywallet`):** Exposed all 24 library sub-crates under granular feature flags and ergonomic meta-bundles (`core` default offline, `tx-suite`, `advanced`, `io`, `perf`, `network`, `full`, `full-network`); added unified `WalletNetwork` and high-level `Wallet` facade (`Wallet::generate`, `from_mnemonic`, `from_xprv`, `from_xpub` watch-only, `address`, `derive_range`, `descriptor`, `sign_message`, `sign_schnorr`, `verify_schnorr`).

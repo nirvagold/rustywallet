@@ -6,9 +6,9 @@ publish = false
 description = "End-to-end testnet4 proof: rustywallet-generated keys, faucet-funded UTXO, locally-built + signed sweep transaction, broadcast through our Electrum client, confirmed in a real block."
 
 [dependencies]
-rustywallet-electrum = { path = "../../crates/rustywallet-electrum", version = "0.3" }
-rustywallet-keys = { path = "../../crates/rustywallet-keys", version = "0.1" }
-rustywallet-address = { path = "../../crates/rustywallet-address", version = "0.3" }
-rustywallet-tx = { path = "../../crates/rustywallet-tx", version = "0.4" }
+rustywallet-electrum = { path = "../../crates/rustywallet-electrum", version = "0.4" }
+rustywallet-keys = { path = "../../crates/rustywallet-keys", version = "0.2" }
+rustywallet-address = { path = "../../crates/rustywallet-address", version = "0.4" }
+rustywallet-tx = { path = "../../crates/rustywallet-tx", version = "0.5" }
 hex = "0.4"
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "time"] }

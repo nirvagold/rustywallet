@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-mnemonic"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 authors = ["RustyWallet Contributors"]
@@ -14,7 +14,7 @@ keywords = ["bitcoin", "ethereum", "mnemonic", "bip39", "cryptocurrency"]
 categories = ["cryptography", "authentication"]
 
 [dependencies]
-rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
+rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
 sha2 = "0.10"
 pbkdf2 = "0.12"
 hmac = "0.12"

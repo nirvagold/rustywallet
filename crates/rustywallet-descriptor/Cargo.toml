@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-descriptor"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["rustywallet contributors"]
@@ -13,10 +13,10 @@ categories = ["cryptography::cryptocurrencies"]
 readme = "README.md"
 
 [dependencies]
-rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
-rustywallet-address = { path = "../rustywallet-address", version = "0.3" }
-rustywallet-hd = { path = "../rustywallet-hd", version = "0.3" }
-rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.1" }
+rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
+rustywallet-address = { path = "../rustywallet-address", version = "0.4" }
+rustywallet-hd = { path = "../rustywallet-hd", version = "0.4" }
+rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.2" }
 thiserror = "2"
 hex = "0.4"
 sha2 = "0.10"

@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-tx"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["NirvaGold"]
@@ -14,11 +14,11 @@ readme = "README.md"
 
 [dependencies]
 # Internal crates
-rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
-rustywallet-taproot = { version = "0.1", path = "../rustywallet-taproot" }
-rustywallet-musig = { version = "0.1", path = "../rustywallet-musig" }
-rustywallet-frost = { version = "0.1", path = "../rustywallet-frost" }
-rustywallet-silent = { version = "0.1", path = "../rustywallet-silent" }
+rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
+rustywallet-taproot = { version = "0.2", path = "../rustywallet-taproot" }
+rustywallet-musig = { version = "0.2", path = "../rustywallet-musig" }
+rustywallet-frost = { version = "0.2", path = "../rustywallet-frost" }
+rustywallet-silent = { version = "0.2", path = "../rustywallet-silent" }
 
 # Crypto
 sha2 = "0.10"

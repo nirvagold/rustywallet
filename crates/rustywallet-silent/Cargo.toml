@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-silent"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Rustywallet Contributors"]
@@ -13,7 +13,7 @@ categories = ["cryptography", "authentication"]
 readme = "README.md"
 
 [dependencies]
-rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
+rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
 secp256k1 = { version = "0.29", features = ["rand-std", "global-context"] }
 sha2 = "0.10"
 thiserror = "2"

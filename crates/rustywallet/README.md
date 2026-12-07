@@ -13,7 +13,7 @@ Add `rustywallet` to your `Cargo.toml` (default `core` features are fast, offlin
 
 ```toml
 [dependencies]
-rustywallet = "0.1"
+rustywallet = "0.2"
 ```
 
 ### High-Level `Wallet` Facade
@@ -52,13 +52,13 @@ Pick a meta-bundle or cherry-pick individual crates with `default-features = fal
 
 ```toml
 # Offline full Bitcoin stack (20 crates, zero tokio)
-rustywallet = { version = "0.1", features = ["full"] }
+rustywallet = { version = "0.2", features = ["full"] }
 
 # Everything including async Electrum, Mempool, Checker & Recovery (24 crates)
-rustywallet = { version = "0.1", features = ["full-network"] }
+rustywallet = { version = "0.2", features = ["full-network"] }
 
 # Minimal: keys + addresses only
-rustywallet = { version = "0.1", default-features = false, features = ["keys", "address"] }
+rustywallet = { version = "0.2", default-features = false, features = ["keys", "address"] }
 ```
 
 ### Meta-Bundles

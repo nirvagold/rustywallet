@@ -2,7 +2,7 @@
 name = "rustywallet-vanity"
 description = "Vanity address generator for Bitcoin and Ethereum"
 readme = "README.md"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -13,9 +13,9 @@ keywords = ["crypto", "bitcoin", "vanity", "address", "wallet"]
 categories = ["cryptography"]
 
 [dependencies]
-rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
-rustywallet-address = { path = "../rustywallet-address", version = "0.3" }
-rustywallet-batch = { path = "../rustywallet-batch", version = "0.3" }
+rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
+rustywallet-address = { path = "../rustywallet-address", version = "0.4" }
+rustywallet-batch = { path = "../rustywallet-batch", version = "0.4" }
 thiserror.workspace = true
 rayon = "1.10"
 regex = "1.11"

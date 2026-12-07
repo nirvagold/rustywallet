@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-signer"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,8 +14,8 @@ categories = ["cryptography", "authentication"]
 readme = "README.md"
 
 [dependencies]
-rustywallet-keys = { path = "../rustywallet-keys", version = "0.1" }
-rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.1" }
+rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
+rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.2" }
 secp256k1 = { version = "0.29", features = ["rand", "recovery"] }
 sha2 = "0.10"
 tiny-keccak = { version = "2.0", features = ["keccak"] }

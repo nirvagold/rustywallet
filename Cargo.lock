@@ -1726,7 +1726,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "rustywallet-address",
  "rustywallet-batch",
@@ -1758,7 +1758,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-address"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bech32",
  "bs58",
@@ -1774,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-batch"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bech32",
  "bs58",
@@ -1825,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-bloom"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "proptest",
 ]
@@ -1846,7 +1846,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-checker"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bs58",
  "hex",
@@ -1881,7 +1881,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-cli"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1900,7 +1900,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-coinjoin"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "hex",
  "proptest",
@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-descriptor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bech32",
  "bitcoin",
@@ -1934,7 +1934,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-electrum"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bitcoin",
  "hex",
@@ -1963,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-export"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes",
  "bs58",
@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-frost"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "proptest",
@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-hd"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bitcoin",
  "bs58",
@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-import"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes",
  "bs58",
@@ -2057,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-keys"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "bs58",
  "proptest",
@@ -2071,7 +2071,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-lightning"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "bech32",
  "hex",
@@ -2096,7 +2096,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-mempool"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -2115,7 +2115,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-mnemonic"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hex",
  "hmac",
@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-multisig"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bech32",
  "bitcoin",
@@ -2153,7 +2153,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-musig"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "hex",
  "proptest",
@@ -2167,7 +2167,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-psbt"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "bitcoin",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-recovery"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-signer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "bs58",
@@ -2243,7 +2243,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-silent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bech32",
  "hex",
@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-taproot"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bech32",
  "bitcoin",
@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-tx"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bech32",
  "bitcoin",
@@ -2303,7 +2303,7 @@ dependencies = [
 
 [[package]]
 name = "rustywallet-vanity"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proptest",
  "rayon",

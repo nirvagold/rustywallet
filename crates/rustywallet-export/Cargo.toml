@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-export"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version.workspace = true
 authors = ["NirvaGold"]
@@ -15,8 +15,8 @@ readme = "README.md"
 
 [dependencies]
 # Internal crates
-rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
-rustywallet-address = { version = "0.3", path = "../rustywallet-address" }
+rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
+rustywallet-address = { version = "0.4", path = "../rustywallet-address" }
 
 # Crypto (for BIP38)
 sha2 = "0.10"
@@ -34,7 +34,7 @@ serde_json = "1.0"
 thiserror = "2.0"
 
 [dev-dependencies]
-rustywallet-import = { version = "0.2", path = "../rustywallet-import" }
+rustywallet-import = { version = "0.3", path = "../rustywallet-import" }
 proptest = "1.0"
 
 [features]
