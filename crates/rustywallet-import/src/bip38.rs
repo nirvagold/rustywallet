@@ -3,10 +3,11 @@
 use crate::error::{ImportError, Result};
 use aes::cipher::{BlockDecrypt, KeyInit};
 use aes::Aes256;
-use rustywallet_address::{Network as AddrNetwork, P2PKHAddress};
+use ripemd::Ripemd160;
 use rustywallet_keys::prelude::PrivateKey;
 use scrypt::{scrypt, Params};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroize;
 
 /// Import a private key from BIP38 encrypted format.
 ///
@@ -14,7 +15,7 @@ use sha2::{Digest, Sha256};
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```rust,no_run
 /// use rustywallet_import::import_bip38;
 ///
 /// let encrypted = "6PRVWUbkzzsbcVac2qwfssoUJAN1Xhrg6bNk8J7Nzm5H7kxEbn2Nh2ZoGg";
@@ -116,22 +117,41 @@ pub fn import_bip38(encrypted: &str, password: &str) -> Result<PrivateKey> {
         decrypted[i + 16] = block2[i] ^ derived_half1[i + 16];
     }
 
+    // Zeroize intermediate key material
+    derived_key.zeroize();
+    block1.zeroize();
+    block2.zeroize();
+
     // Create private key
-    let private_key = PrivateKey::from_bytes(decrypted)
-        .map_err(|e| ImportError::DecryptionFailed(format!("Invalid key: {}", e)))?;
+    let private_key_res = PrivateKey::from_bytes(decrypted)
+        .map_err(|e| ImportError::DecryptionFailed(format!("Invalid key: {}", e)));
+    decrypted.zeroize();
+    let private_key = private_key_res?;
 
-    // Verify address hash
+    // Verify address hash according to the BIP38 compression flag
     let public_key = private_key.public_key();
-    let address = P2PKHAddress::from_public_key(&public_key, AddrNetwork::BitcoinMainnet)
-        .map_err(|e| ImportError::DecryptionFailed(format!("Address generation failed: {}", e)))?;
+    let pubkey_bytes: Vec<u8> = if compressed {
+        public_key.to_compressed().to_vec()
+    } else {
+        public_key.to_uncompressed().to_vec()
+    };
 
-    let addr_str = address.to_string();
+    let sha = Sha256::digest(&pubkey_bytes);
+    let mut ripemd = Ripemd160::new();
+    ripemd.update(sha);
+    let pubkey_hash = ripemd.finalize();
+
+    // Mainnet P2PKH Base58Check encoding: 0x00 || HASH160(pubkey) || checksum
+    let mut addr_payload = Vec::with_capacity(25);
+    addr_payload.push(0x00);
+    addr_payload.extend_from_slice(&pubkey_hash);
+    let check1 = Sha256::digest(&addr_payload);
+    let check2 = Sha256::digest(check1);
+    addr_payload.extend_from_slice(&check2[0..4]);
+    let addr_str = bs58::encode(addr_payload).into_string();
+
     let addr_hash1 = Sha256::digest(addr_str.as_bytes());
     let addr_hash2 = Sha256::digest(addr_hash1);
-
-    // Note: compressed flag affects address generation but we're using default (compressed)
-    // For full BIP38 support, we'd need to handle uncompressed addresses too
-    let _ = compressed; // Acknowledge the flag for now
 
     if &addr_hash2[0..4] != address_hash {
         return Err(ImportError::WrongPassword);
@@ -144,8 +164,7 @@ pub fn import_bip38(encrypted: &str, password: &str) -> Result<PrivateKey> {
 mod tests {
     use super::*;
 
-    // Note: BIP38 tests are slow due to scrypt
-    // Using known test vectors from BIP38 spec
+    // Official test vectors from BIP38 specification
 
     #[test]
     fn test_invalid_prefix() {
@@ -161,12 +180,26 @@ mod tests {
         assert!(matches!(result, Err(ImportError::InvalidBip38(_))));
     }
 
-    // Full BIP38 test vectors (slow, uncomment for thorough testing)
-    // #[test]
-    // fn test_bip38_no_compression() {
-    //     let encrypted = "6PRVWUbkzzsbcVac2qwfssoUJAN1Xhrg6bNk8J7Nzm5H7kxEbn2Nh2ZoGg";
-    //     let key = import_bip38(encrypted, "TestingOneTwoThree").unwrap();
-    //     let expected = "cbf4b9f70470856bb4f40f80b87edb90865997ffee6df315ab166d713af433a5";
-    //     assert_eq!(hex::encode(key.as_bytes()), expected);
-    // }
+    #[test]
+    fn test_bip38_no_compression() {
+        let encrypted = "6PRVWUbkzzsbcVac2qwfssoUJAN1Xhrg6bNk8J7Nzm5H7kxEbn2Nh2ZoGg";
+        let key = import_bip38(encrypted, "TestingOneTwoThree").unwrap();
+        let expected = "cbf4b9f70470856bb4f40f80b87edb90865997ffee6df315ab166d713af433a5";
+        assert_eq!(key.to_hex(), expected);
+    }
+
+    #[test]
+    fn test_bip38_compressed() {
+        let encrypted = "6PYNKZ1EAgYgmQfmNVamxyXVWHzK5s6DGhwP4J5o44cvXdoY7sRzhtpUeo";
+        let key = import_bip38(encrypted, "TestingOneTwoThree").unwrap();
+        let expected = "cbf4b9f70470856bb4f40f80b87edb90865997ffee6df315ab166d713af433a5";
+        assert_eq!(key.to_hex(), expected);
+    }
+
+    #[test]
+    fn test_bip38_wrong_password() {
+        let encrypted = "6PRVWUbkzzsbcVac2qwfssoUJAN1Xhrg6bNk8J7Nzm5H7kxEbn2Nh2ZoGg";
+        let result = import_bip38(encrypted, "WrongPassword");
+        assert!(matches!(result, Err(ImportError::WrongPassword)));
+    }
 }

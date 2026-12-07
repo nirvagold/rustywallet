@@ -1,21 +1,38 @@
 [package]
 name = "rustywallet-cli"
 version = "0.1.2"
-edition = "2021"
-description = "Command-line tool for cryptocurrency wallet operations"
-license = "MIT"
-repository = "https://github.com/pfrfrfr/rustywallet"
-keywords = ["cryptocurrency", "wallet", "bitcoin", "ethereum", "cli"]
-categories = ["command-line-utilities", "cryptography"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+documentation = "https://docs.rs/rustywallet-cli"
+description = "Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI — keys, BIP39/32/84/86/85, descriptors, PSBT, tx inspector, Schnorr, Lightning, vanity, Electrum & Mempool"
+keywords = ["bitcoin", "wallet", "cli", "taproot", "psbt"]
+categories = ["command-line-utilities", "cryptography::cryptocurrencies"]
 readme = "README.md"
 
 [[bin]]
 name = "rustywallet"
 path = "src/main.rs"
+doc = false
+
+[features]
+default = ["network"]
+network = ["rustywallet/electrum", "rustywallet/mempool", "dep:tokio"]
 
 [dependencies]
-rustywallet = { version = "0.1", path = "../rustywallet" }
+rustywallet = { version = "0.1", path = "../rustywallet", default-features = false, features = ["core", "tx-suite", "io", "vanity", "lightning", "silent"] }
 clap = { version = "4", features = ["derive"] }
 anyhow = "1.0"
 colored = "2"
 hex = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+ripemd = "0.1"
+base64 = "0.22"
+bs58 = "0.5"
+bech32 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }

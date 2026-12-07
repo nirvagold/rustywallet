@@ -437,7 +437,7 @@ fn bsgs_worker(
 
         // Update progress
         let count = counter.fetch_add(1, Ordering::Relaxed);
-        if count.is_multiple_of(500_000) {
+        if count % 500_000 == 0 {
             let progress = (count as f64 / total_giants as f64) * 100.0;
             print!(
                 "\r  Giant steps: {} / {} ({:.4}%)   ",

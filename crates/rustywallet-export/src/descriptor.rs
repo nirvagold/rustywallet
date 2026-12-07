@@ -326,10 +326,14 @@ fn is_valid_pubkey_hex(s: &str) -> bool {
 // Checksum implementation (BIP380)
 // ============================================================================
 
-/// Character set for descriptor checksum (same as bech32)
+/// BIP380 allowed input character set (95 characters, 3 groups of 32/32/31).
+const INPUT_CHARSET: &str =
+    "0123456789()[],'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#\"\\ ";
+
+/// Character set for descriptor checksum (same as bech32).
 const CHECKSUM_CHARSET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
-/// Generator coefficients for the checksum polynomial
+/// Generator coefficients for the BIP380 checksum polynomial.
 const GENERATOR: [u64; 5] = [
     0xf5dee51989,
     0xa9fdca3312,
@@ -338,62 +342,61 @@ const GENERATOR: [u64; 5] = [
     0x644d626ffd,
 ];
 
-/// Compute the polymod for the checksum
-fn polymod(values: &[u8]) -> u64 {
-    let mut c: u64 = 1;
-    for v in values {
-        let c0 = (c >> 35) as u8;
-        c = ((c & 0x7ffffffff) << 5) ^ (*v as u64);
-        for (i, gen) in GENERATOR.iter().enumerate() {
-            if (c0 >> i) & 1 != 0 {
-                c ^= gen;
-            }
+/// Advance the BIP380 polymod accumulator by one 5-bit symbol.
+fn polymod_step(mut c: u64, val: u8) -> u64 {
+    let c0 = (c >> 35) as u8;
+    c = ((c & 0x7ffffffff) << 5) ^ (val as u64);
+    for (i, gen) in GENERATOR.iter().enumerate() {
+        if (c0 >> i) & 1 != 0 {
+            c ^= gen;
         }
     }
     c
 }
 
-/// Convert descriptor string to checksum input values
-fn descriptor_to_values(desc: &str) -> Vec<u8> {
-    let mut values = Vec::new();
+/// Compute the BIP380 checksum for a descriptor string (without existing checksum).
+pub fn compute_checksum(descriptor: &str) -> String {
+    let mut c: u64 = 1;
+    let mut cls: u8 = 0;
+    let mut clscount: u8 = 0;
 
-    for c in desc.chars() {
-        let cp = c as u32;
-        if cp > 127 {
-            // Non-ASCII character
-            values.push((cp >> 8) as u8);
-            values.push((cp & 0xff) as u8);
-        } else {
-            values.push(cp as u8 & 31);
-            values.push(cp as u8 >> 5);
+    for ch in descriptor.chars() {
+        let Some(pos) = INPUT_CHARSET.find(ch) else {
+            return String::new();
+        };
+        c = polymod_step(c, (pos & 31) as u8);
+        cls = cls * 3 + (pos >> 5) as u8;
+        clscount += 1;
+        if clscount == 3 {
+            c = polymod_step(c, cls);
+            cls = 0;
+            clscount = 0;
         }
     }
 
-    values
-}
+    if clscount > 0 {
+        c = polymod_step(c, cls);
+    }
 
-/// Compute the checksum for a descriptor string (without existing checksum)
-pub fn compute_checksum(descriptor: &str) -> String {
-    let mut values = descriptor_to_values(descriptor);
-
-    // Append 8 zeros for checksum computation
-    values.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
-
-    let plm = polymod(&values) ^ 1;
+    for _ in 0..8 {
+        c = polymod_step(c, 0);
+    }
+    c ^= 1;
 
     let mut checksum = String::with_capacity(8);
     for i in 0..8 {
-        let idx = ((plm >> (5 * (7 - i))) & 31) as usize;
+        let idx = ((c >> (5 * (7 - i))) & 31) as usize;
         checksum.push(CHECKSUM_CHARSET[idx] as char);
     }
 
     checksum
 }
 
-/// Add checksum to a descriptor string
+/// Add BIP380 checksum to a descriptor string.
 pub fn add_checksum(descriptor: &str) -> String {
-    let checksum = compute_checksum(descriptor);
-    format!("{}#{}", descriptor, checksum)
+    let stripped = descriptor.rsplit_once('#').map_or(descriptor, |(d, _)| d);
+    let checksum = compute_checksum(stripped);
+    format!("{}#{}", stripped, checksum)
 }
 
 #[cfg(test)]

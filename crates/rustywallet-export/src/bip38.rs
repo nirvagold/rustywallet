@@ -14,8 +14,8 @@ use sha2::{Digest, Sha256};
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// use rustywallet_export::{export_bip38, Network};
+/// ```rust,no_run
+/// use rustywallet_export::export_bip38;
 /// use rustywallet_keys::prelude::PrivateKey;
 ///
 /// let key = PrivateKey::random();

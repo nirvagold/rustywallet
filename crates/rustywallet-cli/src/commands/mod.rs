@@ -1,6 +1,15 @@
 pub mod address;
+pub mod completions;
+pub mod descriptor;
 pub mod generate;
 pub mod hd;
+pub mod io;
+pub mod lightning;
 pub mod mnemonic;
+#[cfg(feature = "network")]
+pub mod network;
+pub mod psbt;
 pub mod sign;
+pub mod tx;
+pub mod vanity;
 pub mod verify;

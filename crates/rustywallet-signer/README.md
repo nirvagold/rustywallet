@@ -3,7 +3,7 @@
 [![Crates.io](https://img.shields.io/crates/v/rustywallet-signer.svg)](https://crates.io/crates/rustywallet-signer)
 [![Documentation](https://docs.rs/rustywallet-signer/badge.svg)](https://docs.rs/rustywallet-signer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Build Status](https://github.com/rustywallet/rustywallet-signer/workflows/CI/badge.svg)](https://github.com/rustywallet/rustywallet-signer/actions)
+[![CI](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg)](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml)
 
 ECDSA and Schnorr message signing and verification for Bitcoin and Ethereum using secp256k1.
 

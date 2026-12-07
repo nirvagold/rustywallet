@@ -2,6 +2,7 @@
 name = "rustywallet-bech32-demo"
 version = "0.2.0"
 edition = "2021"
+publish = false
 description = "Bech32 address checker - P2WPKH (bc1q) and P2TR (bc1p) only - SIMD optimized"
 
 [dependencies]

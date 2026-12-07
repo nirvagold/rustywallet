@@ -2,9 +2,12 @@
 name = "rustywallet-signer"
 version = "0.2.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
+documentation = "https://docs.rs/rustywallet-signer"
 description = "ECDSA and Schnorr message signing and verification for Bitcoin and Ethereum"
 keywords = ["crypto", "bitcoin", "ethereum", "signature", "schnorr"]
 categories = ["cryptography", "authentication"]

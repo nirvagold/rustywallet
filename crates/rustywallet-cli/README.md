@@ -1,225 +1,163 @@
 # rustywallet-cli
 
 [![Crates.io](https://img.shields.io/crates/v/rustywallet-cli.svg)](https://crates.io/crates/rustywallet-cli)
+[![CI](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg)](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Rust](https://img.shields.io/badge/rust-1.70+-blue.svg)](https://www.rust-lang.org)
 
-A secure, cross-platform command-line tool for cryptocurrency wallet operations supporting Bitcoin, Ethereum, and other blockchain networks.
-
-## Features
-
-- **Private Key Generation**: Generate cryptographically secure private keys in hex or WIF format
-- **Mnemonic Support**: Create and validate BIP39 mnemonic phrases (12/15/18/21/24 words)
-- **HD Wallet Derivation**: Hierarchical deterministic wallet support with custom derivation paths
-- **Multi-Chain Address Generation**: Support for Bitcoin (Legacy, SegWit, Taproot) and Ethereum addresses
-- **Message Signing**: Sign messages using Bitcoin (BIP-137) and Ethereum (EIP-191) standards
-- **Signature Verification**: Verify message signatures for both Bitcoin and Ethereum
-- **Cross-Platform**: Works on Linux, macOS, and Windows
-- **Secure**: No network connections, all operations performed locally
+A fast, zero-panic Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI built on the `rustywallet` ecosystem. Every subcommand supports clean human output and machine-readable `--json`, safe secret input via stdin (`-`) or environment variables, and script-friendly exit codes.
 
 ## Installation
 
 ### From Crates.io
 
 ```bash
+# Full CLI (offline tools + Electrum & Mempool.space clients)
 cargo install rustywallet-cli
+
+# Strictly air-gapped / offline-only build (zero tokio/networking dependencies)
+cargo install rustywallet-cli --no-default-features
 ```
 
 ### From Source
 
 ```bash
-git clone https://github.com/username/rustywallet-cli
-cd rustywallet-cli
-cargo install --path .
+git clone https://github.com/nirvagold/rustywallet
+cd rustywallet
+cargo install --path crates/rustywallet-cli
 ```
 
-## Commands
+## Global Flags & Safe Secret Input
 
-### `generate` - Generate Private Keys
+- `--json` — Emit clean JSON to `stdout` (disables ANSI colors and warning banners)
+- `--no-color` — Disable ANSI color codes (also honors `NO_COLOR`)
+- Pass `-` to `--key`, `--mnemonic`, `--xprv`, `--xpub`, `--passphrase`, or positional inputs to read from `stdin`, or set `RUSTYWALLET_KEY`, `RUSTYWALLET_MNEMONIC`, `RUSTYWALLET_PASSPHRASE`, or `RUSTYWALLET_PASSWORD` to keep secrets out of shell history.
 
-Generate cryptographically secure private keys.
+## Command Reference
+
+### Key & Mnemonic Operations
 
 ```bash
-# Generate private key in hex format (default)
-rustywallet generate
+# Generate random private key (aliases: generate, keygen)
+rustywallet keygen --format all --network mainnet
+rustywallet generate --format wif --count 3 --json
 
-# Generate private key in WIF format for mainnet
-rustywallet generate --format wif --network mainnet
-
-# Generate private key in WIF format for testnet
-rustywallet generate --format wif --network testnet
+# Generate & validate BIP39 mnemonics (exits 1 on invalid)
+rustywallet mnemonic --words 24 --show-seed
+echo "abandon ... about" | rustywallet mnemonic --validate -
 ```
 
-**Options:**
-- `--format`: Output format (`hex` or `wif`, default: `hex`)
-- `--network`: Network for WIF format (`mainnet` or `testnet`, default: `mainnet`)
-
-### `mnemonic` - Mnemonic Operations
-
-Generate and validate BIP39 mnemonic phrases.
+### Address Derivation & Inspection
 
 ```bash
-# Generate 12-word mnemonic (default)
-rustywallet mnemonic
+# Derive legacy, segwit, taproot, ethereum, or all addresses at once
+rustywallet address derive --key - --type all <<< "$RUSTYWALLET_KEY"
 
-# Generate 24-word mnemonic
-rustywallet mnemonic --words 24
-
-# Generate mnemonic and show seed
-rustywallet mnemonic --words 12 --show-seed
-
-# Validate existing mnemonic
-rustywallet mnemonic --validate "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
-
-# Generate with custom entropy length
-rustywallet mnemonic --words 15
+# Validate & inspect P2PKH, P2SH, P2WPKH, P2WSH, P2TR, Silent Payment, or Ethereum addresses
+# Outputs network, type, witness version, payload, scriptPubKey & Electrum scripthash
+rustywallet address inspect bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4 --json
 ```
 
-**Options:**
-- `--words`: Number of words (12, 15, 18, 21, 24, default: `12`)
-- `--show-seed`: Display the seed along with mnemonic
-- `--validate`: Validate an existing mnemonic phrase
-
-### `address` - Derive Addresses
-
-Derive cryptocurrency addresses from private keys.
+### HD Wallets (`BIP32 / 44 / 84 / 86 / 85` + Watch-Only `xpub`)
 
 ```bash
-# Generate SegWit address (default)
-rustywallet address --key a1b2c3d4e5f6...
+# Automatic BIP84/BIP86 path matching --address-type, batch derivation & descriptor export
+rustywallet hd --mnemonic - --address-type taproot --count 5 --show-xpub
 
-# Generate Legacy P2PKH address
-rustywallet address --key a1b2c3d4e5f6... --type legacy
+# Watch-only derivation from an account xpub/tpub
+rustywallet hd --xpub xpub6... --address-type segwit --count 10 --json
 
-# Generate Taproot address
-rustywallet address --key a1b2c3d4e5f6... --type taproot
-
-# Generate Ethereum address
-rustywallet address --key a1b2c3d4e5f6... --type ethereum
-
-# Specify network for Bitcoin addresses
-rustywallet address --key a1b2c3d4e5f6... --type segwit --network testnet
+# BIP85 deterministic child mnemonic derivation
+rustywallet hd --mnemonic - --bip85 0 --bip85-words 12
 ```
 
-**Options:**
-- `--key`: Private key in hex format (required)
-- `--type`: Address type (`legacy`, `segwit`, `taproot`, `ethereum`, default: `segwit`)
-- `--network`: Network (`mainnet` or `testnet`, default: `mainnet`)
-
-### `hd` - HD Wallet Derivation
-
-Hierarchical deterministic wallet operations using BIP32/BIP44 standards.
+### Signing & Verification (BIP-137, EIP-191, Raw ECDSA, BIP340 Schnorr)
 
 ```bash
-# Default BIP44 Bitcoin path (m/44'/0'/0'/0/0)
-rustywallet hd --mnemonic "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+# Sign Bitcoin BIP-137, Ethereum EIP-191, raw ECDSA, or BIP340 Schnorr
+rustywallet sign --key - --message "Hello Bitcoin" --format bitcoin
+rustywallet sign --key - --message "Taproot msg" --format schnorr --hash --json
 
-# Custom derivation path for Ethereum
-rustywallet hd --mnemonic "abandon..." --path "m/44'/60'/0'/0/0" --address-type ethereum
-
-# With passphrase protection
-rustywallet hd --mnemonic "abandon..." --passphrase "secret123"
-
-# Generate multiple addresses
-rustywallet hd --mnemonic "abandon..." --count 5
-
-# Testnet derivation
-rustywallet hd --mnemonic "abandon..." --network testnet
+# Verify signatures (exits 0 if valid, 1 if invalid; supports P2PKH, P2WPKH, ETH, pubkey & x-only)
+rustywallet verify --address bc1q... --message "Hello Bitcoin" --signature "<sig>" --format bitcoin
+rustywallet verify --address <xonly-hex> --message "Taproot msg" --signature "<sig>" --format schnorr --hash
 ```
 
-**Options:**
-- `--mnemonic`: BIP39 mnemonic phrase (required)
-- `--path`: Derivation path (default: `m/44'/0'/0'/0/0`)
-- `--address-type`: Address type (`legacy`, `segwit`, `taproot`, `ethereum`, default: `segwit`)
-- `--passphrase`: Optional passphrase for seed generation
-- `--count`: Number of addresses to generate (default: `1`)
-- `--network`: Network (`mainnet` or `testnet`, default: `mainnet`)
-
-### `sign` - Sign Messages
-
-Sign messages using private keys with different signing standards.
+### Output Descriptors (`BIP380-386`)
 
 ```bash
-# Bitcoin message signing (BIP-137)
-rustywallet sign --key a1b2c3d4e5f6... --message "Hello Bitcoin" --format bitcoin
-
-# Ethereum personal_sign (EIP-191)
-rustywallet sign --key a1b2c3d4e5f6... --message "Hello Ethereum" --format ethereum
-
-# Sign with specific address type for Bitcoin
-rustywallet sign --key a1b2c3d4e5f6... --message "Hello" --format bitcoin --address-type legacy
+rustywallet descriptor inspect "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)"
+rustywallet descriptor derive "wpkh(xpub.../0/*)" --start 0 --count 10 --json
+rustywallet descriptor checksum "tr(xpub.../0/*)"
 ```
 
-**Options:**
-- `--key`: Private key in hex format (required)
-- `--message`: Message to sign (required)
-- `--format`: Signing format (`bitcoin` or `ethereum`, required)
-- `--address-type`: Bitcoin address type for signature (`legacy`, `segwit`, `taproot`, default: `segwit`)
-
-### `verify` - Verify Signatures
-
-Verify message signatures against addresses.
+### Raw Transactions & Fee Estimation
 
 ```bash
-# Verify Bitcoin signature
-rustywallet verify --address 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa --message "Hello Bitcoin" --signature "base64signature..." --format bitcoin
+# Decode any legacy or SegWit raw transaction hex (txid, wtxid, vsize, RBF, inputs, outputs, addresses)
+rustywallet tx inspect <raw_tx_hex> --json
 
-# Verify Ethereum signature
-rustywallet verify --address 0x742d35Cc6634C0532925a3b8D4C9db96590c4 --message "Hello Ethereum" --signature "0x1234..." --format ethereum
+# Estimate vsize, weight, fee & dust threshold
+rustywallet tx fee --inputs 2 --outputs 2 --input-type p2tr --output-type p2tr --rate 15 --check-dust 330
 ```
 
-**Options:**
-- `--address`: Address to verify against (required)
-- `--message`: Original message that was signed (required)
-- `--signature`: Signature to verify (required)
-- `--format`: Signature format (`bitcoin` or `ethereum`, required)
-
-## Examples
-
-### Complete Workflow Example
+### PSBT (`BIP174 / BIP370`)
 
 ```bash
-# 1. Generate a mnemonic
-rustywallet mnemonic --words 12
-# Output: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
-
-# 2. Derive HD wallet addresses
-rustywallet hd --mnemonic "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" --count 3
-
-# 3. Generate a standalone private key
-rustywallet generate --format hex
-
-# 4. Get address from private key
-rustywallet address --key a1b2c3d4e5f6789... --type segwit
-
-# 5. Sign a message
-rustywallet sign --key a1b2c3d4e5f6789... --message "Hello World" --format bitcoin
-
-# 6. Verify the signature
-rustywallet verify --address bc1q... --message "Hello World" --signature "signature..." --format bitcoin
+rustywallet psbt inspect <psbt_base64_or_hex> --json
+rustywallet psbt combine <psbt_signer1> <psbt_signer2>
+rustywallet psbt finalize <signed_psbt>
+rustywallet psbt extract <finalized_psbt>
 ```
 
-### Cross-Chain Operations
+### Vanity Address Search & Difficulty Estimator
 
 ```bash
-# Bitcoin operations
-rustywallet generate --format wif --network mainnet
-rustywallet address --key <key> --type taproot
-rustywallet sign --key <key> --message "Bitcoin message" --format bitcoin
+# Estimate difficulty and expected search time without searching
+rustywallet vanity --pattern 1BTC --type legacy --estimate-only
 
-# Ethereum operations  
-rustywallet hd --mnemonic "..." --path "m/44'/60'/0'/0/0" --address-type ethereum
-rustywallet sign --key <key> --message "Ethereum message" --format ethereum
+# Multi-threaded search across multiple prefixes
+rustywallet vanity --pattern 1Love --pattern 1BTC --case-insensitive --threads 8
 ```
 
-## Security Notes
+### Lightning Network (`BOLT11 / BOLT12 / Preimages`)
 
-- All operations are performed locally without network connections
-- Private keys and mnemonics are never stored or transmitted
-- Use secure random number generation for all cryptographic operations
-- Always verify addresses and signatures before using in production
-- Store mnemonics and private keys securely
+```bash
+rustywallet lightning invoice lnbc1... --json
+rustywallet lightning offer lno1... --json
+rustywallet lightning preimage --json
+```
+
+### Universal Import & Export
+
+```bash
+# Auto-detect WIF, hex, mini-key, BIP38, mnemonic, descriptor, or Sparrow/Electrum/Bitcoin Core JSON
+rustywallet import --file sparrow-wallet.json --json
+rustywallet export --key - --format bip21 --address-type segwit --amount 0.01 --label "Coffee"
+rustywallet export --key - --format paper --address-type taproot
+```
+
+### Live Blockchain Queries (`electrum` & `mempool`, enabled by default `network` feature)
+
+```bash
+rustywallet electrum balance bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4 --json
+rustywallet electrum utxo bc1q...
+rustywallet electrum fees --blocks 3
+rustywallet electrum broadcast <raw_tx_hex>
+
+rustywallet mempool fees --network mainnet --json
+rustywallet mempool address bc1q... --network testnet4
+rustywallet mempool height --network signet
+```
+
+### Shell Completions
+
+```bash
+rustywallet completions bash > ~/.local/share/bash-completion/completions/rustywallet
+rustywallet completions zsh > ~/.zfunc/_rustywallet
+rustywallet completions fish > ~/.config/fish/completions/rustywallet.fish
+rustywallet completions powershell > rustywallet.ps1
+```
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Licensed under the MIT License. See [LICENSE](../../LICENSE) for details.

@@ -2,10 +2,12 @@
 name = "rustywallet-import"
 version = "0.2.0"
 edition = "2021"
+rust-version.workspace = true
 authors = ["NirvaGold"]
 description = "Import private keys from various wallet formats (WIF, hex, mnemonic, BIP38, mini key, descriptors)"
 license = "MIT"
-repository = "https://github.com/nirvagold/rustywallet"
+repository.workspace = true
+homepage.workspace = true
 documentation = "https://docs.rs/rustywallet-import"
 keywords = ["bitcoin", "wallet", "import", "cryptocurrency", "descriptor"]
 categories = ["cryptography::cryptocurrencies"]
@@ -21,6 +23,7 @@ rustywallet-descriptor = { version = "0.2", path = "../rustywallet-descriptor" }
 
 # Crypto
 sha2 = "0.10"
+ripemd = "0.1"
 aes = "0.8"
 scrypt = "0.11"
 

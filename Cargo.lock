@@ -1690,11 +1690,31 @@ name = "rustywallet"
 version = "0.1.3"
 dependencies = [
  "rustywallet-address",
+ "rustywallet-batch",
+ "rustywallet-bloom",
+ "rustywallet-checker",
+ "rustywallet-coinjoin",
+ "rustywallet-descriptor",
+ "rustywallet-electrum",
+ "rustywallet-export",
+ "rustywallet-frost",
  "rustywallet-hd",
+ "rustywallet-import",
  "rustywallet-keys",
+ "rustywallet-lightning",
+ "rustywallet-mempool",
  "rustywallet-mnemonic",
+ "rustywallet-multisig",
+ "rustywallet-musig",
+ "rustywallet-psbt",
+ "rustywallet-recovery",
  "rustywallet-signer",
+ "rustywallet-silent",
+ "rustywallet-taproot",
+ "rustywallet-tx",
+ "rustywallet-vanity",
  "sha2",
+ "thiserror",
 ]
 
 [[package]]
@@ -1707,6 +1727,7 @@ dependencies = [
  "proptest",
  "ripemd",
  "rustywallet-keys",
+ "secp256k1",
  "sha2",
  "thiserror",
  "tiny-keccak",
@@ -1716,18 +1737,24 @@ dependencies = [
 name = "rustywallet-batch"
 version = "0.3.0"
 dependencies = [
+ "bech32",
+ "bs58",
+ "k256",
  "memmap2",
  "proptest",
  "rand 0.8.5",
  "rand_chacha 0.3.1",
  "rayon",
+ "ripemd",
  "rustywallet-address",
  "rustywallet-keys",
  "secp256k1",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
+ "zeroize",
 ]
 
 [[package]]
@@ -1818,10 +1845,18 @@ name = "rustywallet-cli"
 version = "0.1.2"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "bech32",
+ "bs58",
  "clap",
  "colored",
  "hex",
+ "ripemd",
  "rustywallet",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]
@@ -1830,6 +1865,7 @@ version = "0.2.1"
 dependencies = [
  "hex",
  "proptest",
+ "rand 0.8.5",
  "rustywallet-keys",
  "rustywallet-psbt",
  "secp256k1",
@@ -1843,6 +1879,7 @@ name = "rustywallet-descriptor"
 version = "0.2.0"
 dependencies = [
  "bech32",
+ "bitcoin",
  "bs58",
  "hex",
  "proptest",
@@ -1874,6 +1911,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
@@ -1928,6 +1966,7 @@ dependencies = [
 name = "rustywallet-hd"
 version = "0.3.0"
 dependencies = [
+ "bitcoin",
  "bs58",
  "getrandom 0.2.16",
  "hex",
@@ -1950,6 +1989,7 @@ dependencies = [
  "bs58",
  "hex",
  "proptest",
+ "ripemd",
  "rustywallet-address",
  "rustywallet-descriptor",
  "rustywallet-hd",
@@ -1985,6 +2025,7 @@ dependencies = [
  "rand 0.8.5",
  "secp256k1",
  "sha2",
+ "subtle",
  "thiserror",
  "zeroize",
 ]
@@ -2000,6 +2041,7 @@ dependencies = [
  "secp256k1",
  "sha2",
  "thiserror",
+ "zeroize",
 ]
 
 [[package]]
@@ -2052,12 +2094,19 @@ name = "rustywallet-multisig"
 version = "0.3.0"
 dependencies = [
  "bech32",
+ "bitcoin",
  "bs58",
+ "hex",
  "proptest",
+ "rand 0.8.5",
  "ripemd",
  "rustywallet-frost",
  "rustywallet-keys",
+ "rustywallet-musig",
+ "rustywallet-taproot",
  "secp256k1",
+ "serde",
+ "serde_json",
  "sha2",
  "thiserror",
  "zeroize",
@@ -2082,12 +2131,14 @@ name = "rustywallet-psbt"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "bitcoin",
  "hex",
  "proptest",
  "ripemd",
  "rustywallet-frost",
  "rustywallet-keys",
  "rustywallet-musig",
+ "rustywallet-taproot",
  "secp256k1",
  "sha2",
  "thiserror",
@@ -2156,11 +2207,13 @@ name = "rustywallet-silent"
 version = "0.1.0"
 dependencies = [
  "bech32",
+ "hex",
  "proptest",
  "rustywallet-keys",
  "secp256k1",
  "sha2",
  "thiserror",
+ "zeroize",
 ]
 
 [[package]]
@@ -2168,6 +2221,7 @@ name = "rustywallet-taproot"
 version = "0.1.0"
 dependencies = [
  "bech32",
+ "bitcoin",
  "hex",
  "proptest",
  "secp256k1",
@@ -2191,7 +2245,10 @@ dependencies = [
 name = "rustywallet-tx"
 version = "0.4.0"
 dependencies = [
+ "bech32",
+ "bitcoin",
  "bs58",
+ "hex",
  "proptest",
  "rand 0.8.5",
  "ripemd",

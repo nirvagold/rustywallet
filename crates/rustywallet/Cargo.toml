@@ -2,29 +2,94 @@
 name = "rustywallet"
 version = "0.1.3"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Cryptocurrency wallet utilities for Rust - keys, addresses, mnemonics, HD wallets, and signing"
-keywords = ["crypto", "wallet", "bitcoin", "ethereum", "blockchain"]
-categories = ["cryptography", "authentication"]
+documentation = "https://docs.rs/rustywallet"
+description = "Modular Bitcoin & cryptocurrency wallet SDK for Rust — keys, addresses, BIP39/32/85, Taproot, MuSig2, FROST, PSBT, Descriptors, Silent Payments, Lightning & Electrum"
+keywords = ["bitcoin", "wallet", "taproot", "psbt", "cryptography"]
+categories = ["cryptography::cryptocurrencies", "cryptography"]
 readme = "README.md"
 
 [features]
-default = ["full"]
-full = ["keys", "address", "mnemonic", "hd", "signer"]
+# Default stays fast & offline (zero async/tokio runtime pulled in)
+default = ["core"]
+
+# Ergonomic meta-bundles
+core = ["keys", "address", "mnemonic", "hd", "signer"]
+tx-suite = ["tx", "psbt", "descriptor", "taproot"]
+advanced = ["musig", "frost", "multisig", "silent", "lightning", "coinjoin"]
+io = ["import", "export"]
+perf = ["batch", "vanity", "bloom"]
+network = ["electrum", "mempool", "checker", "recovery"]
+full = ["core", "tx-suite", "advanced", "io", "perf"]
+full-network = ["full", "network"]
+
+# Individual library crate features (all 24 library sub-crates)
 keys = ["dep:rustywallet-keys"]
 address = ["dep:rustywallet-address", "keys"]
-mnemonic = ["dep:rustywallet-mnemonic"]
-hd = ["dep:rustywallet-hd", "keys"]
+mnemonic = ["dep:rustywallet-mnemonic", "keys"]
+hd = ["dep:rustywallet-hd", "keys", "mnemonic"]
 signer = ["dep:rustywallet-signer", "keys"]
+tx = ["dep:rustywallet-tx", "keys"]
+psbt = ["dep:rustywallet-psbt", "keys"]
+taproot = ["dep:rustywallet-taproot"]
+musig = ["dep:rustywallet-musig", "keys"]
+frost = ["dep:rustywallet-frost"]
+multisig = ["dep:rustywallet-multisig", "keys"]
+descriptor = ["dep:rustywallet-descriptor", "keys", "address", "hd", "taproot"]
+silent = ["dep:rustywallet-silent", "keys"]
+lightning = ["dep:rustywallet-lightning"]
+coinjoin = ["dep:rustywallet-coinjoin", "keys", "psbt"]
+import = ["dep:rustywallet-import", "keys", "address", "mnemonic", "hd", "descriptor"]
+export = ["dep:rustywallet-export", "keys", "address", "import"]
+batch = ["dep:rustywallet-batch", "keys", "address"]
+vanity = ["dep:rustywallet-vanity", "keys", "address", "batch"]
+bloom = ["dep:rustywallet-bloom"]
+electrum = ["dep:rustywallet-electrum", "keys", "silent"]
+mempool = ["dep:rustywallet-mempool"]
+checker = ["dep:rustywallet-checker"]
+recovery = ["dep:rustywallet-recovery", "keys", "address", "hd", "mnemonic", "electrum", "descriptor"]
 
 [dependencies]
+thiserror.workspace = true
+
+# Core offline wallet crates
 rustywallet-keys = { path = "../rustywallet-keys", version = "0.1", optional = true }
 rustywallet-address = { path = "../rustywallet-address", version = "0.3", optional = true }
 rustywallet-mnemonic = { path = "../rustywallet-mnemonic", version = "0.2", optional = true }
 rustywallet-hd = { path = "../rustywallet-hd", version = "0.3", optional = true }
 rustywallet-signer = { path = "../rustywallet-signer", version = "0.2", optional = true }
+
+# Transaction, PSBT, Descriptor & Taproot suite
+rustywallet-tx = { path = "../rustywallet-tx", version = "0.4", optional = true }
+rustywallet-psbt = { path = "../rustywallet-psbt", version = "0.2", optional = true }
+rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.1", optional = true }
+rustywallet-descriptor = { path = "../rustywallet-descriptor", version = "0.2", optional = true }
+
+# Advanced cryptographic & privacy protocols
+rustywallet-musig = { path = "../rustywallet-musig", version = "0.1", optional = true }
+rustywallet-frost = { path = "../rustywallet-frost", version = "0.1", optional = true }
+rustywallet-multisig = { path = "../rustywallet-multisig", version = "0.3", optional = true }
+rustywallet-silent = { path = "../rustywallet-silent", version = "0.1", optional = true }
+rustywallet-lightning = { path = "../rustywallet-lightning", version = "0.2", optional = true }
+rustywallet-coinjoin = { path = "../rustywallet-coinjoin", version = "0.2", optional = true }
+
+# Import / Export
+rustywallet-import = { path = "../rustywallet-import", version = "0.2", optional = true }
+rustywallet-export = { path = "../rustywallet-export", version = "0.2", optional = true }
+
+# High-throughput utilities
+rustywallet-batch = { path = "../rustywallet-batch", version = "0.3", optional = true }
+rustywallet-vanity = { path = "../rustywallet-vanity", version = "0.3", optional = true }
+rustywallet-bloom = { path = "../rustywallet-bloom", version = "0.2", optional = true }
+
+# Async network & blockchain backends (tokio)
+rustywallet-electrum = { path = "../rustywallet-electrum", version = "0.3", optional = true }
+rustywallet-mempool = { path = "../rustywallet-mempool", version = "0.2", optional = true }
+rustywallet-checker = { path = "../rustywallet-checker", version = "0.2", optional = true }
+rustywallet-recovery = { path = "../rustywallet-recovery", version = "0.2", optional = true }
 
 [dev-dependencies]
 sha2 = "0.10"

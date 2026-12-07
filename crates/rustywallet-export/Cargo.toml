@@ -2,10 +2,12 @@
 name = "rustywallet-export"
 version = "0.2.0"
 edition = "2021"
+rust-version.workspace = true
 authors = ["NirvaGold"]
 description = "Export private keys to various formats (WIF, hex, JSON, CSV, BIP38, paper wallet, descriptors)"
 license = "MIT"
-repository = "https://github.com/nirvagold/rustywallet"
+repository.workspace = true
+homepage.workspace = true
 documentation = "https://docs.rs/rustywallet-export"
 keywords = ["bitcoin", "wallet", "export", "cryptocurrency", "descriptor"]
 categories = ["cryptography::cryptocurrencies"]

@@ -301,7 +301,7 @@ fn parse_raw_pubkey(s: &str) -> Option<ExtractedKey> {
     // Uncompressed: 04 + 128 hex = 130 chars
     // X-only: 64 hex chars
 
-    let prefix = &s[..2];
+    let prefix = s.get(..2)?;
     let expected_len = match prefix {
         "02" | "03" => 66,
         "04" => 130,
@@ -315,7 +315,7 @@ fn parse_raw_pubkey(s: &str) -> Option<ExtractedKey> {
         return None;
     }
 
-    let key_data = s[..expected_len].to_string();
+    let key_data = s.get(..expected_len)?.to_string();
 
     Some(ExtractedKey {
         key_type: KeyType::PublicKey,
@@ -335,7 +335,7 @@ fn parse_wif_key(s: &str) -> Option<ExtractedKey> {
         return None;
     }
 
-    let key_data = s[..key_end].to_string();
+    let key_data = s.get(..key_end)?.to_string();
 
     // Validate WIF prefix
     let first_char = key_data.chars().next()?;
@@ -444,5 +444,13 @@ mod tests {
         let desc = "wpkh(02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5)";
         let result = import_taproot_descriptor(desc);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_parse_raw_pubkey_utf8_and_short_no_panic() {
+        assert!(parse_raw_pubkey("").is_none());
+        assert!(parse_raw_pubkey("0").is_none());
+        assert!(parse_raw_pubkey("🚀🔥").is_none());
+        assert!(parse_raw_pubkey("02🚀").is_none());
     }
 }

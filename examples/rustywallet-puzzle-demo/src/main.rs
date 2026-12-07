@@ -386,7 +386,7 @@ fn worker_optimized(
                 point += g;
             }
 
-            if la.is_multiple_of(UPDATE_INTERVAL) {
+            if la % UPDATE_INTERVAL == 0 {
                 att.fetch_add(la, Ordering::Relaxed);
                 la = 0;
                 if !run.load(Ordering::Relaxed) {

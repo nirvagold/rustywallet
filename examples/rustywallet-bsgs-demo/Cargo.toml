@@ -2,6 +2,8 @@
 name = "rustywallet-bsgs-demo"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
+publish = false
 description = "Bitcoin Puzzle Solver using TRUE BSGS with public key (supports > 128 bit)"
 
 [dependencies]

@@ -1,9 +1,11 @@
-//! P2TR (Pay-to-Taproot) Bitcoin Taproot address.
+//! P2TR (Pay-to-Taproot) Bitcoin Taproot address (BIP341 / BIP350 / BIP86).
 
 use crate::encoding::Bech32Encoder;
 use crate::error::AddressError;
 use crate::network::Network;
 use rustywallet_keys::public_key::PublicKey;
+use secp256k1::{Scalar, XOnlyPublicKey, SECP256K1};
+use sha2::{Digest, Sha256};
 
 /// HRP for mainnet Taproot addresses.
 const MAINNET_HRP: &str = "bc";
@@ -18,10 +20,31 @@ pub struct P2TRAddress {
     encoded: String,
 }
 
+/// Compute BIP341 key-path TapTweak: `Q = P + tagged_hash("TapTweak", P) * G`.
+fn taproot_key_path_tweak(internal_key: XOnlyPublicKey) -> Result<[u8; 32], AddressError> {
+    let tag_hash = Sha256::digest(b"TapTweak");
+    let mut hasher = Sha256::new();
+    hasher.update(tag_hash);
+    hasher.update(tag_hash);
+    hasher.update(internal_key.serialize());
+    let tweak_bytes: [u8; 32] = hasher.finalize().into();
+
+    let scalar = Scalar::from_be_bytes(tweak_bytes)
+        .map_err(|_| AddressError::InvalidPublicKey("Invalid Taproot tweak scalar".to_string()))?;
+
+    let (output_key, _parity) = internal_key
+        .add_tweak(SECP256K1, &scalar)
+        .map_err(|e| AddressError::InvalidPublicKey(format!("Taproot tweak failed: {}", e)))?;
+
+    Ok(output_key.serialize())
+}
+
 impl P2TRAddress {
-    /// Generate P2TR address from public key.
+    /// Generate a BIP341 / BIP86 key-path-only P2TR address from an internal public key.
     ///
-    /// Converts the public key to x-only format (32 bytes) for Taproot.
+    /// Applies the standard BIP341 Taproot key-path tweak (`Q = P + H_TapTweak(P) * G`)
+    /// so addresses match BIP86 / Bitcoin Core / Sparrow wallets. For an already-tweaked
+    /// Taproot output key `Q`, use [`P2TRAddress::from_output_key`].
     ///
     /// # Example
     /// ```
@@ -41,17 +64,42 @@ impl P2TRAddress {
             });
         }
 
-        // Get x-only public key (32 bytes) from compressed format
-        // Compressed key is 33 bytes: prefix (02/03) + x-coordinate (32 bytes)
-        let pubkey_bytes = public_key.to_compressed();
-        let mut x_only = [0u8; 32];
-        x_only.copy_from_slice(&pubkey_bytes[1..33]);
+        let secp_pk = secp256k1::PublicKey::from_slice(&public_key.to_compressed())
+            .map_err(|e| AddressError::InvalidPublicKey(e.to_string()))?;
+        let (internal_key, _parity) = secp_pk.x_only_public_key();
+        let output_key = taproot_key_path_tweak(internal_key)?;
 
         let hrp = Self::hrp(network);
-        let encoded = Bech32Encoder::encode_bech32m(hrp, &x_only)?;
+        let encoded = Bech32Encoder::encode_bech32m(hrp, &output_key)?;
 
         Ok(Self {
-            x_only_pubkey: x_only,
+            x_only_pubkey: output_key,
+            network,
+            encoded,
+        })
+    }
+
+    /// Create a P2TR address directly from an already-tweaked 32-byte x-only Taproot output key `Q`.
+    ///
+    /// Use this when you already computed the BIP341 Taproot output key (e.g., for script-path
+    /// TapTrees or pre-tweaked MuSig2/FROST outputs). Validates that `output_key` is a valid
+    /// secp256k1 x-only public key.
+    pub fn from_output_key(output_key: &[u8; 32], network: Network) -> Result<Self, AddressError> {
+        if !network.is_bitcoin() {
+            return Err(AddressError::NetworkMismatch {
+                expected: "Bitcoin".to_string(),
+                actual: network.to_string(),
+            });
+        }
+
+        XOnlyPublicKey::from_slice(output_key)
+            .map_err(|e| AddressError::InvalidPublicKey(e.to_string()))?;
+
+        let hrp = Self::hrp(network);
+        let encoded = Bech32Encoder::encode_bech32m(hrp, output_key)?;
+
+        Ok(Self {
+            x_only_pubkey: *output_key,
             network,
             encoded,
         })
@@ -67,7 +115,7 @@ impl P2TRAddress {
         s.parse::<Self>().map(|_| ())
     }
 
-    /// Get the x-only public key.
+    /// Get the tweaked x-only Taproot output key (witness program).
     #[inline]
     pub fn x_only_pubkey(&self) -> &[u8; 32] {
         &self.x_only_pubkey
@@ -108,7 +156,7 @@ impl std::str::FromStr for P2TRAddress {
             )));
         }
 
-        let network = match hrp.as_str() {
+        let network = match hrp.to_ascii_lowercase().as_str() {
             MAINNET_HRP => Network::BitcoinMainnet,
             TESTNET_HRP => Network::BitcoinTestnet,
             _ => return Err(AddressError::InvalidFormat(format!("Unknown HRP: {}", hrp))),
@@ -161,5 +209,41 @@ mod tests {
         let parsed: P2TRAddress = address.to_string().parse().unwrap();
         assert_eq!(address.x_only_pubkey(), parsed.x_only_pubkey());
         assert_eq!(address.network(), parsed.network());
+    }
+
+    #[test]
+    fn test_p2tr_bip86_official_vector() {
+        // Official BIP86 test vector: m/86'/0'/0'/0/0 for "abandon...about"
+        // Internal key: 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115
+        // Tweaked output key: a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c
+        // Address: bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr
+        let privkey = PrivateKey::from_hex(
+            "41f41d69260df4cf277826a9b65a3717e4eeddbeedf637f212ca096576479361",
+        )
+        .unwrap();
+        let pubkey = privkey.public_key();
+        assert_eq!(
+            hex::encode(pubkey.to_compressed()),
+            "03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115"
+        );
+
+        let address = P2TRAddress::from_public_key(&pubkey, Network::BitcoinMainnet).unwrap();
+        assert_eq!(
+            address.to_string(),
+            "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
+        );
+        assert_eq!(
+            hex::encode(address.x_only_pubkey()),
+            "a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c"
+        );
+
+        // Pre-tweaked output key constructor produces identical address
+        let mut output_key = [0u8; 32];
+        output_key.copy_from_slice(
+            &hex::decode("a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c")
+                .unwrap(),
+        );
+        let from_q = P2TRAddress::from_output_key(&output_key, Network::BitcoinMainnet).unwrap();
+        assert_eq!(from_q.to_string(), address.to_string());
     }
 }

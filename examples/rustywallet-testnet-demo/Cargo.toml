@@ -2,6 +2,7 @@
 name = "rustywallet-testnet-demo"
 version = "0.1.0"
 edition = "2021"
+publish = false
 description = "End-to-end testnet4 proof: rustywallet-generated keys, faucet-funded UTXO, locally-built + signed sweep transaction, broadcast through our Electrum client, confirmed in a real block."
 
 [dependencies]

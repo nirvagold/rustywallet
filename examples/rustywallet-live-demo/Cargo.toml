@@ -2,6 +2,7 @@
 name = "rustywallet-live-demo"
 version = "0.1.0"
 edition = "2021"
+publish = false
 description = "Live-data testbed: real UTXOs through coin selection (B&B vs greedy vs random), CPFP sizing with live fees, and serialization cross-validation against the reference bitcoin crate."
 
 [dependencies]

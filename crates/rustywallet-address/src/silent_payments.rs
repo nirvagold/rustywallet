@@ -68,66 +68,27 @@ impl SilentPaymentAddress {
         })
     }
 
-    /// Encode Silent Payment address using bech32m.
+    /// Encode Silent Payment address using BIP352 Bech32m (`sp1qq...` / `tsp1qq...`).
     fn encode_sp_address(
         hrp: &str,
         scan: &[u8; 33],
         spend: &[u8; 33],
     ) -> Result<String, AddressError> {
-        use bech32::{Bech32m, Hrp};
+        use bech32::{Bech32m, ByteIterExt, Fe32, Fe32IterExt, Hrp};
 
         let hrp = Hrp::parse(hrp).map_err(|e| AddressError::InvalidBech32(e.to_string()))?;
 
-        // Combine scan + spend (version is prepended separately)
-        let mut payload = Vec::with_capacity(66);
-        payload.extend_from_slice(scan);
-        payload.extend_from_slice(spend);
+        let mut payload = [0u8; 66];
+        payload[..33].copy_from_slice(scan);
+        payload[33..].copy_from_slice(spend);
 
-        // Convert to 5-bit groups for bech32
-        let mut data_5bit = Vec::with_capacity(1 + payload.len() * 8 / 5 + 1);
-        data_5bit.push(0u8); // version 0
+        let encoded: String = core::iter::once(Fe32::Q)
+            .chain(payload.iter().copied().bytes_to_fes())
+            .with_checksum::<Bech32m>(&hrp)
+            .chars()
+            .collect();
 
-        let converted = Self::convert_bits(&payload, 8, 5, true)?;
-        data_5bit.extend(converted);
-
-        bech32::encode::<Bech32m>(hrp, &data_5bit)
-            .map_err(|e| AddressError::InvalidBech32(e.to_string()))
-    }
-
-    /// Convert between bit sizes.
-    fn convert_bits(
-        data: &[u8],
-        from_bits: u32,
-        to_bits: u32,
-        pad: bool,
-    ) -> Result<Vec<u8>, AddressError> {
-        let mut acc: u32 = 0;
-        let mut bits: u32 = 0;
-        let mut ret = Vec::new();
-        let maxv: u32 = (1 << to_bits) - 1;
-
-        for &value in data {
-            let value = value as u32;
-            if (value >> from_bits) != 0 {
-                return Err(AddressError::InvalidFormat("Invalid bit conversion".into()));
-            }
-            acc = (acc << from_bits) | value;
-            bits += from_bits;
-            while bits >= to_bits {
-                bits -= to_bits;
-                ret.push(((acc >> bits) & maxv) as u8);
-            }
-        }
-
-        if pad {
-            if bits > 0 {
-                ret.push(((acc << (to_bits - bits)) & maxv) as u8);
-            }
-        } else if bits >= from_bits || ((acc << (to_bits - bits)) & maxv) != 0 {
-            return Err(AddressError::InvalidFormat("Invalid padding".into()));
-        }
-
-        Ok(ret)
+        Ok(encoded)
     }
 
     /// Create from a single key pair (scan = spend).
@@ -188,36 +149,40 @@ impl std::str::FromStr for SilentPaymentAddress {
     type Err = AddressError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (hrp, data) =
-            bech32::decode(s).map_err(|e| AddressError::InvalidBech32(e.to_string()))?;
+        use bech32::primitives::decode::CheckedHrpstring;
+        use bech32::{Bech32m, Fe32};
 
-        let network = match hrp.as_str() {
+        let mut parsed = CheckedHrpstring::new::<Bech32m>(s)
+            .map_err(|e| AddressError::InvalidBech32(e.to_string()))?;
+
+        let hrp_lower = parsed.hrp().as_str().to_ascii_lowercase();
+        let network = match hrp_lower.as_str() {
             SP_MAINNET_HRP => Network::BitcoinMainnet,
             SP_TESTNET_HRP => Network::BitcoinTestnet,
             _ => {
                 return Err(AddressError::InvalidFormat(format!(
                     "Unknown SP HRP: {}",
-                    hrp
+                    parsed.hrp()
                 )))
             }
         };
 
-        if data.is_empty() {
-            return Err(AddressError::InvalidFormat("Empty SP data".into()));
-        }
-
-        let version = data[0];
-        if version != 0 {
+        let version = parsed
+            .remove_witness_version()
+            .ok_or_else(|| AddressError::InvalidFormat("Empty SP data".into()))?;
+        if version != Fe32::Q {
             return Err(AddressError::InvalidFormat(format!(
                 "Invalid SP version: expected 0, got {}",
-                version
+                version.to_u8()
             )));
         }
 
-        // Convert from 5-bit to 8-bit (skip version byte)
-        let bytes = Self::convert_bits(&data[1..], 5, 8, false)?;
+        parsed
+            .validate_segwit_padding()
+            .map_err(|e| AddressError::InvalidFormat(format!("Invalid SP padding: {}", e)))?;
 
-        if bytes.len() < 66 {
+        let bytes: Vec<u8> = parsed.byte_iter().collect();
+        if bytes.len() != 66 {
             return Err(AddressError::InvalidFormat(format!(
                 "Invalid SP data length: expected 66, got {}",
                 bytes.len()
@@ -229,11 +194,16 @@ impl std::str::FromStr for SilentPaymentAddress {
         scan_pubkey.copy_from_slice(&bytes[0..33]);
         spend_pubkey.copy_from_slice(&bytes[33..66]);
 
+        secp256k1::PublicKey::from_slice(&scan_pubkey)
+            .map_err(|e| AddressError::InvalidPublicKey(format!("Invalid SP scan key: {}", e)))?;
+        secp256k1::PublicKey::from_slice(&spend_pubkey)
+            .map_err(|e| AddressError::InvalidPublicKey(format!("Invalid SP spend key: {}", e)))?;
+
         Ok(Self {
             scan_pubkey,
             spend_pubkey,
             network,
-            encoded: s.to_lowercase(),
+            encoded: s.to_ascii_lowercase(),
         })
     }
 }
@@ -332,8 +302,15 @@ mod tests {
         )
         .unwrap();
 
-        assert!(addr.to_string().starts_with("sp1"));
+        assert!(addr.to_string().starts_with("sp1qq"));
+        assert_eq!(addr.to_string().len(), 116);
         assert!(!addr.is_single_key());
+
+        // Roundtrip lowercase and uppercase BIP352 Bech32m
+        let parsed: SilentPaymentAddress = addr.to_string().parse().unwrap();
+        assert_eq!(parsed, addr);
+        let parsed_upper: SilentPaymentAddress = addr.to_string().to_uppercase().parse().unwrap();
+        assert_eq!(parsed_upper, addr);
     }
 
     #[test]
@@ -356,7 +333,10 @@ mod tests {
             SilentPaymentAddress::from_single_key(&key.public_key(), Network::BitcoinTestnet)
                 .unwrap();
 
-        assert!(addr.to_string().starts_with("tsp1"));
+        assert!(addr.to_string().starts_with("tsp1qq"));
+        assert_eq!(addr.to_string().len(), 117);
+        let parsed: SilentPaymentAddress = addr.to_string().parse().unwrap();
+        assert_eq!(parsed, addr);
     }
 
     #[test]

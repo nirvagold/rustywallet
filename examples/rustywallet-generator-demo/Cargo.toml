@@ -2,6 +2,7 @@
 name = "rustywallet-generator-demo"
 version = "0.2.0"
 edition = "2021"
+publish = false
 description = "Demo showcasing rustywallet ecosystem features"
 
 [dependencies]

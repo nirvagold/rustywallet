@@ -3,14 +3,19 @@ name = "rustywallet-address"
 description = "Cryptocurrency address generation and validation for Bitcoin and Ethereum"
 version = "0.3.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 authors.workspace = true
+documentation = "https://docs.rs/rustywallet-address"
+readme = "README.md"
 keywords = ["bitcoin", "ethereum", "address", "cryptocurrency", "wallet"]
 categories = ["cryptography", "encoding"]
 
 [dependencies]
 rustywallet-keys = { version = "0.1", path = "../rustywallet-keys" }
+secp256k1 = { workspace = true }
 sha2 = { workspace = true }
 ripemd = "0.1"
 bech32 = "0.11"
@@ -21,4 +26,3 @@ hex = "0.4"
 
 [dev-dependencies]
 proptest = { workspace = true }
-hex = "0.4"

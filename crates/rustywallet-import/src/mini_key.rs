@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 ///
 /// # Validation
 ///
-/// A valid mini key must satisfy: SHA256(mini_key + '?')[0] == 0x00
+/// A valid mini key must satisfy: `SHA256(mini_key + '?')[0] == 0x00`
 ///
 /// # Example
 ///

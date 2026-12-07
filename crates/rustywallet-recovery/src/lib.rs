@@ -16,7 +16,7 @@
 //!
 //! ## Example
 //!
-//! ```ignore
+//! ```rust,no_run
 //! use rustywallet_recovery::{RecoveryScanner, RecoveryConfig, ElectrumBackend};
 //!
 //! #[tokio::main]
@@ -46,16 +46,16 @@
 //!
 //! For high-performance recovery with multiple backends:
 //!
-//! ```ignore
-//! use rustywallet_recovery::{ParallelRecoveryScanner, ParallelScanConfig, ElectrumBackend};
+//! ```rust,no_run
+//! use rustywallet_recovery::{Backend, ParallelRecoveryScanner, ParallelScanConfig, ElectrumBackend};
 //! use rustywallet_descriptor::Descriptor;
 //! use std::sync::Arc;
 //!
 //! #[tokio::main]
 //! async fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     // Create multiple backends for parallel queries
-//!     let backend1 = Arc::new(ElectrumBackend::mainnet().await?);
-//!     let backend2 = Arc::new(ElectrumBackend::new("electrum2.example.com").await?);
+//!     let backend1: Arc<dyn Backend> = Arc::new(ElectrumBackend::mainnet().await?);
+//!     let backend2: Arc<dyn Backend> = Arc::new(ElectrumBackend::new("electrum2.example.com").await?);
 //!     let backends = vec![backend1, backend2];
 //!
 //!     // Configure parallel scan
@@ -89,7 +89,7 @@
 //!
 //! ## Quick Scan
 //!
-//! ```ignore
+//! ```rust,no_run
 //! use rustywallet_recovery::{RecoveryScanner, RecoveryConfig, ElectrumBackend, ScanPath};
 //!
 //! #[tokio::main]

@@ -15,7 +15,7 @@ impl HexEncoder {
     pub fn decode(s: &str) -> Result<Vec<u8>, AddressError> {
         let s = s.strip_prefix("0x").unwrap_or(s);
 
-        if !s.len().is_multiple_of(2) {
+        if s.len() % 2 != 0 {
             return Err(AddressError::InvalidFormat(
                 "Odd hex string length".to_string(),
             ));

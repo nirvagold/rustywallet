@@ -2,10 +2,12 @@
 name = "rustywallet-recovery"
 version = "0.2.0"
 edition = "2021"
+rust-version.workspace = true
 authors = ["rustywallet contributors"]
 description = "Wallet recovery tools for Bitcoin - scan blockchain for funds with parallel scanning"
 license = "MIT"
-repository = "https://github.com/rustywallet/rustywallet"
+repository.workspace = true
+homepage.workspace = true
 documentation = "https://docs.rs/rustywallet-recovery"
 keywords = ["bitcoin", "wallet", "recovery", "scan", "utxo"]
 categories = ["cryptography::cryptocurrencies"]

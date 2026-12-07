@@ -27,28 +27,26 @@ impl Bech32Encoder {
             .map_err(|e| AddressError::InvalidBech32(e.to_string()))
     }
 
-    /// Encode data using Bech32m with version 0 (for Silent Payments).
-    /// Note: Silent Payments use a different encoding scheme than segwit.
+    /// Encode data using Bech32m with an explicit 5-bit version field (e.g., BIP352 Silent Payments).
     pub fn encode_bech32m_with_version(
         hrp: &str,
         version: u8,
         data: &[u8],
     ) -> Result<String, AddressError> {
-        let hrp = Hrp::parse(hrp).map_err(|e| AddressError::InvalidBech32(e.to_string()))?;
+        use bech32::{Bech32m, ByteIterExt, Fe32, Fe32IterExt};
 
-        // For Silent Payments, we use version 0 with bech32m
-        // This is a simplified implementation - full BIP352 has specific encoding
-        if version == 0 {
-            // Use segwit version 0 encoding but with bech32m checksum
-            // For now, use version 1 encoding as placeholder
-            bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, data)
-                .map_err(|e| AddressError::InvalidBech32(e.to_string()))
-        } else {
-            Err(AddressError::InvalidBech32(format!(
-                "Unsupported version: {}",
-                version
-            )))
-        }
+        let hrp = Hrp::parse(hrp).map_err(|e| AddressError::InvalidBech32(e.to_string()))?;
+        let ver_fe = Fe32::try_from(version).map_err(|_| {
+            AddressError::InvalidBech32(format!("Unsupported version: {}", version))
+        })?;
+
+        let encoded: String = core::iter::once(ver_fe)
+            .chain(data.iter().copied().bytes_to_fes())
+            .with_checksum::<Bech32m>(&hrp)
+            .chars()
+            .collect();
+
+        Ok(encoded)
     }
 
     /// Decode Bech32/Bech32m encoded address.

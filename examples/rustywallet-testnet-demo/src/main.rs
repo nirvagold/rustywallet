@@ -50,7 +50,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         funding_key = Some(PrivateKey::from_hex(&lines[0])?);
         dest_key = Some(PrivateKey::from_hex(&lines[1])?);
-        println!("[wallet] dimuat dari {WALLET_FILE}");
+        println!("[wallet] loaded from {WALLET_FILE}");
     } else {
         let k1 = PrivateKey::random();
         let k2 = PrivateKey::random();
@@ -62,13 +62,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 hex::encode(k2.to_bytes())
             ),
         )?;
-        println!("[wallet] BARU dibuat + disimpan (gitignored)");
+        println!("[wallet] created and saved new throwaway wallet (gitignored)");
         println!();
-        println!("  Alamat pendanaan (klaim faucet ke sini):");
+        println!("  Funding address (claim testnet4 faucet funds here):");
         println!("    {}", addr_of(&k1));
         println!();
-        println!("  Faucet testnet4: https://mempool.space/testnet4/faucet");
-        println!("  Setelah dikirim, jalankan ulang demo ini.");
+        println!("  Testnet4 faucet: https://mempool.space/testnet4/faucet");
+        println!("  Once funded, re-run this demo to build, sign, and broadcast the sweep.");
         return Ok(());
     }
     let funding_key = funding_key.unwrap();
@@ -80,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  dest:    {}", dest_addr);
     println!();
 
-    println!("[1/4] Menghubungkan {SERVER}:{PORT} (TLS)...");
+    println!("[1/4] Connecting to {SERVER}:{PORT} (TLS)...");
     let config = ClientConfig {
         server: SERVER.into(),
         port: PORT,
@@ -92,33 +92,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let client = ElectrumClient::with_config(config).await?;
     println!(
-        "      block height testnet4: {}",
+        "      testnet4 block height: {}",
         client.get_block_height().await?
     );
 
-    println!("[2/4] UTXO pendanaan...");
+    println!("[2/4] Fetching funding UTXOs...");
     let utxos = client.list_unspent(&funding_addr.to_string()).await?;
     if utxos.is_empty() {
-        println!("      belum ada UTXO - klaim faucet dulu lalu rerun.");
+        println!("      no UTXOs found yet — claim from the testnet4 faucet and re-run.");
         return Ok(());
     }
     let u = &utxos[0];
     println!(
-        "      {} UTXO; pakai #0: {} sats (height {})",
+        "      found {} UTXO(s); using #0: {} sats (height {})",
         utxos.len(),
         u.value,
         u.height
     );
 
-    println!("[3/4] Bangun + TANDATANGANI sweep tx...");
+    println!("[3/4] Building and signing sweep transaction...");
     let rate = {
         let raw = client.estimate_fee(6).await?;
         ((raw * 100_000.0).round() as u64).max(1)
     };
     let fee = rate * VSIZE_1IN_1OUT;
     let value_out = u.value - fee;
-    println!("      fee live ~{rate} sat/vB -> {fee} sats; output {value_out} sats");
-    assert!(value_out > 294, "output di bawah dust");
+    println!("      live fee ~{rate} sat/vB -> {fee} sats; output {value_out} sats");
+    assert!(value_out > 294, "output is below P2WPKH dust threshold");
 
     let mut tx = Transaction::new();
     {
@@ -133,17 +133,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     sign_p2wpkh(&mut tx, 0, u.value, &funding_key)?;
     println!(
-        "      ditandatangani (BIP143 sighash + secp256k1), {} byte tx",
+        "      signed locally (BIP143 sighash + secp256k1), {} bytes",
         tx_hex_len(&tx)
     );
 
-    println!("[4/4] BROADCAST...");
+    println!("[4/4] Broadcasting transaction...");
     let tx_hex = tx.to_hex();
     let txid = client.broadcast(&tx_hex).await?;
     println!("      txid: {txid}");
     println!("      explorer: {EXPLORER}/tx/{txid}");
     println!();
-    println!("  menunggu konfirmasi di blok nyata testnet4...");
+    println!("  waiting for confirmation in a real testnet4 block...");
     let mut confirmed_at = None;
     for attempt in 1..=60 {
         tokio::time::sleep(std::time::Duration::from_secs(12)).await;
@@ -153,24 +153,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 confirmed_at = Some(du.height);
                 break;
             }
-            println!("      [mempool] terlihat, height=0 (unconfirmed)... ({attempt})");
+            println!("      [mempool] seen with height=0 (unconfirmed)... ({attempt})");
         } else if attempt % 5 == 0 {
-            println!("      ... masih menunggu ({attempt}/60, cek ~12 menit)");
+            println!("      ... still waiting ({attempt}/60, polling up to ~12 min)");
         }
     }
     match confirmed_at {
         Some(h) => {
             println!();
-            println!("=== KONFIRMASI NYATA: blok testnet4 height {h} ===");
-            println!(
-                "    transaksi kita SENDIRI: dibangun rustywallet, ditandatangani rustywallet,"
-            );
-            println!("    disiarkan lewat rustywallet-electrum, dan terkunci di blok PoW nyata.");
+            println!("=== CONFIRMED ON-CHAIN: testnet4 block height {h} ===");
+            println!("    self-sovereign sweep: built with rustywallet-tx, signed locally,");
+            println!("    broadcast via rustywallet-electrum, and confirmed in a real PoW block.");
             println!("    {EXPLORER}/tx/{txid}");
             println!("\n=== END-TO-END PROVEN: keys -> address -> tx -> sign -> broadcast -> confirmed ===");
         }
-        None => println!("\n  belum konfirmasi dalam window demo (testnet4 kadang lambat);"),
+        None => {
+            println!("\n  not yet confirmed within the demo window (testnet4 block times vary);")
+        }
     }
-    println!("    cek manual: {EXPLORER}/tx/{txid}");
+    println!("    check manually: {EXPLORER}/tx/{txid}");
     Ok(())
 }
