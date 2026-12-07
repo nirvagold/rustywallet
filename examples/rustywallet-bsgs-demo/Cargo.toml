@@ -13,6 +13,6 @@ hex = "0.4"
 bs58 = "0.5"
 num_cpus = "1.16"
 ctrlc = "3.4"
-num-bigint = "0.4"
+num-bigint = "0.5"
 num-traits = "0.2"
 
