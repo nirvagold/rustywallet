@@ -47,11 +47,16 @@ impl TxBuilder {
         self
     }
 
-    /// Add an output to a P2PKH address.
-    pub fn add_output_p2pkh(mut self, address: &str, value: u64) -> Result<Self> {
+    /// Add an output to any standard Bitcoin address (P2PKH, P2SH, P2WPKH, P2WSH, P2TR).
+    pub fn add_output_address(mut self, address: &str, value: u64) -> Result<Self> {
         let script = address_to_script(address)?;
         self.outputs.push(TxOutput::new(value, script));
         Ok(self)
+    }
+
+    /// Add an output to a P2PKH (or any supported) address.
+    pub fn add_output_p2pkh(self, address: &str, value: u64) -> Result<Self> {
+        self.add_output_address(address, value)
     }
 
     /// Add an output with raw script.
@@ -204,85 +209,80 @@ impl UnsignedTx {
     }
 }
 
-/// Convert an address string to scriptPubKey.
+/// Convert an address string to scriptPubKey with full Base58Check / Bech32 / Bech32m checksum validation.
+///
+/// Supports P2PKH (`1...`, `m...`, `n...`), P2SH (`3...`, `2...`),
+/// P2WPKH (`bc1q...`, `tb1q...`, `bcrt1q...`), P2WSH, and P2TR (`bc1p...`, `tb1p...`, `bcrt1p...`).
 fn address_to_script(address: &str) -> Result<Vec<u8>> {
-    // Try P2PKH (starts with 1 or m/n)
-    if address.starts_with('1') || address.starts_with('m') || address.starts_with('n') {
-        // Decode base58check
-        let decoded = bs58::decode(address)
-            .into_vec()
-            .map_err(|e| TxError::InvalidAddress(e.to_string()))?;
+    // Try SegWit (Bech32 / Bech32m) first if it has a known Bitcoin HRP
+    let lower = address.to_ascii_lowercase();
+    if lower.starts_with("bc1") || lower.starts_with("tb1") || lower.starts_with("bcrt1") {
+        let (hrp, version, program) = bech32::segwit::decode(address)
+            .map_err(|e| TxError::InvalidAddress(format!("Invalid Bech32/Bech32m address: {e}")))?;
 
-        if decoded.len() != 25 {
-            return Err(TxError::InvalidAddress(
-                "Invalid P2PKH address length".to_string(),
-            ));
+        let hrp_str = hrp.as_str();
+        if hrp_str != "bc" && hrp_str != "tb" && hrp_str != "bcrt" {
+            return Err(TxError::InvalidAddress(format!(
+                "Unsupported Bech32 HRP: {hrp_str}"
+            )));
         }
 
-        let mut pubkey_hash = [0u8; 20];
-        pubkey_hash.copy_from_slice(&decoded[1..21]);
-
-        Ok(crate::script::build_p2pkh_script(&pubkey_hash))
+        return match (version.to_u8(), program.len()) {
+            (0, 20) => {
+                let mut hash = [0u8; 20];
+                hash.copy_from_slice(&program);
+                Ok(crate::script::build_p2wpkh_script(&hash))
+            }
+            (0, 32) => {
+                let mut script = Vec::with_capacity(34);
+                script.push(0x00);
+                script.push(0x20);
+                script.extend_from_slice(&program);
+                Ok(script)
+            }
+            (1, 32) => {
+                let mut xonly = [0u8; 32];
+                xonly.copy_from_slice(&program);
+                Ok(crate::script::build_p2tr_script(&xonly))
+            }
+            (ver, len) => Err(TxError::InvalidAddress(format!(
+                "Unsupported witness program version {ver} with length {len}"
+            ))),
+        };
     }
-    // Try P2WPKH (starts with bc1q or tb1q)
-    else if address.starts_with("bc1q") || address.starts_with("tb1q") {
-        // Decode bech32
-        let (_, data) = bech32_decode(address).map_err(TxError::InvalidAddress)?;
 
-        if data.len() != 20 {
-            return Err(TxError::InvalidAddress(
-                "Invalid P2WPKH address".to_string(),
-            ));
+    // Try Base58Check (P2PKH / P2SH) with full double-SHA256 checksum verification
+    let decoded = bs58::decode(address)
+        .with_check(None)
+        .into_vec()
+        .map_err(|e| TxError::InvalidAddress(format!("Invalid Base58Check address: {e}")))?;
+
+    if decoded.len() != 21 {
+        return Err(TxError::InvalidAddress(format!(
+            "Invalid Base58Check payload length: expected 21, got {}",
+            decoded.len()
+        )));
+    }
+
+    let mut hash = [0u8; 20];
+    hash.copy_from_slice(&decoded[1..21]);
+
+    match decoded[0] {
+        // Mainnet / testnet P2PKH
+        0x00 | 0x6f => Ok(crate::script::build_p2pkh_script(&hash)),
+        // Mainnet / testnet P2SH
+        0x05 | 0xc4 => {
+            let mut script = Vec::with_capacity(23);
+            script.push(0xa9); // OP_HASH160
+            script.push(0x14); // Push 20 bytes
+            script.extend_from_slice(&hash);
+            script.push(0x87); // OP_EQUAL
+            Ok(script)
         }
-
-        let mut pubkey_hash = [0u8; 20];
-        pubkey_hash.copy_from_slice(&data);
-
-        Ok(crate::script::build_p2wpkh_script(&pubkey_hash))
-    } else {
-        Err(TxError::InvalidAddress(format!(
-            "Unsupported address format: {}",
-            address
-        )))
+        ver => Err(TxError::InvalidAddress(format!(
+            "Unsupported Base58Check version byte: 0x{ver:02x}"
+        ))),
     }
-}
-
-/// Simple bech32 decoder (for P2WPKH only).
-fn bech32_decode(address: &str) -> std::result::Result<(String, Vec<u8>), String> {
-    let address = address.to_lowercase();
-    let pos = address.rfind('1').ok_or("No separator found")?;
-    let hrp = &address[..pos];
-    let data_part = &address[pos + 1..];
-
-    // Decode base32
-    const CHARSET: &str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
-    let mut values = Vec::new();
-    for c in data_part.chars() {
-        let idx = CHARSET.find(c).ok_or("Invalid character")?;
-        values.push(idx as u8);
-    }
-
-    // Skip checksum (last 6 values) and version (first value)
-    if values.len() < 7 {
-        return Err("Too short".to_string());
-    }
-    let data_values = &values[1..values.len() - 6];
-
-    // Convert from 5-bit to 8-bit
-    let mut result = Vec::new();
-    let mut acc = 0u32;
-    let mut bits = 0u32;
-    for &v in data_values {
-        acc = (acc << 5) | (v as u32);
-        bits += 5;
-        while bits >= 8 {
-            bits -= 8;
-            result.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-
-    Ok((hrp.to_string(), result))
 }
 
 #[cfg(test)]

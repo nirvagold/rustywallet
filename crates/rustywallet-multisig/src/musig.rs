@@ -5,7 +5,8 @@
 //! Full MuSig2 signing requires nonce handling which is complex.
 
 use crate::error::{MultisigError, Result};
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use rustywallet_taproot::{TaprootOutput, XOnlyPublicKey};
+use secp256k1::{PublicKey, SecretKey, SECP256K1};
 use sha2::{Digest, Sha256};
 
 /// MuSig2 key aggregation context
@@ -54,10 +55,8 @@ impl MuSigKeyAgg {
             }
         }
 
-        let secp = Secp256k1::new();
-
         // Sort pubkeys lexicographically (BIP327)
-        let mut sorted_pubkeys = pubkeys.clone();
+        let mut sorted_pubkeys = pubkeys;
         sorted_pubkeys.sort();
 
         // Compute L = H(pk1 || pk2 || ... || pkn)
@@ -78,7 +77,7 @@ impl MuSigKeyAgg {
                 .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))?;
 
             // Multiply pubkey by coefficient
-            let tweaked = tweak_pubkey_mul(&secp, &pk, coeff)?;
+            let tweaked = tweak_pubkey_mul(&pk, coeff)?;
 
             agg_point = match agg_point {
                 None => Some(tweaked),
@@ -135,17 +134,24 @@ impl MuSigKeyAgg {
         self.pubkeys.len()
     }
 
-    /// Tweak the aggregated key (for Taproot)
+    /// Tweak the aggregated key (plain additive tweak).
     pub fn tweak_add(&self, tweak: &[u8; 32]) -> Result<[u8; 33]> {
-        let secp = Secp256k1::new();
         let pk = PublicKey::from_slice(&self.aggregated_pubkey)
             .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))?;
+        let scalar = secp256k1::Scalar::from_be_bytes(*tweak)
+            .map_err(|e| MultisigError::InvalidPublicKey(format!("Invalid tweak scalar: {}", e)))?;
 
         let tweaked = pk
-            .add_exp_tweak(&secp, &secp256k1::Scalar::from_be_bytes(*tweak).unwrap())
+            .add_exp_tweak(SECP256K1, &scalar)
             .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))?;
 
         Ok(tweaked.serialize())
+    }
+
+    /// Convert to a full BIP327 [`rustywallet_musig::KeyAggContext`] for collaborative signing.
+    pub fn to_key_agg_context(&self) -> Result<rustywallet_musig::KeyAggContext> {
+        rustywallet_musig::KeyAggContext::new(&self.pubkeys)
+            .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))
     }
 }
 
@@ -212,26 +218,40 @@ fn is_second_unique(pubkey: &[u8; 33], all_pubkeys: &[[u8; 33]]) -> bool {
 }
 
 /// Multiply a public key by a scalar
-fn tweak_pubkey_mul(
-    secp: &Secp256k1<secp256k1::All>,
-    pk: &PublicKey,
-    scalar: &[u8; 32],
-) -> Result<PublicKey> {
-    // Convert scalar to SecretKey (which acts as a scalar)
-    let sk = SecretKey::from_slice(scalar)
+fn tweak_pubkey_mul(pk: &PublicKey, scalar: &[u8; 32]) -> Result<PublicKey> {
+    let mut sk = SecretKey::from_slice(scalar)
         .map_err(|e| MultisigError::InvalidPublicKey(format!("Invalid scalar: {}", e)))?;
-
-    // pk * scalar = (sk * G) where we want pk * scalar
-    // We use the fact that pk.mul_tweak multiplies by scalar
-    pk.mul_tweak(secp, &sk.into())
-        .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()))
+    let res = pk
+        .mul_tweak(SECP256K1, &sk.into())
+        .map_err(|e| MultisigError::InvalidPublicKey(e.to_string()));
+    sk.non_secure_erase();
+    res
 }
 
-/// Generate a P2TR address from aggregated MuSig key
+/// Generate a BIP341 key-path tweaked P2TR address from an aggregated MuSig internal key.
+///
+/// Applies the standard BIP341 `TapTweak(internal_key)` before Bech32m encoding
+/// so funds sent to the address are safely spendable via tweaked MuSig2 signing.
 pub fn musig_to_p2tr_address(
     key_agg: &MuSigKeyAgg,
     network: crate::address::Network,
 ) -> Result<String> {
+    let internal_key = XOnlyPublicKey::from_bytes(key_agg.xonly_pubkey)
+        .map_err(|e| MultisigError::AddressFailed(e.to_string()))?;
+    let output = TaprootOutput::key_path_only(internal_key)
+        .map_err(|e| MultisigError::AddressFailed(e.to_string()))?;
+    encode_p2tr_xonly(&output.output_key.serialize(), network)
+}
+
+/// Generate a P2TR address directly from an already-tweaked x-only key without applying `TapTweak`.
+pub fn musig_to_p2tr_address_untweaked(
+    key_agg: &MuSigKeyAgg,
+    network: crate::address::Network,
+) -> Result<String> {
+    encode_p2tr_xonly(&key_agg.xonly_pubkey, network)
+}
+
+fn encode_p2tr_xonly(xonly: &[u8; 32], network: crate::address::Network) -> Result<String> {
     use bech32::Hrp;
 
     let hrp = match network {
@@ -239,7 +259,7 @@ pub fn musig_to_p2tr_address(
         crate::address::Network::Testnet => Hrp::parse("tb").unwrap(),
     };
 
-    bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, &key_agg.xonly_pubkey)
+    bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, xonly)
         .map_err(|e| MultisigError::AddressFailed(e.to_string()))
 }
 

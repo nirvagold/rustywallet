@@ -6,8 +6,8 @@ use crate::error::{MusigError, Result};
 use crate::key_agg::KeyAggContext;
 use crate::nonce::{AggregatedNonce, PublicNonce, SecretNonce};
 use crate::signing::{
-    aggregate_partial_signatures, create_partial_signature, verify_signature, PartialSignature,
-    SchnorrSignature,
+    aggregate_partial_signatures, create_partial_signature, verify_partial_signature,
+    verify_signature, PartialSignature, SchnorrSignature,
 };
 
 /// State of a MuSig2 signing session.
@@ -162,7 +162,8 @@ impl SigningSession {
         Ok(partial)
     }
 
-    /// Add a partial signature from a signer.
+    /// Add a partial signature from a signer, verifying it against the signer's
+    /// public key and committed public nonce per BIP327 `PartialSigVerify`.
     pub fn add_partial_signature(&mut self, partial: PartialSignature) -> Result<()> {
         if self.state != SessionState::Signing && self.state != SessionState::ReadyToSign {
             return Err(MusigError::InvalidSessionState(
@@ -176,6 +177,27 @@ impl SigningSession {
                 "Invalid signer index: {}",
                 index
             )));
+        }
+
+        if self.partial_sigs[index].is_some() {
+            return Err(MusigError::InvalidSessionState(format!(
+                "Partial signature already submitted for signer {}",
+                index
+            )));
+        }
+
+        let agg_nonce = self
+            .agg_nonce
+            .as_ref()
+            .ok_or_else(|| MusigError::InvalidSessionState("No aggregated nonce".into()))?;
+        let pub_nonce = self.public_nonces[index]
+            .as_ref()
+            .ok_or(MusigError::MissingNonce { index })?;
+
+        let valid =
+            verify_partial_signature(&partial, pub_nonce, &self.key_agg, agg_nonce, &self.msg)?;
+        if !valid {
+            return Err(MusigError::VerificationFailed);
         }
 
         self.partial_sigs[index] = Some(partial);

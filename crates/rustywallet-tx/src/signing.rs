@@ -5,7 +5,7 @@ use crate::script::{build_p2pkh_script, hash160, is_p2pkh, is_p2wpkh};
 use crate::sighash::{sighash_legacy, sighash_segwit, sighash_type};
 use crate::types::Transaction;
 use rustywallet_keys::prelude::PrivateKey;
-use secp256k1::{Message, Secp256k1, SecretKey};
+use secp256k1::{Message, SecretKey, SECP256K1};
 
 /// Sign a P2PKH input.
 ///
@@ -35,11 +35,11 @@ pub fn sign_p2pkh(
     let sighash = sighash_legacy(tx, input_index, script_pubkey, sighash_type::ALL);
 
     // Sign
-    let secp = Secp256k1::new();
-    let secret_key = SecretKey::from_slice(&private_key.to_bytes())
+    let mut secret_key = SecretKey::from_slice(&private_key.to_bytes())
         .map_err(|e| TxError::SigningFailed(e.to_string()))?;
     let message = Message::from_digest(sighash);
-    let signature = secp.sign_ecdsa(&message, &secret_key);
+    let signature = SECP256K1.sign_ecdsa(&message, &secret_key);
+    secret_key.non_secure_erase();
 
     // Serialize signature in DER format + sighash type
     let mut sig_bytes = signature.serialize_der().to_vec();
@@ -91,11 +91,11 @@ pub fn sign_p2wpkh(
     let sighash = sighash_segwit(tx, input_index, &script_code, value, sighash_type::ALL);
 
     // Sign
-    let secp = Secp256k1::new();
-    let secret_key = SecretKey::from_slice(&private_key.to_bytes())
+    let mut secret_key = SecretKey::from_slice(&private_key.to_bytes())
         .map_err(|e| TxError::SigningFailed(e.to_string()))?;
     let message = Message::from_digest(sighash);
-    let signature = secp.sign_ecdsa(&message, &secret_key);
+    let signature = SECP256K1.sign_ecdsa(&message, &secret_key);
+    secret_key.non_secure_erase();
 
     // Serialize signature + sighash type
     let mut sig_bytes = signature.serialize_der().to_vec();

@@ -92,12 +92,19 @@ pub fn combine_signatures(
         });
     }
 
-    // Verify all signatures are from keys in the multisig
+    // Verify all signatures are from unique keys in the multisig
+    let mut seen = std::collections::HashSet::with_capacity(signatures.len());
     for sig in signatures {
         if !wallet.config.contains_key(&sig.pubkey) {
             return Err(MultisigError::InvalidSignature {
                 index: sig.key_index,
                 reason: "Key not in multisig".to_string(),
+            });
+        }
+        if !seen.insert(sig.pubkey) {
+            return Err(MultisigError::InvalidSignature {
+                index: sig.key_index,
+                reason: "Duplicate signature from same public key".to_string(),
             });
         }
     }

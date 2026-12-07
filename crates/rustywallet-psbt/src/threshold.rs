@@ -451,9 +451,16 @@ fn finalize_musig2_input(
         )));
     }
 
-    // Aggregate partial signatures: s = s1 + s2 + ... + sn
+    // Reject duplicate signer indices
+    let mut seen_indices = std::collections::HashSet::with_capacity(partial_sigs.len());
     let mut s_sum = [0u8; 32];
     for (_, partial) in partial_sigs {
+        if !seen_indices.insert(partial.signer_index) {
+            return Err(PsbtError::CannotSign(format!(
+                "Duplicate MuSig2 partial signature from signer index {}",
+                partial.signer_index
+            )));
+        }
         s_sum = scalar_add(&s_sum, &partial.s)?;
     }
 

@@ -1,8 +1,10 @@
 //! BIP341 Taproot signature hash
 //!
-//! Implements the signature hash algorithm for Taproot transactions.
+//! Implements the BIP341/BIP342 signature hash algorithm for Taproot key-path
+//! and script-path spending.
 
-use crate::tagged_hash::{tagged_hash, TapLeafHash, TAG_TAP_SIGHASH};
+use crate::error::TaprootError;
+use crate::tagged_hash::{tagged_hash, write_compact_size, TapLeafHash, TAG_TAP_SIGHASH};
 use sha2::{Digest, Sha256};
 
 /// Taproot sighash types
@@ -72,8 +74,24 @@ impl TaprootSighashType {
     }
 }
 
+/// Transaction input outpoint (txid in internal byte order + vout).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OutPoint {
+    /// Previous transaction ID (32 bytes, internal byte order)
+    pub txid: [u8; 32],
+    /// Output index in previous transaction
+    pub vout: u32,
+}
+
+impl OutPoint {
+    /// Create a new outpoint.
+    pub const fn new(txid: [u8; 32], vout: u32) -> Self {
+        Self { txid, vout }
+    }
+}
+
 /// Transaction output for sighash computation
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TxOut {
     /// Value in satoshis
     pub value: u64,
@@ -81,7 +99,71 @@ pub struct TxOut {
     pub script_pubkey: Vec<u8>,
 }
 
-/// Compute BIP341 signature hash for key path spending
+/// Compute full BIP341 signature hash for key-path spending with real transaction outpoints.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_taproot_key_path_sighash(
+    tx_version: i32,
+    tx_locktime: u32,
+    outpoints: &[OutPoint],
+    prevouts: &[TxOut],
+    input_index: usize,
+    sequences: &[u32],
+    outputs: &[TxOut],
+    sighash_type: TaprootSighashType,
+    annex: Option<&[u8]>,
+) -> Result<[u8; 32], TaprootError> {
+    compute_sighash(
+        tx_version,
+        tx_locktime,
+        outpoints,
+        prevouts,
+        input_index,
+        sequences,
+        outputs,
+        sighash_type,
+        annex,
+        None,
+        0,
+        0,
+    )
+}
+
+/// Compute full BIP341/BIP342 signature hash for script-path spending with real transaction outpoints.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_taproot_script_path_sighash(
+    tx_version: i32,
+    tx_locktime: u32,
+    outpoints: &[OutPoint],
+    prevouts: &[TxOut],
+    input_index: usize,
+    sequences: &[u32],
+    outputs: &[TxOut],
+    sighash_type: TaprootSighashType,
+    annex: Option<&[u8]>,
+    leaf_hash: &TapLeafHash,
+    key_version: u8,
+    codesep_pos: u32,
+) -> Result<[u8; 32], TaprootError> {
+    compute_sighash(
+        tx_version,
+        tx_locktime,
+        outpoints,
+        prevouts,
+        input_index,
+        sequences,
+        outputs,
+        sighash_type,
+        annex,
+        Some(leaf_hash),
+        key_version,
+        codesep_pos,
+    )
+}
+
+/// Compute BIP341 signature hash for key path spending.
+///
+/// Note: Prefer [`compute_taproot_key_path_sighash`] which accepts transaction [`OutPoint`]s.
+/// This compatibility wrapper uses zeroed outpoints when outpoints are not supplied.
 #[allow(clippy::too_many_arguments)]
 pub fn taproot_key_path_sighash(
     tx_version: i32,
@@ -93,22 +175,28 @@ pub fn taproot_key_path_sighash(
     sighash_type: TaprootSighashType,
     annex: Option<&[u8]>,
 ) -> [u8; 32] {
+    let zero_outpoints = vec![OutPoint::new([0u8; 32], 0); prevouts.len()];
     compute_sighash(
         tx_version,
         tx_locktime,
+        &zero_outpoints,
         prevouts,
         input_index,
         sequences,
         outputs,
         sighash_type,
         annex,
-        None, // No leaf hash for key path
-        0,    // No key version for key path
-        0,    // No codesep pos for key path
+        None,
+        0,
+        0,
     )
+    .expect("valid sighash inputs")
 }
 
-/// Compute BIP341 signature hash for script path spending
+/// Compute BIP341 signature hash for script path spending.
+///
+/// Note: Prefer [`compute_taproot_script_path_sighash`] which accepts transaction [`OutPoint`]s.
+/// This compatibility wrapper uses zeroed outpoints when outpoints are not supplied.
 #[allow(clippy::too_many_arguments)]
 pub fn taproot_script_path_sighash(
     tx_version: i32,
@@ -123,9 +211,11 @@ pub fn taproot_script_path_sighash(
     key_version: u8,
     codesep_pos: u32,
 ) -> [u8; 32] {
+    let zero_outpoints = vec![OutPoint::new([0u8; 32], 0); prevouts.len()];
     compute_sighash(
         tx_version,
         tx_locktime,
+        &zero_outpoints,
         prevouts,
         input_index,
         sequences,
@@ -136,12 +226,14 @@ pub fn taproot_script_path_sighash(
         key_version,
         codesep_pos,
     )
+    .expect("valid sighash inputs")
 }
 
 #[allow(clippy::too_many_arguments)]
 fn compute_sighash(
     tx_version: i32,
     tx_locktime: u32,
+    outpoints: &[OutPoint],
     prevouts: &[TxOut],
     input_index: usize,
     sequences: &[u32],
@@ -151,8 +243,38 @@ fn compute_sighash(
     leaf_hash: Option<&TapLeafHash>,
     key_version: u8,
     codesep_pos: u32,
-) -> [u8; 32] {
-    let mut data = Vec::new();
+) -> Result<[u8; 32], TaprootError> {
+    if outpoints.len() != prevouts.len() || sequences.len() != prevouts.len() {
+        return Err(TaprootError::InvalidScript(format!(
+            "Mismatched input slices: outpoints={}, prevouts={}, sequences={}",
+            outpoints.len(),
+            prevouts.len(),
+            sequences.len()
+        )));
+    }
+    if input_index >= prevouts.len() {
+        return Err(TaprootError::InvalidScript(format!(
+            "Input index {} out of bounds for {} inputs",
+            input_index,
+            prevouts.len()
+        )));
+    }
+    if sighash_type.is_single() && input_index >= outputs.len() {
+        return Err(TaprootError::InvalidScript(format!(
+            "SIGHASH_SINGLE input index {} >= output count {}",
+            input_index,
+            outputs.len()
+        )));
+    }
+    if let Some(annex_data) = annex {
+        if annex_data.first() != Some(&0x50) {
+            return Err(TaprootError::InvalidScript(
+                "Taproot annex must start with 0x50".into(),
+            ));
+        }
+    }
+
+    let mut data = Vec::with_capacity(256);
 
     // Epoch (0x00)
     data.push(0x00);
@@ -168,16 +290,9 @@ fn compute_sighash(
 
     // If not ANYONECANPAY, hash prevouts, amounts, scriptpubkeys, sequences
     if !sighash_type.is_anyone_can_pay() {
-        // sha_prevouts
-        data.extend_from_slice(&hash_prevouts(prevouts, input_index));
-
-        // sha_amounts
+        data.extend_from_slice(&hash_prevouts(outpoints));
         data.extend_from_slice(&hash_amounts(prevouts));
-
-        // sha_scriptpubkeys
         data.extend_from_slice(&hash_scriptpubkeys(prevouts));
-
-        // sha_sequences
         data.extend_from_slice(&hash_sequences(sequences));
     }
 
@@ -186,7 +301,7 @@ fn compute_sighash(
         data.extend_from_slice(&hash_outputs(outputs));
     }
 
-    // Spend type
+    // Spend type: (ext_flag * 2) + annex_present
     let mut spend_type = 0u8;
     if annex.is_some() {
         spend_type |= 1;
@@ -198,59 +313,51 @@ fn compute_sighash(
 
     // If ANYONECANPAY, include this input's data
     if sighash_type.is_anyone_can_pay() {
-        // outpoint (would need txid + vout)
-        // For now, we'll use placeholder - real implementation needs full tx data
-        data.extend_from_slice(&[0u8; 36]); // txid + vout
-
-        // amount
+        data.extend_from_slice(&outpoints[input_index].txid);
+        data.extend_from_slice(&outpoints[input_index].vout.to_le_bytes());
         data.extend_from_slice(&prevouts[input_index].value.to_le_bytes());
-
-        // scriptpubkey
         let spk = &prevouts[input_index].script_pubkey;
         write_compact_size(&mut data, spk.len());
         data.extend_from_slice(spk);
-
-        // sequence
         data.extend_from_slice(&sequences[input_index].to_le_bytes());
     } else {
-        // input_index
         data.extend_from_slice(&(input_index as u32).to_le_bytes());
     }
 
-    // Annex hash if present
+    // Annex hash if present: SHA256(compact_size(len(annex)) || annex)
     if let Some(annex_data) = annex {
-        let annex_hash = sha256(annex_data);
-        data.extend_from_slice(&annex_hash);
+        let mut annex_buf = Vec::with_capacity(9 + annex_data.len());
+        write_compact_size(&mut annex_buf, annex_data.len());
+        annex_buf.extend_from_slice(annex_data);
+        data.extend_from_slice(&sha256(&annex_buf));
     }
 
     // If SINGLE, include this output
-    if sighash_type.is_single() && input_index < outputs.len() {
+    if sighash_type.is_single() {
         data.extend_from_slice(&hash_single_output(&outputs[input_index]));
     }
 
-    // Script path data
+    // Script path extension (BIP342)
     if let Some(leaf) = leaf_hash {
-        // tapleaf_hash
         data.extend_from_slice(leaf.as_bytes());
-
-        // key_version
         data.push(key_version);
-
-        // codesep_pos
         data.extend_from_slice(&codesep_pos.to_le_bytes());
     }
 
-    tagged_hash(TAG_TAP_SIGHASH, &data)
+    Ok(tagged_hash(TAG_TAP_SIGHASH, &data))
 }
 
-fn hash_prevouts(_prevouts: &[TxOut], _input_index: usize) -> [u8; 32] {
-    // In a real implementation, this would hash all outpoints
-    // For now, return placeholder
-    [0u8; 32]
+fn hash_prevouts(outpoints: &[OutPoint]) -> [u8; 32] {
+    let mut data = Vec::with_capacity(outpoints.len() * 36);
+    for op in outpoints {
+        data.extend_from_slice(&op.txid);
+        data.extend_from_slice(&op.vout.to_le_bytes());
+    }
+    sha256(&data)
 }
 
 fn hash_amounts(prevouts: &[TxOut]) -> [u8; 32] {
-    let mut data = Vec::new();
+    let mut data = Vec::with_capacity(prevouts.len() * 8);
     for prevout in prevouts {
         data.extend_from_slice(&prevout.value.to_le_bytes());
     }
@@ -267,7 +374,7 @@ fn hash_scriptpubkeys(prevouts: &[TxOut]) -> [u8; 32] {
 }
 
 fn hash_sequences(sequences: &[u32]) -> [u8; 32] {
-    let mut data = Vec::new();
+    let mut data = Vec::with_capacity(sequences.len() * 4);
     for seq in sequences {
         data.extend_from_slice(&seq.to_le_bytes());
     }
@@ -297,21 +404,6 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     let mut result = [0u8; 32];
     result.copy_from_slice(&hash);
     result
-}
-
-fn write_compact_size(buf: &mut Vec<u8>, value: usize) {
-    if value < 0xfd {
-        buf.push(value as u8);
-    } else if value <= 0xffff {
-        buf.push(0xfd);
-        buf.extend_from_slice(&(value as u16).to_le_bytes());
-    } else if value <= 0xffffffff {
-        buf.push(0xfe);
-        buf.extend_from_slice(&(value as u32).to_le_bytes());
-    } else {
-        buf.push(0xff);
-        buf.extend_from_slice(&(value as u64).to_le_bytes());
-    }
 }
 
 #[cfg(test)]
@@ -350,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn test_key_path_sighash() {
+    fn test_key_path_sighash_depends_on_outpoints() {
         let mut script = vec![0x51, 0x20];
         script.extend_from_slice(&[0x00; 32]);
         let prevouts = vec![TxOut {
@@ -363,29 +455,66 @@ mod tests {
             script_pubkey: script,
         }];
 
-        let hash = taproot_key_path_sighash(
+        let op1 = vec![OutPoint::new([0x11; 32], 0)];
+        let op2 = vec![OutPoint::new([0x22; 32], 1)];
+
+        let h1 = compute_taproot_key_path_sighash(
             2,
             0,
+            &op1,
             &prevouts,
             0,
             &sequences,
             &outputs,
             TaprootSighashType::Default,
             None,
-        );
-
-        // Hash should be deterministic
-        let hash2 = taproot_key_path_sighash(
+        )
+        .unwrap();
+        let h2 = compute_taproot_key_path_sighash(
             2,
             0,
+            &op2,
             &prevouts,
             0,
             &sequences,
             &outputs,
             TaprootSighashType::Default,
             None,
-        );
+        )
+        .unwrap();
+        assert_ne!(h1, h2);
+    }
 
-        assert_eq!(hash, hash2);
+    #[test]
+    fn test_sighash_single_oob_errors() {
+        let prevouts = vec![
+            TxOut {
+                value: 100_000,
+                script_pubkey: vec![0x51, 0x20],
+            },
+            TxOut {
+                value: 50_000,
+                script_pubkey: vec![0x51, 0x20],
+            },
+        ];
+        let outpoints = vec![OutPoint::new([1; 32], 0), OutPoint::new([2; 32], 1)];
+        let sequences = vec![0xffffffff, 0xffffffff];
+        let outputs = vec![TxOut {
+            value: 90_000,
+            script_pubkey: vec![0x51, 0x20],
+        }];
+
+        let res = compute_taproot_key_path_sighash(
+            2,
+            0,
+            &outpoints,
+            &prevouts,
+            1, // out of bounds for 1 output!
+            &sequences,
+            &outputs,
+            TaprootSighashType::Single,
+            None,
+        );
+        assert!(res.is_err());
     }
 }

@@ -13,10 +13,12 @@
 //! ```
 
 use crate::error::{MultisigError, Result};
+use rustywallet_frost::aggregation::verify_signature_share;
 use rustywallet_frost::prelude::{
     aggregate, sign, CommitmentShare, GroupPublicKey, Identifier, KeyPackage, PublicKeyPackage,
     Signature, SignatureShare, SigningCommitments, SigningNonces,
 };
+use rustywallet_taproot::{TaprootOutput, XOnlyPublicKey};
 
 /// FROST threshold multisig wallet.
 ///
@@ -138,33 +140,45 @@ impl FrostMultisig {
         FrostSigningRound::new(message, self.threshold, self.public_key_package.clone())
     }
 
-    /// Generate a P2TR address for this FROST multisig.
-    ///
-    /// # Arguments
-    ///
-    /// * `network` - The Bitcoin network (mainnet or testnet)
-    pub fn p2tr_address(&self, network: crate::address::Network) -> Result<String> {
-        let xonly = self.xonly_public_key()?;
-
-        // Use bech32m encoding for P2TR
-        let hrp = match network {
-            crate::address::Network::Mainnet => bech32::Hrp::parse("bc").unwrap(),
-            crate::address::Network::Testnet => bech32::Hrp::parse("tb").unwrap(),
-        };
-
-        // Convert x-only pubkey to 5-bit groups for bech32m
-        let converted = convert_bits(&xonly, 8, 5, true).map_err(MultisigError::AddressFailed)?;
-
-        // Prepend witness version 1 for Taproot
-        let mut data = vec![1u8]; // witness version 1
-        data.extend(converted);
-
-        // Use segwit encoding which handles witness version correctly
-        let address = bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, &xonly)
+    /// Apply a BIP341 Taproot tweak (key-path-only when `merkle_root` is `None`)
+    /// to this FROST multisig wallet.
+    pub fn tweak_taproot(&self, merkle_root: Option<&[u8; 32]>) -> Result<Self> {
+        let tweaked_pkg = self
+            .public_key_package
+            .tweak_taproot(merkle_root)
             .map_err(|e| MultisigError::AddressFailed(e.to_string()))?;
-
-        Ok(address)
+        Ok(Self::from_dkg(tweaked_pkg))
     }
+
+    /// Generate a BIP341 key-path tweaked P2TR address for this FROST multisig.
+    ///
+    /// Applies standard BIP341 `TapTweak(internal_key)` before Bech32m encoding.
+    /// If your `PublicKeyPackage` is already tweaked (e.g. via [`Self::tweak_taproot`]),
+    /// use [`Self::p2tr_address_untweaked`].
+    pub fn p2tr_address(&self, network: crate::address::Network) -> Result<String> {
+        let internal_bytes = self.xonly_public_key()?;
+        let internal_key = XOnlyPublicKey::from_bytes(internal_bytes)
+            .map_err(|e| MultisigError::AddressFailed(e.to_string()))?;
+        let output = TaprootOutput::key_path_only(internal_key)
+            .map_err(|e| MultisigError::AddressFailed(e.to_string()))?;
+        encode_bech32m_p2tr(&output.output_key.serialize(), network)
+    }
+
+    /// Generate a P2TR address directly from the current group x-only key without
+    /// applying an additional BIP341 `TapTweak`.
+    pub fn p2tr_address_untweaked(&self, network: crate::address::Network) -> Result<String> {
+        let xonly = self.xonly_public_key()?;
+        encode_bech32m_p2tr(&xonly, network)
+    }
+}
+
+fn encode_bech32m_p2tr(xonly: &[u8; 32], network: crate::address::Network) -> Result<String> {
+    let hrp = match network {
+        crate::address::Network::Mainnet => bech32::Hrp::parse("bc").unwrap(),
+        crate::address::Network::Testnet => bech32::Hrp::parse("tb").unwrap(),
+    };
+    bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, xonly)
+        .map_err(|e| MultisigError::AddressFailed(e.to_string()))
 }
 
 /// A FROST signing round that collects commitments and partial signatures.
@@ -310,6 +324,24 @@ impl FrostSigningRound {
             )));
         }
 
+        // Cryptographically verify the signature share immediately to catch malicious signers
+        let valid = verify_signature_share(
+            &signature_share,
+            &self.commitments,
+            &self.public_key_package,
+            &self.message,
+        )
+        .map_err(|e| MultisigError::MaliciousSigner {
+            signer_id: signature_share.identifier.value(),
+            reason: e.to_string(),
+        })?;
+        if !valid {
+            return Err(MultisigError::MaliciousSigner {
+                signer_id: signature_share.identifier.value(),
+                reason: "Invalid FROST signature share".to_string(),
+            });
+        }
+
         self.partial_signatures.push(signature_share);
         Ok(())
     }
@@ -431,42 +463,6 @@ impl FrostParticipant {
     pub fn has_nonces(&self) -> bool {
         self.nonces.is_some()
     }
-}
-
-/// Convert bits between different bases.
-fn convert_bits(
-    data: &[u8],
-    from_bits: u32,
-    to_bits: u32,
-    pad: bool,
-) -> std::result::Result<Vec<u8>, String> {
-    let mut acc: u32 = 0;
-    let mut bits: u32 = 0;
-    let mut ret = Vec::new();
-    let maxv: u32 = (1 << to_bits) - 1;
-
-    for &value in data {
-        let value = value as u32;
-        if (value >> from_bits) != 0 {
-            return Err("Invalid data range".to_string());
-        }
-        acc = (acc << from_bits) | value;
-        bits += from_bits;
-        while bits >= to_bits {
-            bits -= to_bits;
-            ret.push(((acc >> bits) & maxv) as u8);
-        }
-    }
-
-    if pad {
-        if bits > 0 {
-            ret.push(((acc << (to_bits - bits)) & maxv) as u8);
-        }
-    } else if bits >= from_bits || ((acc << (to_bits - bits)) & maxv) != 0 {
-        return Err("Invalid padding".to_string());
-    }
-
-    Ok(ret)
 }
 
 #[cfg(test)]

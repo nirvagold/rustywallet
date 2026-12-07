@@ -10,9 +10,7 @@ use rustywallet_musig::{
     },
     AggregatedNonce, KeyAggContext, SecretNonce, SigningSession,
 };
-use rustywallet_taproot::{
-    sighash::TxOut as TaprootTxOut, taproot_key_path_sighash, TaprootSighashType,
-};
+use rustywallet_taproot::TaprootSighashType;
 
 /// Sign a P2TR input using MuSig2.
 ///
@@ -144,45 +142,14 @@ pub fn create_musig2_session(
     Ok(SigningSession::new(key_agg, sighash))
 }
 
-/// Compute the sighash for MuSig2 signing.
+/// Compute the BIP341 sighash for MuSig2 signing using real transaction outpoints.
 fn compute_musig2_sighash(
     tx: &Transaction,
     input_index: usize,
     prevouts: &[(u64, Vec<u8>)],
     sighash_type: TaprootSighashType,
 ) -> Result<[u8; 32]> {
-    // Convert prevouts to TaprootTxOut format
-    let taproot_prevouts: Vec<TaprootTxOut> = prevouts
-        .iter()
-        .map(|(value, script)| TaprootTxOut {
-            value: *value,
-            script_pubkey: script.clone(),
-        })
-        .collect();
-
-    // Convert outputs to TaprootTxOut format
-    let taproot_outputs: Vec<TaprootTxOut> = tx
-        .outputs
-        .iter()
-        .map(|o| TaprootTxOut {
-            value: o.value,
-            script_pubkey: o.script_pubkey.clone(),
-        })
-        .collect();
-
-    // Get sequences
-    let sequences: Vec<u32> = tx.inputs.iter().map(|i| i.sequence).collect();
-
-    Ok(taproot_key_path_sighash(
-        tx.version,
-        tx.locktime,
-        &taproot_prevouts,
-        input_index,
-        &sequences,
-        &taproot_outputs,
-        sighash_type,
-        None,
-    ))
+    crate::taproot::compute_key_path_sighash(tx, input_index, prevouts, sighash_type)
 }
 
 #[cfg(test)]

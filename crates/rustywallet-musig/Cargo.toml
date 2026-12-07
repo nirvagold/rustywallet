@@ -4,6 +4,7 @@ description = "MuSig2 Schnorr multisig implementation (BIP327)"
 readme = "README.md"
 version = "0.1.1"
 edition.workspace = true
+rust-version = "1.85"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true

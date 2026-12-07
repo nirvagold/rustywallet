@@ -4,6 +4,7 @@ description = "Lightning Network utilities for Bitcoin wallets"
 readme = "README.md"
 version = "0.2.1"
 edition.workspace = true
+rust-version = "1.85"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
@@ -15,8 +16,9 @@ sha2 = { workspace = true }
 thiserror = { workspace = true }
 bech32 = "0.11"
 hex = "0.4"
-secp256k1 = { workspace = true }
+secp256k1 = { version = "0.29", features = ["rand", "global-context", "recovery"] }
 rand = { workspace = true }
+zeroize = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

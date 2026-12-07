@@ -1,4 +1,4 @@
-//! Sighash calculation for transaction signing.
+//! Sighash calculation for legacy and SegWit v0 (BIP143) transaction signing.
 
 use crate::types::{encode_varint, Transaction};
 use sha2::{Digest, Sha256};
@@ -15,52 +15,88 @@ pub mod sighash_type {
     pub const ANYONECANPAY: u32 = 0x80;
 }
 
-/// Calculate legacy sighash for P2PKH signing.
+/// Calculate legacy sighash for P2PKH / P2SH signing.
 ///
-/// # Arguments
-/// * `tx` - The transaction to sign
-/// * `input_index` - Index of the input being signed
-/// * `script_pubkey` - The scriptPubKey of the UTXO being spent
-/// * `sighash_type` - Sighash type (typically SIGHASH_ALL = 0x01)
+/// Implements Bitcoin consensus rules for `SIGHASH_ALL`, `SIGHASH_NONE`,
+/// `SIGHASH_SINGLE` (including Bitcoin's `0x0100..00` consensus bug when
+/// `input_index >= tx.outputs.len()`), and `SIGHASH_ANYONECANPAY`.
 pub fn sighash_legacy(
     tx: &Transaction,
     input_index: usize,
     script_pubkey: &[u8],
     sighash_type: u32,
 ) -> [u8; 32] {
+    let base_type = sighash_type & 0x1f;
+    let anyone_can_pay = (sighash_type & sighash_type::ANYONECANPAY) != 0;
+
+    // Bitcoin legacy SIGHASH_SINGLE consensus bug: returns 0x0100...00 when input_index >= outputs.len()
+    if base_type == sighash_type::SINGLE && input_index >= tx.outputs.len() {
+        let mut one = [0u8; 32];
+        one[0] = 0x01;
+        return one;
+    }
+
     let mut bytes = Vec::new();
 
     // Version
     bytes.extend_from_slice(&tx.version.to_le_bytes());
 
-    // Input count
-    bytes.extend_from_slice(&encode_varint(tx.inputs.len() as u64));
-
     // Inputs
-    for (i, input) in tx.inputs.iter().enumerate() {
+    if anyone_can_pay {
+        bytes.extend_from_slice(&encode_varint(1));
+        let input = &tx.inputs[input_index];
         bytes.extend_from_slice(&input.txid);
         bytes.extend_from_slice(&input.vout.to_le_bytes());
-
-        if i == input_index {
-            // Use scriptPubKey for the input being signed
-            bytes.extend_from_slice(&encode_varint(script_pubkey.len() as u64));
-            bytes.extend_from_slice(script_pubkey);
-        } else {
-            // Empty script for other inputs
-            bytes.push(0x00);
-        }
-
+        bytes.extend_from_slice(&encode_varint(script_pubkey.len() as u64));
+        bytes.extend_from_slice(script_pubkey);
         bytes.extend_from_slice(&input.sequence.to_le_bytes());
+    } else {
+        bytes.extend_from_slice(&encode_varint(tx.inputs.len() as u64));
+        for (i, input) in tx.inputs.iter().enumerate() {
+            bytes.extend_from_slice(&input.txid);
+            bytes.extend_from_slice(&input.vout.to_le_bytes());
+
+            if i == input_index {
+                bytes.extend_from_slice(&encode_varint(script_pubkey.len() as u64));
+                bytes.extend_from_slice(script_pubkey);
+                bytes.extend_from_slice(&input.sequence.to_le_bytes());
+            } else {
+                bytes.push(0x00);
+                let seq = if base_type == sighash_type::NONE || base_type == sighash_type::SINGLE {
+                    0u32
+                } else {
+                    input.sequence
+                };
+                bytes.extend_from_slice(&seq.to_le_bytes());
+            }
+        }
     }
 
-    // Output count
-    bytes.extend_from_slice(&encode_varint(tx.outputs.len() as u64));
-
     // Outputs
-    for output in &tx.outputs {
-        bytes.extend_from_slice(&output.value.to_le_bytes());
-        bytes.extend_from_slice(&encode_varint(output.script_pubkey.len() as u64));
-        bytes.extend_from_slice(&output.script_pubkey);
+    match base_type {
+        sighash_type::NONE => {
+            bytes.extend_from_slice(&encode_varint(0));
+        }
+        sighash_type::SINGLE => {
+            bytes.extend_from_slice(&encode_varint((input_index + 1) as u64));
+            for i in 0..input_index {
+                let _ = i;
+                bytes.extend_from_slice(&u64::MAX.to_le_bytes());
+                bytes.push(0x00);
+            }
+            let out = &tx.outputs[input_index];
+            bytes.extend_from_slice(&out.value.to_le_bytes());
+            bytes.extend_from_slice(&encode_varint(out.script_pubkey.len() as u64));
+            bytes.extend_from_slice(&out.script_pubkey);
+        }
+        _ => {
+            bytes.extend_from_slice(&encode_varint(tx.outputs.len() as u64));
+            for output in &tx.outputs {
+                bytes.extend_from_slice(&output.value.to_le_bytes());
+                bytes.extend_from_slice(&encode_varint(output.script_pubkey.len() as u64));
+                bytes.extend_from_slice(&output.script_pubkey);
+            }
+        }
     }
 
     // Locktime
@@ -69,20 +105,13 @@ pub fn sighash_legacy(
     // Sighash type (4 bytes, little-endian)
     bytes.extend_from_slice(&sighash_type.to_le_bytes());
 
-    // Double SHA256
-    let hash1 = Sha256::digest(&bytes);
-    let hash2 = Sha256::digest(hash1);
-    hash2.into()
+    double_sha256(&bytes)
 }
 
-/// Calculate BIP143 sighash for P2WPKH signing.
+/// Calculate BIP143 sighash for SegWit v0 (P2WPKH / P2WSH) signing.
 ///
-/// # Arguments
-/// * `tx` - The transaction to sign
-/// * `input_index` - Index of the input being signed
-/// * `script_code` - The script code (P2PKH script for P2WPKH)
-/// * `value` - Value of the UTXO being spent
-/// * `sighash_type` - Sighash type
+/// Implements full BIP143 rules for `SIGHASH_ALL`, `SIGHASH_NONE`,
+/// `SIGHASH_SINGLE`, and `SIGHASH_ANYONECANPAY`.
 pub fn sighash_segwit(
     tx: &Transaction,
     input_index: usize,
@@ -90,14 +119,17 @@ pub fn sighash_segwit(
     value: u64,
     sighash_type: u32,
 ) -> [u8; 32] {
-    // BIP143 preimage components
+    let base_type = sighash_type & 0x1f;
+    let anyone_can_pay = (sighash_type & sighash_type::ANYONECANPAY) != 0;
 
     // 1. nVersion
     let version = tx.version.to_le_bytes();
 
-    // 2. hashPrevouts (double SHA256 of all input outpoints)
-    let hash_prevouts = {
-        let mut data = Vec::new();
+    // 2. hashPrevouts (zero if ANYONECANPAY)
+    let hash_prevouts = if anyone_can_pay {
+        [0u8; 32]
+    } else {
+        let mut data = Vec::with_capacity(tx.inputs.len() * 36);
         for input in &tx.inputs {
             data.extend_from_slice(&input.txid);
             data.extend_from_slice(&input.vout.to_le_bytes());
@@ -105,14 +137,17 @@ pub fn sighash_segwit(
         double_sha256(&data)
     };
 
-    // 3. hashSequence (double SHA256 of all input sequences)
-    let hash_sequence = {
-        let mut data = Vec::new();
-        for input in &tx.inputs {
-            data.extend_from_slice(&input.sequence.to_le_bytes());
-        }
-        double_sha256(&data)
-    };
+    // 3. hashSequence (zero if ANYONECANPAY, SINGLE, or NONE)
+    let hash_sequence =
+        if anyone_can_pay || base_type == sighash_type::SINGLE || base_type == sighash_type::NONE {
+            [0u8; 32]
+        } else {
+            let mut data = Vec::with_capacity(tx.inputs.len() * 4);
+            for input in &tx.inputs {
+                data.extend_from_slice(&input.sequence.to_le_bytes());
+            }
+            double_sha256(&data)
+        };
 
     // 4. outpoint (txid + vout of input being signed)
     let input = &tx.inputs[input_index];
@@ -128,8 +163,8 @@ pub fn sighash_segwit(
     // 7. nSequence
     let sequence = input.sequence.to_le_bytes();
 
-    // 8. hashOutputs (double SHA256 of all outputs)
-    let hash_outputs = {
+    // 8. hashOutputs
+    let hash_outputs = if base_type != sighash_type::SINGLE && base_type != sighash_type::NONE {
         let mut data = Vec::new();
         for output in &tx.outputs {
             data.extend_from_slice(&output.value.to_le_bytes());
@@ -137,6 +172,15 @@ pub fn sighash_segwit(
             data.extend_from_slice(&output.script_pubkey);
         }
         double_sha256(&data)
+    } else if base_type == sighash_type::SINGLE && input_index < tx.outputs.len() {
+        let output = &tx.outputs[input_index];
+        let mut data = Vec::new();
+        data.extend_from_slice(&output.value.to_le_bytes());
+        data.extend_from_slice(&encode_varint(output.script_pubkey.len() as u64));
+        data.extend_from_slice(&output.script_pubkey);
+        double_sha256(&data)
+    } else {
+        [0u8; 32]
     };
 
     // 9. nLockTime
@@ -145,8 +189,8 @@ pub fn sighash_segwit(
     // 10. sighash type
     let sighash = sighash_type.to_le_bytes();
 
-    // Build preimage
-    let mut preimage = Vec::new();
+    // Build BIP143 preimage
+    let mut preimage = Vec::with_capacity(156 + script_code.len());
     preimage.extend_from_slice(&version);
     preimage.extend_from_slice(&hash_prevouts);
     preimage.extend_from_slice(&hash_sequence);
@@ -181,7 +225,7 @@ mod tests {
         tx.inputs.push(TxInput::new([0u8; 32], 0));
         tx.outputs.push(TxOutput::new(50_000, vec![0x76, 0xa9]));
 
-        let script = vec![0x76, 0xa9, 0x14]; // Partial P2PKH
+        let script = vec![0x76, 0xa9, 0x14];
         let hash = sighash_legacy(&tx, 0, &script, sighash_type::ALL);
 
         assert_eq!(hash.len(), 32);
@@ -193,7 +237,7 @@ mod tests {
         tx.inputs.push(TxInput::new([0u8; 32], 0));
         tx.outputs.push(TxOutput::new(50_000, vec![0x00, 0x14]));
 
-        let script_code = vec![0x76, 0xa9, 0x14]; // P2PKH script code
+        let script_code = vec![0x76, 0xa9, 0x14];
         let hash = sighash_segwit(&tx, 0, &script_code, 100_000, sighash_type::ALL);
 
         assert_eq!(hash.len(), 32);

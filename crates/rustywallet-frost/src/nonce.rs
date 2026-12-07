@@ -2,9 +2,11 @@
 
 use crate::error::{FrostError, Result};
 use crate::identifier::Identifier;
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use crate::signing::{point_add_opt, reduce_mod_n};
+use rand::RngCore;
+use secp256k1::{PublicKey, SecretKey, SECP256K1};
 use sha2::{Digest, Sha256};
-use zeroize::ZeroizeOnDrop;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Secret nonce pair for signing.
 #[derive(ZeroizeOnDrop)]
@@ -19,26 +21,36 @@ pub struct SigningNonces {
 }
 
 impl SigningNonces {
-    /// Generate random nonces.
+    /// Generate random nonces using `OsRng` mixed with the signing share.
     pub fn generate(signing_share: &[u8; 32]) -> Result<Self> {
-        // Generate random nonces with additional entropy from signing share
-        let mut hasher = Sha256::new();
-        hasher.update(signing_share);
-        hasher.update(rand::random::<[u8; 32]>());
-        let d_seed: [u8; 32] = hasher.finalize().into();
+        let mut r1 = [0u8; 32];
+        let mut r2 = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut r1);
+        rand::rngs::OsRng.fill_bytes(&mut r2);
 
         let mut hasher = Sha256::new();
+        hasher.update(b"FROST-nonce-d");
         hasher.update(signing_share);
-        hasher.update(rand::random::<[u8; 32]>());
-        let e_seed: [u8; 32] = hasher.finalize().into();
+        hasher.update(r1);
+        let d_seed = reduce_mod_n(&hasher.finalize().into());
+        r1.zeroize();
 
-        // Ensure valid scalars
-        let d = SecretKey::from_slice(&d_seed)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?
-            .secret_bytes();
-        let e = SecretKey::from_slice(&e_seed)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?
-            .secret_bytes();
+        let mut hasher = Sha256::new();
+        hasher.update(b"FROST-nonce-e");
+        hasher.update(signing_share);
+        hasher.update(r2);
+        let e_seed = reduce_mod_n(&hasher.finalize().into());
+        r2.zeroize();
+
+        // Ensure valid non-zero scalars
+        let mut d_sk =
+            SecretKey::from_slice(&d_seed).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let mut e_sk =
+            SecretKey::from_slice(&e_seed).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let d = d_sk.secret_bytes();
+        let e = e_sk.secret_bytes();
+        d_sk.non_secure_erase();
+        e_sk.non_secure_erase();
 
         Ok(Self { d, e, used: false })
     }
@@ -49,15 +61,15 @@ impl SigningNonces {
             return Err(FrostError::SigningError("Nonces already used".into()));
         }
 
-        let secp = Secp256k1::new();
-
-        let d_sk =
+        let mut d_sk =
             SecretKey::from_slice(&self.d).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let e_sk =
+        let mut e_sk =
             SecretKey::from_slice(&self.e).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-        let hiding = PublicKey::from_secret_key(&secp, &d_sk).serialize();
-        let binding = PublicKey::from_secret_key(&secp, &e_sk).serialize();
+        let hiding = PublicKey::from_secret_key(SECP256K1, &d_sk).serialize();
+        let binding = PublicKey::from_secret_key(SECP256K1, &e_sk).serialize();
+        d_sk.non_secure_erase();
+        e_sk.non_secure_erase();
 
         Ok(SigningCommitments { hiding, binding })
     }
@@ -78,9 +90,11 @@ impl SigningNonces {
         Ok(&self.e)
     }
 
-    /// Mark nonces as used.
+    /// Mark nonces as used and zeroize secret scalars.
     pub(crate) fn mark_used(&mut self) {
         self.used = true;
+        self.d.zeroize();
+        self.e.zeroize();
     }
 }
 
@@ -175,12 +189,15 @@ pub fn compute_binding_factor(
     // Hash participant identifier
     hasher.update(identifier.value().to_be_bytes());
 
-    let hash: [u8; 32] = hasher.finalize().into();
+    let hash = reduce_mod_n(&hasher.finalize().into());
 
-    // Ensure valid scalar
-    let sk = SecretKey::from_slice(&hash).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    // Ensure valid non-zero scalar
+    let mut sk =
+        SecretKey::from_slice(&hash).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let out = sk.secret_bytes();
+    sk.non_secure_erase();
 
-    Ok(sk.secret_bytes())
+    Ok(out)
 }
 
 /// Compute group commitment R.
@@ -188,7 +205,6 @@ pub fn compute_group_commitment(
     commitment_list: &[CommitmentShare],
     binding_factors: &[(Identifier, [u8; 32])],
 ) -> Result<[u8; 33]> {
-    let secp = Secp256k1::new();
     let mut result: Option<PublicKey> = None;
 
     for cs in commitment_list {
@@ -206,22 +222,15 @@ pub fn compute_group_commitment(
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         // R_i = D_i + E_i * rho_i
-        let binding_sk =
+        let mut binding_sk =
             SecretKey::from_slice(binding).map_err(|e| FrostError::CryptoError(e.to_string()))?;
         let e_scaled = e
-            .mul_tweak(&secp, &binding_sk.into())
+            .mul_tweak(SECP256K1, &binding_sk.into())
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let r_i = d
-            .combine(&e_scaled)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        binding_sk.non_secure_erase();
+        let r_i = point_add_opt(Some(d), Some(e_scaled));
 
-        result = match result {
-            None => Some(r_i),
-            Some(acc) => Some(
-                acc.combine(&r_i)
-                    .map_err(|e| FrostError::CryptoError(e.to_string()))?,
-            ),
-        };
+        result = point_add_opt(result, r_i);
     }
 
     let result = result.ok_or_else(|| FrostError::MissingData("No commitments".into()))?;

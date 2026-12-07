@@ -231,7 +231,16 @@ impl PsbtPayJoin {
             let amount = if self.receiver_output_script.is_some()
                 && Some(&output.script_pubkey) == self.receiver_output_script.as_ref()
             {
-                output.amount + receiver_total - self.fee_contribution
+                output
+                    .amount
+                    .checked_add(receiver_total)
+                    .and_then(|v| v.checked_sub(self.fee_contribution))
+                    .ok_or_else(|| {
+                        CoinJoinError::FeeError(
+                            "Output amount arithmetic overflow/underflow in PayJoin proposal"
+                                .into(),
+                        )
+                    })?
             } else {
                 output.amount
             };
@@ -247,19 +256,155 @@ impl PsbtPayJoin {
         Ok(tx)
     }
 
-    /// Verify a PayJoin proposal from the sender's perspective.
+    /// Verify a PayJoin proposal from the sender's perspective (BIP78 checks).
     ///
-    /// Checks that the proposal is valid and doesn't steal funds.
+    /// Uses a default maximum additional fee allowance of `self.fee_contribution.max(10_000)`
+    /// satoshis and `self.receiver_output_script` (if set). For explicit limits, use
+    /// [`Self::verify_proposal_with_max_fee`].
     pub fn verify_proposal(&self, proposal: &Psbt) -> Result<()> {
-        // Verify proposal has more inputs than original
-        if proposal.input_count() <= self.original_psbt.input_count() {
+        let max_extra_fee = self.fee_contribution.max(10_000);
+        self.verify_proposal_with_max_fee(
+            proposal,
+            max_extra_fee,
+            self.receiver_output_script.as_deref(),
+        )
+    }
+
+    /// Verify a PayJoin proposal with explicit BIP78 anti-theft rules.
+    ///
+    /// Checks:
+    /// 1. Both original and proposal unsigned transactions parse cleanly and preserve
+    ///    `version` and `locktime`.
+    /// 2. Proposal contains strictly more inputs than the original transaction and has
+    ///    no duplicate outpoints `(txid, vout)`.
+    /// 3. Every original sender input `(txid, vout, sequence)` is preserved in the
+    ///    proposal, and receiver-added inputs provide UTXO information.
+    /// 4. No original output script is deleted or replaced.
+    /// 5. Total value reduction on sender/non-payment outputs never exceeds
+    ///    `max_additional_fee` satoshis.
+    pub fn verify_proposal_with_max_fee(
+        &self,
+        proposal: &Psbt,
+        max_additional_fee: u64,
+        payment_output_script: Option<&[u8]>,
+    ) -> Result<()> {
+        let orig_tx_bytes = self.original_psbt.unsigned_tx().ok_or_else(|| {
+            CoinJoinError::InvalidPsbt("Original PSBT missing unsigned tx".into())
+        })?;
+        let prop_tx_bytes = proposal.unsigned_tx().ok_or_else(|| {
+            CoinJoinError::InvalidPsbt("Proposal PSBT missing unsigned tx".into())
+        })?;
+
+        let (orig_ver, orig_inputs, orig_outputs, orig_locktime) =
+            parse_transaction(orig_tx_bytes)?;
+        let (prop_ver, prop_inputs, prop_outputs, prop_locktime) =
+            parse_transaction(prop_tx_bytes)?;
+
+        if prop_ver != orig_ver {
+            return Err(CoinJoinError::VerificationFailed(format!(
+                "Proposal changed transaction version: expected {}, got {}",
+                orig_ver, prop_ver
+            )));
+        }
+        if prop_locktime != orig_locktime {
+            return Err(CoinJoinError::VerificationFailed(format!(
+                "Proposal changed transaction locktime: expected {}, got {}",
+                orig_locktime, prop_locktime
+            )));
+        }
+
+        // Proposal must include at least one additional receiver input
+        if prop_inputs.len() <= orig_inputs.len() || proposal.input_count() != prop_inputs.len() {
             return Err(CoinJoinError::VerificationFailed(
-                "Proposal must have additional inputs".into(),
+                "Proposal must have additional inputs matching PSBT input count".into(),
             ));
         }
 
-        // Verify original inputs are preserved
-        // (In a full implementation, we'd verify the outpoints match)
+        // Reject duplicate outpoints in proposal
+        let mut seen_outpoints = std::collections::HashSet::with_capacity(prop_inputs.len());
+        for inp in &prop_inputs {
+            if !seen_outpoints.insert((inp.txid, inp.vout)) {
+                return Err(CoinJoinError::VerificationFailed(
+                    "Duplicate input outpoint in PayJoin proposal".into(),
+                ));
+            }
+        }
+
+        // Verify every original sender input (txid, vout, sequence) is preserved
+        let mut sender_prop_indices = std::collections::HashSet::with_capacity(orig_inputs.len());
+        for orig_inp in &orig_inputs {
+            let found = prop_inputs
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.txid == orig_inp.txid && p.vout == orig_inp.vout);
+            let Some((prop_idx, prop_inp)) = found else {
+                return Err(CoinJoinError::VerificationFailed(
+                    "Original sender input missing from PayJoin proposal".into(),
+                ));
+            };
+            if prop_inp.sequence != orig_inp.sequence {
+                return Err(CoinJoinError::VerificationFailed(format!(
+                    "Sender input sequence modified: expected {}, got {}",
+                    orig_inp.sequence, prop_inp.sequence
+                )));
+            }
+            sender_prop_indices.insert(prop_idx);
+        }
+
+        // Receiver-added inputs must supply UTXO info (witness_utxo or non_witness_utxo)
+        for (idx, psbt_in) in proposal.inputs.iter().enumerate() {
+            if !sender_prop_indices.contains(&idx)
+                && psbt_in.witness_utxo.is_none()
+                && psbt_in.non_witness_utxo.is_none()
+            {
+                return Err(CoinJoinError::VerificationFailed(format!(
+                    "Receiver input {} is missing UTXO information",
+                    idx
+                )));
+            }
+        }
+
+        // Output preservation & anti-theft checks (BIP78)
+        if prop_outputs.len() < orig_outputs.len() {
+            return Err(CoinJoinError::VerificationFailed(
+                "Proposal removed one or more original outputs".into(),
+            ));
+        }
+
+        let mut matched_prop_outputs = vec![false; prop_outputs.len()];
+        let mut total_non_payment_reduction: u64 = 0;
+
+        for orig_out in &orig_outputs {
+            // Find matching scriptPubKey in proposal (unused slot)
+            let Some((prop_idx, prop_out)) = prop_outputs.iter().enumerate().find(|(idx, po)| {
+                !matched_prop_outputs[*idx] && po.script_pubkey == orig_out.script_pubkey
+            }) else {
+                return Err(CoinJoinError::VerificationFailed(
+                    "Original output script missing or redirected in PayJoin proposal".into(),
+                ));
+            };
+            matched_prop_outputs[prop_idx] = true;
+
+            let is_payment_output = payment_output_script
+                .map(|s| s == orig_out.script_pubkey.as_slice())
+                .unwrap_or(false);
+
+            if !is_payment_output && prop_out.amount < orig_out.amount {
+                let reduction = orig_out.amount - prop_out.amount;
+                total_non_payment_reduction = total_non_payment_reduction
+                    .checked_add(reduction)
+                    .ok_or_else(|| {
+                        CoinJoinError::VerificationFailed("Output reduction overflow".into())
+                    })?;
+            }
+        }
+
+        if total_non_payment_reduction > max_additional_fee {
+            return Err(CoinJoinError::VerificationFailed(format!(
+                "Proposal reduces non-payment outputs by {} sats (exceeds max_additional_fee {} sats)",
+                total_non_payment_reduction, max_additional_fee
+            )));
+        }
 
         Ok(())
     }
@@ -303,7 +448,19 @@ struct ParsedOutput {
     script_pubkey: Vec<u8>,
 }
 
-/// Parse a transaction into its components.
+/// Bounds-checked slice reader for raw Bitcoin transaction parsing.
+fn read_bytes<'a>(tx: &'a [u8], offset: &mut usize, len: usize) -> Result<&'a [u8]> {
+    let end = offset
+        .checked_add(len)
+        .ok_or_else(|| CoinJoinError::InvalidTransaction("Transaction offset overflow".into()))?;
+    let slice = tx
+        .get(*offset..end)
+        .ok_or_else(|| CoinJoinError::InvalidTransaction("Transaction truncated".into()))?;
+    *offset = end;
+    Ok(slice)
+}
+
+/// Parse a transaction into its components with strict bounds checking (zero panics).
 fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutput>, u32)> {
     if tx.len() < 10 {
         return Err(CoinJoinError::InvalidTransaction(
@@ -311,45 +468,34 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
         ));
     }
 
-    let mut offset = 0;
+    let mut offset = 0usize;
 
     // Version
-    let version = u32::from_le_bytes([tx[0], tx[1], tx[2], tx[3]]);
-    offset += 4;
+    let ver_bytes = read_bytes(tx, &mut offset, 4)?;
+    let version = u32::from_le_bytes([ver_bytes[0], ver_bytes[1], ver_bytes[2], ver_bytes[3]]);
 
-    // Check for witness marker
+    // Check for witness marker + flag
     let has_witness = tx.get(offset) == Some(&0x00) && tx.get(offset + 1) == Some(&0x01);
     if has_witness {
         offset += 2;
     }
 
     // Input count
-    let (input_count, size) = read_compact_size(&tx[offset..])?;
-    offset += size;
-
-    // Inputs
-    let mut inputs = Vec::new();
+    let input_count = read_compact_size_at(tx, &mut offset)?;
+    let mut inputs = Vec::with_capacity(input_count.min(1024));
     for _ in 0..input_count {
-        if offset + 36 > tx.len() {
-            return Err(CoinJoinError::InvalidTransaction("Input truncated".into()));
-        }
-
+        let txid_slice = read_bytes(tx, &mut offset, 32)?;
         let mut txid = [0u8; 32];
-        txid.copy_from_slice(&tx[offset..offset + 32]);
-        offset += 32;
+        txid.copy_from_slice(txid_slice);
 
-        let vout = u32::from_le_bytes([tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3]]);
-        offset += 4;
+        let vout_slice = read_bytes(tx, &mut offset, 4)?;
+        let vout = u32::from_le_bytes([vout_slice[0], vout_slice[1], vout_slice[2], vout_slice[3]]);
 
-        let (script_len, size) = read_compact_size(&tx[offset..])?;
-        offset += size;
+        let script_len = read_compact_size_at(tx, &mut offset)?;
+        let script_sig = read_bytes(tx, &mut offset, script_len)?.to_vec();
 
-        let script_sig = tx[offset..offset + script_len].to_vec();
-        offset += script_len;
-
-        let sequence =
-            u32::from_le_bytes([tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3]]);
-        offset += 4;
+        let seq_slice = read_bytes(tx, &mut offset, 4)?;
+        let sequence = u32::from_le_bytes([seq_slice[0], seq_slice[1], seq_slice[2], seq_slice[3]]);
 
         inputs.push(ParsedInput {
             txid,
@@ -360,33 +506,23 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
     }
 
     // Output count
-    let (output_count, size) = read_compact_size(&tx[offset..])?;
-    offset += size;
-
-    // Outputs
-    let mut outputs = Vec::new();
+    let output_count = read_compact_size_at(tx, &mut offset)?;
+    let mut outputs = Vec::with_capacity(output_count.min(1024));
     for _ in 0..output_count {
-        if offset + 8 > tx.len() {
-            return Err(CoinJoinError::InvalidTransaction("Output truncated".into()));
-        }
-
+        let amt_slice = read_bytes(tx, &mut offset, 8)?;
         let amount = u64::from_le_bytes([
-            tx[offset],
-            tx[offset + 1],
-            tx[offset + 2],
-            tx[offset + 3],
-            tx[offset + 4],
-            tx[offset + 5],
-            tx[offset + 6],
-            tx[offset + 7],
+            amt_slice[0],
+            amt_slice[1],
+            amt_slice[2],
+            amt_slice[3],
+            amt_slice[4],
+            amt_slice[5],
+            amt_slice[6],
+            amt_slice[7],
         ]);
-        offset += 8;
 
-        let (script_len, size) = read_compact_size(&tx[offset..])?;
-        offset += size;
-
-        let script_pubkey = tx[offset..offset + script_len].to_vec();
-        offset += script_len;
+        let script_len = read_compact_size_at(tx, &mut offset)?;
+        let script_pubkey = read_bytes(tx, &mut offset, script_len)?.to_vec();
 
         outputs.push(ParsedOutput {
             amount,
@@ -394,69 +530,50 @@ fn parse_transaction(tx: &[u8]) -> Result<(u32, Vec<ParsedInput>, Vec<ParsedOutp
         });
     }
 
-    // Skip witness data if present
+    // Skip witness data if present (bounds-checked!)
     if has_witness {
         for _ in 0..input_count {
-            let (witness_count, size) = read_compact_size(&tx[offset..])?;
-            offset += size;
+            let witness_count = read_compact_size_at(tx, &mut offset)?;
             for _ in 0..witness_count {
-                let (item_len, size) = read_compact_size(&tx[offset..])?;
-                offset += size + item_len;
+                let item_len = read_compact_size_at(tx, &mut offset)?;
+                let _ = read_bytes(tx, &mut offset, item_len)?;
             }
         }
     }
 
     // Locktime
-    if offset + 4 > tx.len() {
+    let lt_slice = read_bytes(tx, &mut offset, 4)?;
+    let locktime = u32::from_le_bytes([lt_slice[0], lt_slice[1], lt_slice[2], lt_slice[3]]);
+
+    if offset != tx.len() {
         return Err(CoinJoinError::InvalidTransaction(
-            "Locktime truncated".into(),
+            "Trailing bytes after transaction".into(),
         ));
     }
-    let locktime = u32::from_le_bytes([tx[offset], tx[offset + 1], tx[offset + 2], tx[offset + 3]]);
 
     Ok((version, inputs, outputs, locktime))
 }
 
-/// Read compact size encoding.
-fn read_compact_size(data: &[u8]) -> Result<(usize, usize)> {
-    if data.is_empty() {
-        return Err(CoinJoinError::InvalidTransaction(
-            "Unexpected end of data".into(),
-        ));
-    }
-
-    match data[0] {
-        0..=0xfc => Ok((data[0] as usize, 1)),
+/// Read compact size encoding from `tx` at `*offset`, advancing `*offset`.
+fn read_compact_size_at(tx: &[u8], offset: &mut usize) -> Result<usize> {
+    let first = read_bytes(tx, offset, 1)?[0];
+    let val: u64 = match first {
+        0..=0xfc => first as u64,
         0xfd => {
-            if data.len() < 3 {
-                return Err(CoinJoinError::InvalidTransaction(
-                    "Compact size truncated".into(),
-                ));
-            }
-            let size = u16::from_le_bytes([data[1], data[2]]) as usize;
-            Ok((size, 3))
+            let b = read_bytes(tx, offset, 2)?;
+            u16::from_le_bytes([b[0], b[1]]) as u64
         }
         0xfe => {
-            if data.len() < 5 {
-                return Err(CoinJoinError::InvalidTransaction(
-                    "Compact size truncated".into(),
-                ));
-            }
-            let size = u32::from_le_bytes([data[1], data[2], data[3], data[4]]) as usize;
-            Ok((size, 5))
+            let b = read_bytes(tx, offset, 4)?;
+            u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64
         }
         0xff => {
-            if data.len() < 9 {
-                return Err(CoinJoinError::InvalidTransaction(
-                    "Compact size truncated".into(),
-                ));
-            }
-            let size = u64::from_le_bytes([
-                data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8],
-            ]) as usize;
-            Ok((size, 9))
+            let b = read_bytes(tx, offset, 8)?;
+            u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
         }
-    }
+    };
+    usize::try_from(val)
+        .map_err(|_| CoinJoinError::InvalidTransaction("Compact size overflows usize".into()))
 }
 
 /// Write compact size encoding.
@@ -573,5 +690,134 @@ mod tests {
         assert_eq!(outputs.len(), 1);
         assert_eq!(locktime, 0);
         assert_eq!(outputs[0].amount, 100_000_000); // 1 BTC
+    }
+
+    fn build_raw_tx(inputs: &[([u8; 32], u32, u32)], outputs: &[(u64, &[u8])]) -> Vec<u8> {
+        let mut tx = Vec::new();
+        tx.extend_from_slice(&2u32.to_le_bytes());
+        write_compact_size(&mut tx, inputs.len());
+        for (txid, vout, seq) in inputs {
+            tx.extend_from_slice(txid);
+            tx.extend_from_slice(&vout.to_le_bytes());
+            tx.push(0x00);
+            tx.extend_from_slice(&seq.to_le_bytes());
+        }
+        write_compact_size(&mut tx, outputs.len());
+        for (val, spk) in outputs {
+            tx.extend_from_slice(&val.to_le_bytes());
+            write_compact_size(&mut tx, spk.len());
+            tx.extend_from_slice(spk);
+        }
+        tx.extend_from_slice(&0u32.to_le_bytes());
+        tx
+    }
+
+    #[test]
+    fn test_bip78_verify_proposal_accepts_valid_and_rejects_malicious() {
+        let sender_in = ([0x11u8; 32], 0u32, 0xffff_fffdu32);
+        let receiver_in = ([0x22u8; 32], 1u32, 0xffff_fffdu32);
+        let payment_spk = vec![0x00, 0x14, 0xAA, 0xBB];
+        let change_spk = vec![0x00, 0x14, 0xCC, 0xDD];
+        let attacker_spk = vec![0x00, 0x14, 0xEE, 0xFF];
+
+        let orig_tx = build_raw_tx(
+            &[sender_in],
+            &[(100_000, &payment_spk), (50_000, &change_spk)],
+        );
+        let orig_psbt = Psbt::from_unsigned_tx(orig_tx).unwrap();
+
+        let mut pj = PsbtPayJoin::from_psbt(orig_psbt);
+        pj.add_receiver_input(InputRef::from_outpoint(
+            receiver_in.0,
+            receiver_in.1,
+            80_000,
+        ));
+        pj.set_receiver_output_script(payment_spk.clone());
+        pj.set_fee_contribution(500);
+
+        // 1. Valid proposal passes BIP78 verification
+        let valid_prop = pj.create_proposal().unwrap();
+        pj.verify_proposal(&valid_prop).unwrap();
+
+        // 2. Malicious proposal drops sender's input -> rejected!
+        let dropped_in_tx = build_raw_tx(
+            &[receiver_in, ([0x33u8; 32], 0, 0xffff_fffd)],
+            &[(179_500, &payment_spk), (50_000, &change_spk)],
+        );
+        let mut dropped_psbt = Psbt::from_unsigned_tx(dropped_in_tx).unwrap();
+        dropped_psbt
+            .update_input_with_utxo(0, rustywallet_psbt::TxOut::new(80_000, payment_spk.clone()))
+            .unwrap();
+        dropped_psbt
+            .update_input_with_utxo(1, rustywallet_psbt::TxOut::new(80_000, payment_spk.clone()))
+            .unwrap();
+        assert!(pj.verify_proposal(&dropped_psbt).is_err());
+
+        // 3. Malicious proposal steals sender's change output (redirects scriptPubKey) -> rejected!
+        let stolen_change_tx = build_raw_tx(
+            &[sender_in, receiver_in],
+            &[(179_500, &payment_spk), (50_000, &attacker_spk)],
+        );
+        let mut stolen_psbt = Psbt::from_unsigned_tx(stolen_change_tx).unwrap();
+        stolen_psbt
+            .update_input_with_utxo(1, rustywallet_psbt::TxOut::new(80_000, payment_spk.clone()))
+            .unwrap();
+        assert!(pj.verify_proposal(&stolen_psbt).is_err());
+
+        // 4. Malicious proposal slashes sender change beyond max_additional_fee -> rejected!
+        let fee_theft_tx = build_raw_tx(
+            &[sender_in, receiver_in],
+            &[(179_500, &payment_spk), (10_000, &change_spk)],
+        );
+        let mut fee_theft_psbt = Psbt::from_unsigned_tx(fee_theft_tx).unwrap();
+        fee_theft_psbt
+            .update_input_with_utxo(1, rustywallet_psbt::TxOut::new(80_000, payment_spk.clone()))
+            .unwrap();
+        assert!(pj
+            .verify_proposal_with_max_fee(&fee_theft_psbt, 2_000, Some(&payment_spk))
+            .is_err());
+
+        // 5. Malicious proposal modifies sender input sequence -> rejected!
+        let bad_seq_tx = build_raw_tx(
+            &[([0x11u8; 32], 0, 0xffff_ffff), receiver_in],
+            &[(179_500, &payment_spk), (50_000, &change_spk)],
+        );
+        let mut bad_seq_psbt = Psbt::from_unsigned_tx(bad_seq_tx).unwrap();
+        bad_seq_psbt
+            .update_input_with_utxo(1, rustywallet_psbt::TxOut::new(80_000, payment_spk.clone()))
+            .unwrap();
+        assert!(pj.verify_proposal(&bad_seq_psbt).is_err());
+
+        // 6. Malicious proposal duplicates sender outpoint -> rejected!
+        let dup_in_tx = build_raw_tx(
+            &[sender_in, sender_in],
+            &[(100_000, &payment_spk), (50_000, &change_spk)],
+        );
+        let dup_psbt = Psbt::from_unsigned_tx(dup_in_tx).unwrap();
+        assert!(pj.verify_proposal(&dup_psbt).is_err());
+    }
+
+    #[test]
+    fn test_parse_transaction_malformed_zero_panics() {
+        // Crafted script_len = 0xffff_ffff on short buffer must return Err, NEVER panic!
+        let mut bad_script_len = vec![0x02, 0x00, 0x00, 0x00, 0x01];
+        bad_script_len.extend_from_slice(&[0u8; 36]); // txid + vout
+        bad_script_len.extend_from_slice(&[0xfe, 0xff, 0xff, 0xff, 0xff]); // huge script_len
+        assert!(parse_transaction(&bad_script_len).is_err());
+
+        // Crafted input_count = u64::MAX must return Err, NEVER OOM or panic!
+        let huge_inputs = vec![
+            0x02, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00,
+        ];
+        assert!(parse_transaction(&huge_inputs).is_err());
+
+        // Truncated witness item must return Err, NEVER panic!
+        let trunc_witness = vec![
+            0x02, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, // segwit, 1 input
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, // 0 outputs
+            0x01, 0x50, // witness claims 1 item of 80 bytes, then EOF
+        ];
+        assert!(parse_transaction(&trunc_witness).is_err());
     }
 }

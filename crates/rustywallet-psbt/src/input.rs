@@ -52,8 +52,12 @@ impl TxOut {
         ]);
 
         let (script_len, offset) = read_compact_size(&bytes[8..])?;
-        let start = 8 + offset;
-        let end = start + script_len;
+        let start = 8usize
+            .checked_add(offset)
+            .ok_or_else(|| PsbtError::InvalidFormat("TxOut offset overflow".into()))?;
+        let end = start
+            .checked_add(script_len)
+            .ok_or_else(|| PsbtError::InvalidFormat("TxOut length overflow".into()))?;
 
         if bytes.len() < end {
             return Err(PsbtError::InvalidFormat("TxOut script truncated".into()));
@@ -113,19 +117,30 @@ impl Witness {
 
     /// Parse from bytes
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, PsbtError> {
-        let mut offset = 0;
+        let mut offset = 0usize;
         let (count, size) = read_compact_size(&bytes[offset..])?;
-        offset += size;
+        offset = offset
+            .checked_add(size)
+            .ok_or_else(|| PsbtError::InvalidFormat("Witness offset overflow".into()))?;
 
-        let mut items = Vec::with_capacity(count);
+        let mut items = Vec::with_capacity(count.min(1024));
         for _ in 0..count {
-            let (item_len, size) = read_compact_size(&bytes[offset..])?;
-            offset += size;
-            if bytes.len() < offset + item_len {
-                return Err(PsbtError::InvalidFormat("Witness item truncated".into()));
-            }
-            items.push(bytes[offset..offset + item_len].to_vec());
-            offset += item_len;
+            let (item_len, size) = read_compact_size(
+                bytes
+                    .get(offset..)
+                    .ok_or_else(|| PsbtError::InvalidFormat("Witness truncated".into()))?,
+            )?;
+            offset = offset
+                .checked_add(size)
+                .ok_or_else(|| PsbtError::InvalidFormat("Witness item offset overflow".into()))?;
+            let end = offset
+                .checked_add(item_len)
+                .ok_or_else(|| PsbtError::InvalidFormat("Witness item length overflow".into()))?;
+            let item = bytes
+                .get(offset..end)
+                .ok_or_else(|| PsbtError::InvalidFormat("Witness item truncated".into()))?;
+            items.push(item.to_vec());
+            offset = end;
         }
 
         Ok(Self { items })

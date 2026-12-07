@@ -115,7 +115,10 @@ pub use error::{Result, SilentPaymentError};
 pub use label::{Label, LabelManager};
 pub use network::Network;
 pub use scanner::{DetectedPayment, LightScanner, SilentPaymentScanner};
-pub use sender::{create_multiple_outputs, create_outputs, SilentPaymentOutput};
+pub use sender::{
+    create_multiple_outputs, create_outputs, create_outputs_with_inputs, InputKey,
+    SilentPaymentOutput,
+};
 
 #[cfg(test)]
 mod tests {
@@ -184,18 +187,14 @@ mod tests {
         // Add labels
         scanner.add_labels(5);
 
-        // Create labeled address
-        let label = Label::new(2);
-        let labeled_spend = label
-            .apply_to_pubkey(&spend_key.public_key().to_compressed())
-            .unwrap();
-
-        let labeled_spend_pk = secp256k1::PublicKey::from_slice(&labeled_spend).unwrap();
-        let labeled_address = SilentPaymentAddress::from_bytes(
-            scan_key.public_key().to_compressed(),
-            labeled_spend_pk.serialize(),
+        // Create BIP352 scan-key-bound labeled address
+        let labeled_address = SilentPaymentAddress::new(
+            &scan_key.public_key(),
+            &spend_key.public_key(),
             Network::Mainnet,
         )
+        .unwrap()
+        .create_labeled(&scan_key.to_bytes(), 2)
         .unwrap();
 
         // Sender pays to labeled address

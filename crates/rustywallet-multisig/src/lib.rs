@@ -129,6 +129,7 @@
 pub mod address;
 pub mod combiner;
 pub mod config;
+pub mod coordinator;
 pub mod error;
 pub mod frost;
 pub mod musig;
@@ -140,20 +141,29 @@ pub mod signer;
 pub use address::{hash160, sha256, MultisigWallet, Network};
 pub use combiner::{combine_signatures, CombinedSignatures};
 pub use config::MultisigConfig;
+pub use coordinator::{
+    CoordinatorMessage, CoordinatorSession, EcdsaScriptType, FinalizedResult, SchemeKind,
+    SessionId, SessionState,
+};
 pub use error::{MultisigError, Result};
 pub use frost::{FrostMultisig, FrostParticipant, FrostPsbtBuilder, FrostSigningRound};
-pub use musig::{musig_to_p2tr_address, MuSigKeyAgg};
+pub use musig::{musig_to_p2tr_address, musig_to_p2tr_address_untweaked, MuSigKeyAgg};
 pub use psbt::{MultisigPsbtBuilder, PsbtPartialSig};
 pub use script::{build_multisig_script, parse_multisig_script};
 pub use shamir::{combine_shares, split_secret, ShamirShare};
-pub use signer::{sign_p2sh_multisig, sign_p2wsh_multisig, PartialSignature};
+pub use signer::{
+    compute_p2sh_sighash, sign_p2sh_multisig, sign_p2wsh_multisig, try_compute_p2sh_sighash,
+    verify_partial_signature, PartialSignature,
+};
 
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
         combine_shares, combine_signatures, musig_to_p2tr_address, sign_p2sh_multisig,
-        sign_p2wsh_multisig, split_secret, CombinedSignatures, FrostMultisig, FrostParticipant,
-        FrostPsbtBuilder, FrostSigningRound, MuSigKeyAgg, MultisigConfig, MultisigError,
-        MultisigPsbtBuilder, MultisigWallet, Network, PsbtPartialSig, Result, ShamirShare,
+        sign_p2wsh_multisig, split_secret, verify_partial_signature, CombinedSignatures,
+        CoordinatorMessage, CoordinatorSession, EcdsaScriptType, FinalizedResult, FrostMultisig,
+        FrostParticipant, FrostPsbtBuilder, FrostSigningRound, MuSigKeyAgg, MultisigConfig,
+        MultisigError, MultisigPsbtBuilder, MultisigWallet, Network, PsbtPartialSig, Result,
+        SchemeKind, SessionId, SessionState, ShamirShare,
     };
 }

@@ -212,49 +212,98 @@ impl TapTreeBuilder {
             return Err(TaprootError::EmptyTree);
         }
 
-        if self.leaves.len() == 1 {
-            return Ok(TapTree::single_leaf(self.leaves[0].0.script.clone()));
+        for (_, depth) in &self.leaves {
+            if *depth > 128 {
+                return Err(TaprootError::TreeError(format!(
+                    "Leaf depth {} exceeds BIP341 maximum 128",
+                    depth
+                )));
+            }
         }
 
-        // Sort by depth (descending) for proper tree construction
-        let mut leaves = self.leaves;
-        leaves.sort_by_key(|a| std::cmp::Reverse(a.1));
+        if self.leaves.len() == 1 {
+            let (leaf, depth) = self.leaves.into_iter().next().unwrap();
+            if depth != 0 {
+                return Err(TaprootError::TreeError(format!(
+                    "Single leaf must have depth 0, got {}",
+                    depth
+                )));
+            }
+            return Ok(TapTree::from_node(TapNode::Leaf(leaf)));
+        }
 
-        // Build tree from leaves
-        let mut nodes: Vec<(TapNode, u8)> = leaves
+        // First try BIP341 DFS stack reduction preserving insertion order
+        if let Some(tree) = Self::reduce_dfs_stack(&self.leaves)? {
+            return Ok(tree);
+        }
+
+        // Fallback: sort by descending depth for out-of-order leaf insertion
+        let mut nodes: Vec<(TapNode, u8)> = self
+            .leaves
             .into_iter()
             .map(|(leaf, depth)| (TapNode::Leaf(leaf), depth))
             .collect();
+        nodes.sort_by_key(|(_, depth)| std::cmp::Reverse(*depth));
 
         while nodes.len() > 1 {
-            // Find two nodes at the same depth
+            let max_depth = nodes.iter().map(|(_, d)| *d).max().unwrap_or(0);
+            if max_depth == 0 {
+                return Err(TaprootError::TreeError(
+                    "Invalid tap tree: multiple nodes at depth 0".into(),
+                ));
+            }
+
+            let mut made_progress = false;
             let mut i = 0;
-            while i < nodes.len() - 1 {
-                if nodes[i].1 == nodes[i + 1].1 {
+            while i + 1 < nodes.len() {
+                if nodes[i].1 == max_depth && nodes[i + 1].1 == max_depth {
                     let (right, _) = nodes.remove(i + 1);
                     let (left, depth) = nodes.remove(i);
                     let branch = TapNode::Branch(Box::new(left), Box::new(right));
-                    nodes.insert(i, (branch, depth.saturating_sub(1)));
+                    nodes.insert(i, (branch, depth - 1));
+                    made_progress = true;
                 } else {
                     i += 1;
                 }
             }
 
-            // If no pairs found at same depth, we have an unbalanced tree
-            // Combine the deepest nodes
-            if nodes.len() > 1 && nodes.iter().all(|(_, d)| *d == nodes[0].1) {
-                // All at same depth but odd number - this shouldn't happen with valid input
-                break;
+            if !made_progress {
+                return Err(TaprootError::TreeError(
+                    "Could not build valid tap tree from leaf depths".into(),
+                ));
             }
+            nodes.sort_by_key(|(_, depth)| std::cmp::Reverse(*depth));
         }
 
-        if nodes.len() != 1 {
+        if nodes.len() != 1 || nodes[0].1 != 0 {
             return Err(TaprootError::TreeError(
                 "Could not build balanced tree".into(),
             ));
         }
 
         Ok(TapTree::from_node(nodes.remove(0).0))
+    }
+
+    fn reduce_dfs_stack(leaves: &[(TapLeaf, u8)]) -> Result<Option<TapTree>, TaprootError> {
+        let mut stack: Vec<(TapNode, u8)> = Vec::with_capacity(leaves.len());
+        for (leaf, depth) in leaves {
+            stack.push((TapNode::Leaf(leaf.clone()), *depth));
+            while stack.len() >= 2 && stack[stack.len() - 1].1 == stack[stack.len() - 2].1 {
+                let (right, d) = stack.pop().unwrap();
+                let (left, _) = stack.pop().unwrap();
+                if d == 0 {
+                    return Err(TaprootError::TreeError(
+                        "Invalid tap tree: multiple nodes at depth 0".into(),
+                    ));
+                }
+                stack.push((TapNode::Branch(Box::new(left), Box::new(right)), d - 1));
+            }
+        }
+        if stack.len() == 1 && stack[0].1 == 0 {
+            Ok(Some(TapTree::from_node(stack.remove(0).0)))
+        } else {
+            Ok(None)
+        }
     }
 }
 

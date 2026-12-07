@@ -132,14 +132,19 @@ impl CoinJoinBuilder {
             }
         }
 
-        // Shuffle inputs and outputs
-        let shuffled_inputs = shuffle_with_seed(&inputs, &self.generate_shuffle_seed());
-        let shuffled_outputs = shuffle_with_seed(&outputs, &self.generate_shuffle_seed());
+        // Shuffle inputs, equal outputs, and change outputs with independent CSPRNG seeds
+        // so input position never correlates with output position!
+        let input_seed = Self::generate_shuffle_seed(b"coinjoin-inputs");
+        let output_seed = Self::generate_shuffle_seed(b"coinjoin-outputs");
+        let change_seed = Self::generate_shuffle_seed(b"coinjoin-change");
+        let shuffled_inputs = shuffle_with_seed(&inputs, &input_seed);
+        let shuffled_outputs = shuffle_with_seed(&outputs, &output_seed);
+        let shuffled_change = shuffle_with_seed(&change_outputs, &change_seed);
 
         Ok(CoinJoinTransaction {
             inputs: shuffled_inputs.into_iter().map(|(i, _)| i).collect(),
             outputs: shuffled_outputs.into_iter().map(|(o, _)| o).collect(),
-            change_outputs: change_outputs.into_iter().map(|(o, _)| o).collect(),
+            change_outputs: shuffled_change.into_iter().map(|(o, _)| o).collect(),
             participant_count: self.participants.len(),
             output_amount,
             total_fee,
@@ -196,20 +201,16 @@ impl CoinJoinBuilder {
         10 + 68 * input_count + 34 * output_count
     }
 
-    /// Generate deterministic shuffle seed.
-    fn generate_shuffle_seed(&self) -> [u8; 32] {
+    /// Generate an independent domain-separated CSPRNG shuffle seed.
+    fn generate_shuffle_seed(domain: &[u8]) -> [u8; 32] {
+        use rand::rngs::OsRng;
+        use rand::RngCore;
+        let mut entropy = [0u8; 32];
+        OsRng.fill_bytes(&mut entropy);
         let mut hasher = Sha256::new();
-        for participant in &self.participants {
-            hasher.update(participant.id.as_bytes());
-            for input in &participant.inputs {
-                hasher.update(input.txid);
-                hasher.update(input.vout.to_le_bytes());
-            }
-        }
-        let result = hasher.finalize();
-        let mut seed = [0u8; 32];
-        seed.copy_from_slice(&result);
-        seed
+        hasher.update(domain);
+        hasher.update(entropy);
+        hasher.finalize().into()
     }
 }
 

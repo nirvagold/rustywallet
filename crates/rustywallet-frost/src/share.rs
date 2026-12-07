@@ -2,7 +2,8 @@
 
 use crate::error::{FrostError, Result};
 use crate::identifier::Identifier;
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use secp256k1::{PublicKey, SecretKey, SECP256K1};
+use std::fmt;
 use zeroize::ZeroizeOnDrop;
 
 /// A secret share for a participant.
@@ -33,10 +34,10 @@ impl SecretShare {
 
     /// Compute the public verification share.
     pub fn verification_share(&self) -> Result<VerificationShare> {
-        let secp = Secp256k1::new();
-        let sk = SecretKey::from_slice(&self.value)
+        let mut sk = SecretKey::from_slice(&self.value)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let pk = PublicKey::from_secret_key(&secp, &sk);
+        let pk = PublicKey::from_secret_key(SECP256K1, &sk);
+        sk.non_secure_erase();
 
         Ok(VerificationShare {
             identifier: self.identifier,
@@ -79,6 +80,15 @@ impl SecretShare {
     pub fn from_hex(hex_str: &str) -> Result<Self> {
         let bytes = hex::decode(hex_str).map_err(|e| FrostError::HexError(e.to_string()))?;
         Self::from_bytes(&bytes)
+    }
+}
+
+impl fmt::Debug for SecretShare {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretShare")
+            .field("identifier", &self.identifier)
+            .field("value", &"[REDACTED]")
+            .finish()
     }
 }
 

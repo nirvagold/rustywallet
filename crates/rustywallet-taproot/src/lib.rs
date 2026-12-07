@@ -73,7 +73,10 @@ pub mod xonly;
 pub use control_block::ControlBlock;
 pub use error::TaprootError;
 pub use schnorr::SchnorrSignature;
-pub use sighash::{taproot_key_path_sighash, taproot_script_path_sighash, TaprootSighashType};
+pub use sighash::{
+    compute_taproot_key_path_sighash, compute_taproot_script_path_sighash,
+    taproot_key_path_sighash, taproot_script_path_sighash, OutPoint, TaprootSighashType,
+};
 pub use tagged_hash::{tagged_hash, TapLeafHash, TapNodeHash, TapTweakHash};
 pub use taproot::{create_address, is_p2tr_address, parse_address, Network, TaprootOutput};
 pub use taptree::{LeafVersion, TapLeaf, TapNode, TapTree, TapTreeBuilder};
@@ -85,7 +88,7 @@ pub mod prelude {
     pub use crate::control_block::ControlBlock;
     pub use crate::error::TaprootError;
     pub use crate::schnorr::SchnorrSignature;
-    pub use crate::sighash::TaprootSighashType;
+    pub use crate::sighash::{OutPoint, TaprootSighashType};
     pub use crate::tagged_hash::{TapLeafHash, TapNodeHash, TapTweakHash};
     pub use crate::taproot::{Network, TaprootOutput};
     pub use crate::taptree::{LeafVersion, TapLeaf, TapTree, TapTreeBuilder};

@@ -73,21 +73,14 @@ impl OutputMixer {
         self.seed = Some(seed);
     }
 
-    /// Shuffle outputs.
+    /// Shuffle outputs using `OsRng` (or the caller-configured deterministic seed).
     pub fn shuffle(&mut self) -> &[OutputDef] {
+        use rand::rngs::OsRng;
+        use rand::RngCore;
+
         let seed = self.seed.unwrap_or_else(|| {
-            // Generate random seed
-            let mut hasher = Sha256::new();
-            hasher.update(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos()
-                    .to_le_bytes(),
-            );
-            let result = hasher.finalize();
             let mut s = [0u8; 32];
-            s.copy_from_slice(&result);
+            OsRng.fill_bytes(&mut s);
             s
         });
 

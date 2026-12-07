@@ -8,9 +8,7 @@ use rustywallet_frost::prelude::{
     aggregate, sign, CommitmentShare, KeyPackage, PublicKeyPackage, Signature, SignatureShare,
     SigningNonces,
 };
-use rustywallet_taproot::{
-    sighash::TxOut as TaprootTxOut, taproot_key_path_sighash, TaprootSighashType,
-};
+use rustywallet_taproot::TaprootSighashType;
 
 /// Sign a P2TR input using FROST threshold signatures.
 ///
@@ -111,45 +109,14 @@ pub fn finalize_frost(
     Ok(signature)
 }
 
-/// Compute the sighash for FROST signing.
+/// Compute the BIP341 sighash for FROST signing using real transaction outpoints.
 fn compute_frost_sighash(
     tx: &Transaction,
     input_index: usize,
     prevouts: &[(u64, Vec<u8>)],
     sighash_type: TaprootSighashType,
 ) -> Result<[u8; 32]> {
-    // Convert prevouts to TaprootTxOut format
-    let taproot_prevouts: Vec<TaprootTxOut> = prevouts
-        .iter()
-        .map(|(value, script)| TaprootTxOut {
-            value: *value,
-            script_pubkey: script.clone(),
-        })
-        .collect();
-
-    // Convert outputs to TaprootTxOut format
-    let taproot_outputs: Vec<TaprootTxOut> = tx
-        .outputs
-        .iter()
-        .map(|o| TaprootTxOut {
-            value: o.value,
-            script_pubkey: o.script_pubkey.clone(),
-        })
-        .collect();
-
-    // Get sequences
-    let sequences: Vec<u32> = tx.inputs.iter().map(|i| i.sequence).collect();
-
-    Ok(taproot_key_path_sighash(
-        tx.version,
-        tx.locktime,
-        &taproot_prevouts,
-        input_index,
-        &sequences,
-        &taproot_outputs,
-        sighash_type,
-        None,
-    ))
+    crate::taproot::compute_key_path_sighash(tx, input_index, prevouts, sighash_type)
 }
 
 /// Get the sighash for a FROST signing session.
@@ -320,13 +287,17 @@ mod tests {
         }
 
         let (kp1, pkp) = p1.finalize().unwrap();
+        let (kp2, _) = p2.finalize().unwrap();
 
         let mut tx = create_test_tx();
         let prevouts = vec![(100000u64, vec![0x51, 0x20])];
 
         let mut nonces1 = SigningNonces::generate(kp1.signing_share()).unwrap();
-        let commitments1 = nonces1.commitments().unwrap();
-        let commitment_list = vec![CommitmentShare::new(kp1.identifier(), commitments1)];
+        let nonces2 = SigningNonces::generate(kp2.signing_share()).unwrap();
+        let commitment_list = vec![
+            CommitmentShare::new(kp1.identifier(), nonces1.commitments().unwrap()),
+            CommitmentShare::new(kp2.identifier(), nonces2.commitments().unwrap()),
+        ];
 
         let share1 = sign_frost(&tx, 0, &prevouts, &kp1, &mut nonces1, &commitment_list).unwrap();
 

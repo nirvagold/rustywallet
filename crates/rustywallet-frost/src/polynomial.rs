@@ -2,7 +2,8 @@
 
 use crate::error::{FrostError, Result};
 use crate::identifier::Identifier;
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use crate::signing::{scalar_add, scalar_mul};
+use secp256k1::{PublicKey, SecretKey, SECP256K1};
 use zeroize::ZeroizeOnDrop;
 
 /// A polynomial over the scalar field.
@@ -24,10 +25,11 @@ impl Polynomial {
         let mut coefficients = Vec::with_capacity(threshold);
         coefficients.push(*constant);
 
-        // Generate random coefficients for higher degree terms
+        // Generate random coefficients for higher degree terms using OsRng
         for _ in 1..threshold {
-            let sk = SecretKey::new(&mut rand::thread_rng());
+            let mut sk = SecretKey::new(&mut rand::rngs::OsRng);
             coefficients.push(sk.secret_bytes());
+            sk.non_secure_erase();
         }
 
         Ok(Self { coefficients })
@@ -35,50 +37,30 @@ impl Polynomial {
 
     /// Generate a completely random polynomial of given degree.
     pub fn random_with_degree(degree: usize) -> Result<Self> {
-        let sk = SecretKey::new(&mut rand::thread_rng());
-        Self::random(degree + 1, &sk.secret_bytes())
+        let mut sk = SecretKey::new(&mut rand::rngs::OsRng);
+        let constant = sk.secret_bytes();
+        sk.non_secure_erase();
+        Self::random(degree + 1, &constant)
     }
 
     /// Evaluate the polynomial at a given point.
     pub fn evaluate(&self, x: &Identifier) -> Result<[u8; 32]> {
         let x_bytes = x.to_scalar_bytes();
-
-        // Handle zero case
-        let is_x_zero = x_bytes.iter().all(|&b| b == 0);
-        if is_x_zero {
+        if x_bytes.iter().all(|&b| b == 0) {
             return Err(FrostError::InvalidParticipant(
                 "Cannot evaluate at zero".into(),
             ));
         }
 
-        let x_scalar =
-            SecretKey::from_slice(&x_bytes).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-        // Horner's method: result = a_n
-        // for i in (n-1)..0: result = result * x + a_i
-        let mut result = *self.coefficients.last().unwrap();
+        // Horner's method: result = a_{t-1}; for a_i down to a_0: result = result * x + a_i
+        let mut result = *self
+            .coefficients
+            .last()
+            .ok_or_else(|| FrostError::InvalidThreshold("Polynomial has no coefficients".into()))?;
 
         for coeff in self.coefficients.iter().rev().skip(1) {
-            // result = result * x
-            let result_sk = SecretKey::from_slice(&result)
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-            let multiplied = result_sk
-                .mul_tweak(&x_scalar.into())
-                .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-            // result = result + coeff
-            // Handle zero coefficient
-            let is_coeff_zero = coeff.iter().all(|&b| b == 0);
-            if is_coeff_zero {
-                result = multiplied.secret_bytes();
-            } else {
-                let coeff_sk = SecretKey::from_slice(coeff)
-                    .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-                result = multiplied
-                    .add_tweak(&coeff_sk.into())
-                    .map_err(|e| FrostError::CryptoError(e.to_string()))?
-                    .secret_bytes();
-            }
+            let multiplied = scalar_mul(&result, &x_bytes)?;
+            result = scalar_add(&multiplied, coeff)?;
         }
 
         Ok(result)
@@ -96,13 +78,13 @@ impl Polynomial {
 
     /// Get commitment to each coefficient (for verification).
     pub fn commitments(&self) -> Result<Vec<[u8; 33]>> {
-        let secp = Secp256k1::new();
         let mut commitments = Vec::with_capacity(self.coefficients.len());
 
         for coeff in &self.coefficients {
-            let sk =
+            let mut sk =
                 SecretKey::from_slice(coeff).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-            let pk = PublicKey::from_secret_key(&secp, &sk);
+            let pk = PublicKey::from_secret_key(SECP256K1, &sk);
+            sk.non_secure_erase();
             commitments.push(pk.serialize());
         }
 
@@ -116,14 +98,11 @@ pub fn verify_share(
     participant: &Identifier,
     commitments: &[[u8; 33]],
 ) -> Result<bool> {
-    let secp = Secp256k1::new();
-
-    // Compute g^share
-    let share_sk =
+    let mut share_sk =
         SecretKey::from_slice(share).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let share_point = PublicKey::from_secret_key(&secp, &share_sk);
+    let share_point = PublicKey::from_secret_key(SECP256K1, &share_sk);
+    share_sk.non_secure_erase();
 
-    // Compute product of C_j^(i^j) for j = 0..t-1
     let x = participant.to_scalar_bytes();
     let mut expected: Option<PublicKey> = None;
     let mut x_power = [0u8; 32];
@@ -133,12 +112,12 @@ pub fn verify_share(
         let c_j = PublicKey::from_slice(commitment)
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-        // C_j^(x^j)
-        let x_power_sk =
+        let mut x_power_sk =
             SecretKey::from_slice(&x_power).map_err(|e| FrostError::CryptoError(e.to_string()))?;
         let term = c_j
-            .mul_tweak(&secp, &x_power_sk.into())
+            .mul_tweak(SECP256K1, &x_power_sk.into())
             .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        x_power_sk.non_secure_erase();
 
         expected = match expected {
             None => Some(term),
@@ -148,14 +127,7 @@ pub fn verify_share(
             ),
         };
 
-        // x_power = x_power * x
-        let x_sk = SecretKey::from_slice(&x).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let x_power_sk =
-            SecretKey::from_slice(&x_power).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        x_power = x_power_sk
-            .mul_tweak(&x_sk.into())
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?
-            .secret_bytes();
+        x_power = scalar_mul(&x_power, &x)?;
     }
 
     let expected =

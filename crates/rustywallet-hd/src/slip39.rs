@@ -37,7 +37,7 @@
 use crate::error::HdError;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -260,11 +260,21 @@ impl Slip39 {
             }
         }
 
-        // Check that all shares have the same identifier
+        // Check that all shares have the same identifier, length, and distinct member indices
         let identifier = shares[0].identifier;
+        let expected_len = shares[0].share_value.len();
+        let mut seen_members = std::collections::HashSet::with_capacity(shares.len());
+        seen_members.insert(shares[0].member_index);
+
         for share in shares.iter().skip(1) {
             if share.identifier != identifier {
                 return Err(HdError::Slip39IdentifierMismatch);
+            }
+            if share.share_value.len() != expected_len {
+                return Err(HdError::Slip39ShareLengthMismatch);
+            }
+            if !seen_members.insert(share.member_index) {
+                return Err(HdError::DuplicateSlip39ShareIndex(share.member_index));
             }
         }
 
@@ -278,7 +288,7 @@ impl Slip39 {
         }
 
         // Recover secret using Lagrange interpolation in GF(256)
-        Self::shamir_combine(shares)
+        Self::shamir_combine(&shares[..threshold as usize])
     }
 
     /// Internal: Split secret using Shamir's Secret Sharing in GF(256)
@@ -294,10 +304,10 @@ impl Slip39 {
 
         // Pre-generate all random coefficients for all byte positions
         // coefficients[byte_index][coef_index] where coef_index 0 is the secret byte
-        let mut all_coefficients: Vec<Vec<u8>> = Vec::with_capacity(secret.len());
+        let mut all_coefficients: Vec<Zeroizing<Vec<u8>>> = Vec::with_capacity(secret.len());
 
         for &secret_byte in secret {
-            let mut coefficients = vec![secret_byte];
+            let mut coefficients = Zeroizing::new(vec![secret_byte]);
 
             // Generate random coefficients for degree 1 to threshold-1
             for _ in 1..self.threshold {
@@ -305,6 +315,7 @@ impl Slip39 {
                 getrandom::getrandom(&mut random_byte)
                     .map_err(|_| HdError::RandomGenerationFailed)?;
                 coefficients.push(random_byte[0]);
+                random_byte.zeroize();
             }
 
             all_coefficients.push(coefficients);
@@ -617,22 +628,33 @@ impl Slip39MultiGroup {
             }
         }
 
-        // Check that all shares have the same identifier
+        // Check that all shares have the same identifier and length
         let identifier = shares[0].identifier;
         let group_threshold = shares[0].group_threshold;
+        let expected_len = shares[0].share_value.len();
         let _group_count = shares[0].group_count;
 
         for share in shares.iter().skip(1) {
             if share.identifier != identifier {
                 return Err(HdError::Slip39IdentifierMismatch);
             }
+            if share.share_value.len() != expected_len {
+                return Err(HdError::Slip39ShareLengthMismatch);
+            }
         }
 
-        // Group shares by group_index
+        // Group shares by group_index and reject duplicate member indices within any group
         let mut groups: std::collections::HashMap<u8, Vec<&Slip39Share>> =
             std::collections::HashMap::new();
         for share in shares {
-            groups.entry(share.group_index).or_default().push(share);
+            let group_vec = groups.entry(share.group_index).or_default();
+            if group_vec
+                .iter()
+                .any(|s| s.member_index == share.member_index)
+            {
+                return Err(HdError::DuplicateSlip39ShareIndex(share.member_index));
+            }
+            group_vec.push(share);
         }
 
         // Check that we have enough groups
@@ -644,7 +666,7 @@ impl Slip39MultiGroup {
         }
 
         // For each group, recover the group share
-        let mut group_shares: Vec<(u8, Vec<u8>)> = Vec::new();
+        let mut group_shares: Vec<(u8, Zeroizing<Vec<u8>>)> = Vec::new();
 
         for (group_index, group_members) in groups.iter() {
             let member_threshold = group_members[0].member_threshold;
@@ -655,7 +677,7 @@ impl Slip39MultiGroup {
 
             // Recover group share using Lagrange interpolation
             let secret_len = group_members[0].share_value.len();
-            let mut group_share = vec![0u8; secret_len];
+            let mut group_share = Zeroizing::new(vec![0u8; secret_len]);
 
             for (byte_index, group_byte) in group_share.iter_mut().enumerate() {
                 let points: Vec<(u8, u8)> = group_members
@@ -700,20 +722,21 @@ impl Slip39MultiGroup {
         data: &[u8],
         threshold: u8,
         share_count: u8,
-    ) -> Result<Vec<Vec<u8>>, HdError> {
+    ) -> Result<Vec<Zeroizing<Vec<u8>>>, HdError> {
         let mut shares = Vec::with_capacity(share_count as usize);
 
         // Pre-generate all random coefficients
-        let mut all_coefficients: Vec<Vec<u8>> = Vec::with_capacity(data.len());
+        let mut all_coefficients: Vec<Zeroizing<Vec<u8>>> = Vec::with_capacity(data.len());
 
         for &data_byte in data {
-            let mut coefficients = vec![data_byte];
+            let mut coefficients = Zeroizing::new(vec![data_byte]);
 
             for _ in 1..threshold {
                 let mut random_byte = [0u8; 1];
                 getrandom::getrandom(&mut random_byte)
                     .map_err(|_| HdError::RandomGenerationFailed)?;
                 coefficients.push(random_byte[0]);
+                random_byte.zeroize();
             }
 
             all_coefficients.push(coefficients);
@@ -721,7 +744,7 @@ impl Slip39MultiGroup {
 
         // Generate shares
         for share_index in 0..share_count {
-            let mut share_value = Vec::with_capacity(data.len());
+            let mut share_value = Zeroizing::new(Vec::with_capacity(data.len()));
 
             for coefficients in &all_coefficients {
                 let x = share_index + 1;
@@ -759,7 +782,7 @@ impl Slip39MultiGroup {
                 group_count,
                 member_index as u8,
                 member_threshold,
-                share_value,
+                share_value.to_vec(),
             );
             shares.push(share);
         }

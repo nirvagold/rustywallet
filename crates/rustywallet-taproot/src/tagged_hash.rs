@@ -34,15 +34,33 @@ pub fn tagged_hash(tag: &str, data: &[u8]) -> [u8; 32] {
     output
 }
 
+/// Write Bitcoin CompactSize integer to buffer.
+pub(crate) fn write_compact_size(buf: &mut Vec<u8>, value: usize) {
+    if value < 0xfd {
+        buf.push(value as u8);
+    } else if value <= 0xffff {
+        buf.push(0xfd);
+        buf.extend_from_slice(&(value as u16).to_le_bytes());
+    } else if value <= 0xffffffff {
+        buf.push(0xfe);
+        buf.extend_from_slice(&(value as u32).to_le_bytes());
+    } else {
+        buf.push(0xff);
+        buf.extend_from_slice(&(value as u64).to_le_bytes());
+    }
+}
+
 /// TapLeaf hash
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TapLeafHash(pub [u8; 32]);
 
 impl TapLeafHash {
-    /// Compute TapLeaf hash from leaf version and script
+    /// Compute BIP341 TapLeaf hash from leaf version and script:
+    /// `tagged_hash("TapLeaf", bytes([leaf_version]) || compact_size(len(script)) || script)`.
     pub fn from_script(leaf_version: u8, script: &[u8]) -> Self {
-        let mut data = Vec::with_capacity(1 + script.len());
+        let mut data = Vec::with_capacity(1 + 9 + script.len());
         data.push(leaf_version);
+        write_compact_size(&mut data, script.len());
         data.extend_from_slice(script);
         Self(tagged_hash(TAG_TAP_LEAF, &data))
     }

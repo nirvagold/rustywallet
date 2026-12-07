@@ -7,6 +7,9 @@ use crate::tagged_hash::TapNodeHash;
 use crate::taptree::{LeafVersion, TapLeaf, TapTree};
 use crate::xonly::{Parity, XOnlyPublicKey};
 
+/// Maximum Taproot merkle path depth allowed by BIP341.
+pub const MAX_MERKLE_PATH_DEPTH: usize = 128;
+
 /// Control block for script path spending
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ControlBlock {
@@ -82,10 +85,18 @@ impl ControlBlock {
             ));
         }
 
-        if !(data.len() - 33).is_multiple_of(32) {
+        if (data.len() - 33) % 32 != 0 {
             return Err(TaprootError::InvalidControlBlock(
                 "Invalid merkle path length".into(),
             ));
+        }
+
+        let path_count = (data.len() - 33) / 32;
+        if path_count > MAX_MERKLE_PATH_DEPTH {
+            return Err(TaprootError::InvalidControlBlock(format!(
+                "Merkle path depth {} exceeds BIP341 maximum {}",
+                path_count, MAX_MERKLE_PATH_DEPTH
+            )));
         }
 
         let first_byte = data[0];
@@ -94,7 +105,6 @@ impl ControlBlock {
 
         let internal_key = XOnlyPublicKey::from_slice(&data[1..33])?;
 
-        let path_count = (data.len() - 33) / 32;
         let mut merkle_path = Vec::with_capacity(path_count);
         for i in 0..path_count {
             let start = 33 + i * 32;

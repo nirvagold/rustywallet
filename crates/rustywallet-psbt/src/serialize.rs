@@ -1,4 +1,4 @@
-//! PSBT serialization and deserialization
+//! PSBT serialization, deserialization, and bounds-checked raw transaction parsing.
 
 use crate::error::PsbtError;
 use crate::global::GlobalMap;
@@ -6,38 +6,239 @@ use crate::input::{read_compact_size, write_compact_size, InputMap, TxOut, Witne
 use crate::output::OutputMap;
 use crate::psbt::Psbt;
 use crate::types::*;
+use std::collections::HashSet;
+
+/// Cap pre-allocation counts from untrusted input to prevent OOM aborts.
+const MAX_PREALLOC: usize = 1024;
+
+/// Parsed raw Bitcoin transaction input.
+#[derive(Debug, Clone)]
+pub(crate) struct ParsedTxInput {
+    pub txid: [u8; 32],
+    pub vout: u32,
+    pub sequence: u32,
+}
+
+/// Parsed raw Bitcoin transaction.
+#[derive(Debug, Clone)]
+pub(crate) struct ParsedTx {
+    pub inputs: Vec<ParsedTxInput>,
+    pub outputs: Vec<TxOut>,
+    pub locktime: u32,
+}
+
+/// Bounds-checked raw Bitcoin transaction parser.
+///
+/// When `require_bip174_unsigned` is `true`, enforces BIP174 rules for
+/// `PSBT_GLOBAL_UNSIGNED_TX`: no witness serialization (`0x00 0x01`),
+/// every input `scriptSig` MUST be empty, and no trailing bytes.
+pub(crate) fn parse_raw_tx(
+    tx: &[u8],
+    require_bip174_unsigned: bool,
+) -> Result<ParsedTx, PsbtError> {
+    if tx.len() < 10 {
+        return Err(PsbtError::InvalidFormat("Transaction too short".into()));
+    }
+
+    let _version = i32::from_le_bytes([tx[0], tx[1], tx[2], tx[3]]);
+    let mut offset = 4usize;
+
+    // Check for SegWit marker + flag
+    let has_witness = tx.get(offset) == Some(&0x00) && tx.get(offset + 1) == Some(&0x01);
+    if has_witness {
+        if require_bip174_unsigned {
+            return Err(PsbtError::InvalidFormat(
+                "PSBT_GLOBAL_UNSIGNED_TX must not contain witness serialization (BIP174)".into(),
+            ));
+        }
+        offset += 2;
+    }
+
+    // Inputs
+    let (input_count, size) =
+        read_compact_size(tx.get(offset..).ok_or_else(|| {
+            PsbtError::InvalidFormat("Transaction truncated at input count".into())
+        })?)?;
+    offset = offset
+        .checked_add(size)
+        .ok_or_else(|| PsbtError::InvalidFormat("Transaction offset overflow".into()))?;
+
+    let mut inputs = Vec::with_capacity(input_count.min(MAX_PREALLOC));
+    for _ in 0..input_count {
+        let txid_end = offset
+            .checked_add(32)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input txid overflow".into()))?;
+        let txid_slice = tx
+            .get(offset..txid_end)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input txid truncated".into()))?;
+        let mut txid = [0u8; 32];
+        txid.copy_from_slice(txid_slice);
+        offset = txid_end;
+
+        let vout_end = offset
+            .checked_add(4)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input vout overflow".into()))?;
+        let vout_slice = tx
+            .get(offset..vout_end)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input vout truncated".into()))?;
+        let vout = u32::from_le_bytes([vout_slice[0], vout_slice[1], vout_slice[2], vout_slice[3]]);
+        offset = vout_end;
+
+        let (script_len, size) = read_compact_size(
+            tx.get(offset..)
+                .ok_or_else(|| PsbtError::InvalidFormat("Input script len truncated".into()))?,
+        )?;
+        offset = offset
+            .checked_add(size)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input script offset overflow".into()))?;
+
+        if require_bip174_unsigned && script_len != 0 {
+            return Err(PsbtError::InvalidFormat(
+                "PSBT_GLOBAL_UNSIGNED_TX inputs must have empty scriptSig (BIP174)".into(),
+            ));
+        }
+
+        let script_end = offset
+            .checked_add(script_len)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input script length overflow".into()))?;
+        if tx.get(offset..script_end).is_none() {
+            return Err(PsbtError::InvalidFormat("Input script truncated".into()));
+        }
+        offset = script_end;
+
+        let seq_end = offset
+            .checked_add(4)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input sequence overflow".into()))?;
+        let seq_slice = tx
+            .get(offset..seq_end)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input sequence truncated".into()))?;
+        let sequence = u32::from_le_bytes([seq_slice[0], seq_slice[1], seq_slice[2], seq_slice[3]]);
+        offset = seq_end;
+
+        inputs.push(ParsedTxInput {
+            txid,
+            vout,
+            sequence,
+        });
+    }
+
+    // Outputs
+    let (output_count, size) = read_compact_size(tx.get(offset..).ok_or_else(|| {
+        PsbtError::InvalidFormat("Transaction truncated at output count".into())
+    })?)?;
+    offset = offset
+        .checked_add(size)
+        .ok_or_else(|| PsbtError::InvalidFormat("Output count offset overflow".into()))?;
+
+    let mut outputs = Vec::with_capacity(output_count.min(MAX_PREALLOC));
+    for _ in 0..output_count {
+        let val_end = offset
+            .checked_add(8)
+            .ok_or_else(|| PsbtError::InvalidFormat("Output value overflow".into()))?;
+        let val_slice = tx
+            .get(offset..val_end)
+            .ok_or_else(|| PsbtError::InvalidFormat("Output value truncated".into()))?;
+        let value = u64::from_le_bytes([
+            val_slice[0],
+            val_slice[1],
+            val_slice[2],
+            val_slice[3],
+            val_slice[4],
+            val_slice[5],
+            val_slice[6],
+            val_slice[7],
+        ]);
+        offset = val_end;
+
+        let (script_len, size) = read_compact_size(
+            tx.get(offset..)
+                .ok_or_else(|| PsbtError::InvalidFormat("Output script len truncated".into()))?,
+        )?;
+        offset = offset
+            .checked_add(size)
+            .ok_or_else(|| PsbtError::InvalidFormat("Output script offset overflow".into()))?;
+
+        let script_end = offset
+            .checked_add(script_len)
+            .ok_or_else(|| PsbtError::InvalidFormat("Output script length overflow".into()))?;
+        let script_pubkey = tx
+            .get(offset..script_end)
+            .ok_or_else(|| PsbtError::InvalidFormat("Output script truncated".into()))?
+            .to_vec();
+        offset = script_end;
+
+        outputs.push(TxOut::new(value, script_pubkey));
+    }
+
+    // Skip witness stacks if present (non-unsigned transactions only)
+    if has_witness {
+        for _ in 0..inputs.len() {
+            let (item_count, size) = read_compact_size(
+                tx.get(offset..)
+                    .ok_or_else(|| PsbtError::InvalidFormat("Witness count truncated".into()))?,
+            )?;
+            offset = offset
+                .checked_add(size)
+                .ok_or_else(|| PsbtError::InvalidFormat("Witness count overflow".into()))?;
+            for _ in 0..item_count {
+                let (item_len, size) =
+                    read_compact_size(tx.get(offset..).ok_or_else(|| {
+                        PsbtError::InvalidFormat("Witness item truncated".into())
+                    })?)?;
+                offset = offset
+                    .checked_add(size)
+                    .and_then(|o| o.checked_add(item_len))
+                    .ok_or_else(|| PsbtError::InvalidFormat("Witness item overflow".into()))?;
+                if offset > tx.len() {
+                    return Err(PsbtError::InvalidFormat(
+                        "Witness item out of bounds".into(),
+                    ));
+                }
+            }
+        }
+    }
+
+    // Locktime (4 bytes)
+    let lock_end = offset
+        .checked_add(4)
+        .ok_or_else(|| PsbtError::InvalidFormat("Locktime overflow".into()))?;
+    let lock_slice = tx
+        .get(offset..lock_end)
+        .ok_or_else(|| PsbtError::InvalidFormat("Transaction locktime truncated".into()))?;
+    let locktime = u32::from_le_bytes([lock_slice[0], lock_slice[1], lock_slice[2], lock_slice[3]]);
+    offset = lock_end;
+
+    if offset != tx.len() {
+        return Err(PsbtError::InvalidFormat(
+            "Trailing bytes in serialized transaction".into(),
+        ));
+    }
+
+    Ok(ParsedTx {
+        inputs,
+        outputs,
+        locktime,
+    })
+}
 
 /// Serialize PSBT to bytes
 pub fn serialize(psbt: &Psbt) -> Vec<u8> {
     let mut bytes = Vec::new();
-
-    // Magic bytes
     bytes.extend_from_slice(&PSBT_MAGIC);
-
-    // Global map
     serialize_global(&mut bytes, &psbt.global);
-
-    // Input maps
     for input in &psbt.inputs {
         serialize_input(&mut bytes, input);
     }
-
-    // Output maps
     for output in &psbt.outputs {
         serialize_output(&mut bytes, output);
     }
-
     bytes
 }
 
-/// Serialize global map
 fn serialize_global(bytes: &mut Vec<u8>, global: &GlobalMap) {
-    // Unsigned transaction
     if let Some(ref tx) = global.unsigned_tx {
         write_key_value(bytes, PSBT_GLOBAL_UNSIGNED_TX, &[], tx);
     }
-
-    // Extended public keys
     for xpub_entry in &global.xpubs {
         write_key_value(
             bytes,
@@ -46,8 +247,6 @@ fn serialize_global(bytes: &mut Vec<u8>, global: &GlobalMap) {
             &xpub_entry.key_source.to_bytes(),
         );
     }
-
-    // PSBT v2 fields
     if let Some(tx_version) = global.tx_version {
         write_key_value(
             bytes,
@@ -56,7 +255,6 @@ fn serialize_global(bytes: &mut Vec<u8>, global: &GlobalMap) {
             &tx_version.to_le_bytes(),
         );
     }
-
     if let Some(locktime) = global.fallback_locktime {
         write_key_value(
             bytes,
@@ -65,61 +263,42 @@ fn serialize_global(bytes: &mut Vec<u8>, global: &GlobalMap) {
             &locktime.to_le_bytes(),
         );
     }
-
     if let Some(count) = global.input_count {
         let mut buf = Vec::new();
         write_compact_size(&mut buf, count as usize);
         write_key_value(bytes, PSBT_GLOBAL_INPUT_COUNT, &[], &buf);
     }
-
     if let Some(count) = global.output_count {
         let mut buf = Vec::new();
         write_compact_size(&mut buf, count as usize);
         write_key_value(bytes, PSBT_GLOBAL_OUTPUT_COUNT, &[], &buf);
     }
-
     if let Some(modifiable) = global.tx_modifiable {
         write_key_value(bytes, PSBT_GLOBAL_TX_MODIFIABLE, &[], &[modifiable]);
     }
-
-    // Version
     if let Some(version) = global.version {
         write_key_value(bytes, PSBT_GLOBAL_VERSION, &[], &version.to_le_bytes());
     }
-
-    // Proprietary fields
     for (key, value) in &global.proprietary {
         let key_bytes = key.to_bytes();
         write_key_value(bytes, PSBT_GLOBAL_PROPRIETARY, &key_bytes, value);
     }
-
-    // Unknown fields
     for (key, value) in &global.unknown {
         write_key_value(bytes, key.key_type, &key.key_data, value);
     }
-
-    // Map separator
     bytes.push(PSBT_SEPARATOR);
 }
 
-/// Serialize input map
 fn serialize_input(bytes: &mut Vec<u8>, input: &InputMap) {
-    // Non-witness UTXO
     if let Some(ref utxo) = input.non_witness_utxo {
         write_key_value(bytes, PSBT_IN_NON_WITNESS_UTXO, &[], utxo);
     }
-
-    // Witness UTXO
     if let Some(ref utxo) = input.witness_utxo {
         write_key_value(bytes, PSBT_IN_WITNESS_UTXO, &[], &utxo.to_bytes());
     }
-
-    // Partial signatures
     for (pubkey, sig) in &input.partial_sigs {
         write_key_value(bytes, PSBT_IN_PARTIAL_SIG, pubkey, sig);
     }
-
-    // Sighash type
     if let Some(sighash) = input.sighash_type {
         write_key_value(
             bytes,
@@ -128,75 +307,48 @@ fn serialize_input(bytes: &mut Vec<u8>, input: &InputMap) {
             &sighash.to_u32().to_le_bytes(),
         );
     }
-
-    // Redeem script
     if let Some(ref script) = input.redeem_script {
         write_key_value(bytes, PSBT_IN_REDEEM_SCRIPT, &[], script);
     }
-
-    // Witness script
     if let Some(ref script) = input.witness_script {
         write_key_value(bytes, PSBT_IN_WITNESS_SCRIPT, &[], script);
     }
-
-    // BIP32 derivation
     for (pubkey, source) in &input.bip32_derivation {
         write_key_value(bytes, PSBT_IN_BIP32_DERIVATION, pubkey, &source.to_bytes());
     }
-
-    // Final scriptSig
     if let Some(ref script) = input.final_script_sig {
         write_key_value(bytes, PSBT_IN_FINAL_SCRIPTSIG, &[], script);
     }
-
-    // Final witness
     if let Some(ref witness) = input.final_script_witness {
         write_key_value(bytes, PSBT_IN_FINAL_SCRIPTWITNESS, &[], &witness.to_bytes());
     }
-
-    // Taproot key signature
     if let Some(ref sig) = input.tap_key_sig {
         write_key_value(bytes, PSBT_IN_TAP_KEY_SIG, &[], sig);
     }
-
-    // Taproot script signatures
     for (key, sig) in &input.tap_script_sigs {
         write_key_value(bytes, PSBT_IN_TAP_SCRIPT_SIG, key, sig);
     }
-
-    // Taproot leaf scripts
     for (control_block, script) in &input.tap_leaf_scripts {
         write_key_value(bytes, PSBT_IN_TAP_LEAF_SCRIPT, control_block, script);
     }
-
-    // Taproot BIP32 derivation
     for (pubkey, derivation) in &input.tap_bip32_derivation {
         write_key_value(bytes, PSBT_IN_TAP_BIP32_DERIVATION, pubkey, derivation);
     }
-
-    // Taproot internal key
     if let Some(ref key) = input.tap_internal_key {
         write_key_value(bytes, PSBT_IN_TAP_INTERNAL_KEY, &[], key);
     }
-
-    // Taproot merkle root
     if let Some(ref root) = input.tap_merkle_root {
         write_key_value(bytes, PSBT_IN_TAP_MERKLE_ROOT, &[], root);
     }
-
-    // PSBT v2 fields
     if let Some(txid) = input.previous_txid {
         write_key_value(bytes, PSBT_IN_PREVIOUS_TXID, &[], &txid);
     }
-
     if let Some(index) = input.output_index {
         write_key_value(bytes, PSBT_IN_OUTPUT_INDEX, &[], &index.to_le_bytes());
     }
-
     if let Some(seq) = input.sequence {
         write_key_value(bytes, PSBT_IN_SEQUENCE, &[], &seq.to_le_bytes());
     }
-
     if let Some(locktime) = input.required_time_locktime {
         write_key_value(
             bytes,
@@ -205,7 +357,6 @@ fn serialize_input(bytes: &mut Vec<u8>, input: &InputMap) {
             &locktime.to_le_bytes(),
         );
     }
-
     if let Some(locktime) = input.required_height_locktime {
         write_key_value(
             bytes,
@@ -214,144 +365,187 @@ fn serialize_input(bytes: &mut Vec<u8>, input: &InputMap) {
             &locktime.to_le_bytes(),
         );
     }
-
-    // Proprietary fields
     for (key, value) in &input.proprietary {
         let key_bytes = key.to_bytes();
         write_key_value(bytes, PSBT_IN_PROPRIETARY, &key_bytes, value);
     }
-
-    // Unknown fields
     for (key, value) in &input.unknown {
         write_key_value(bytes, key.key_type, &key.key_data, value);
     }
-
-    // Map separator
     bytes.push(PSBT_SEPARATOR);
 }
 
-/// Serialize output map
 fn serialize_output(bytes: &mut Vec<u8>, output: &OutputMap) {
-    // Redeem script
     if let Some(ref script) = output.redeem_script {
         write_key_value(bytes, PSBT_OUT_REDEEM_SCRIPT, &[], script);
     }
-
-    // Witness script
     if let Some(ref script) = output.witness_script {
         write_key_value(bytes, PSBT_OUT_WITNESS_SCRIPT, &[], script);
     }
-
-    // BIP32 derivation
     for (pubkey, source) in &output.bip32_derivation {
         write_key_value(bytes, PSBT_OUT_BIP32_DERIVATION, pubkey, &source.to_bytes());
     }
-
-    // PSBT v2 fields
     if let Some(amount) = output.amount {
         write_key_value(bytes, PSBT_OUT_AMOUNT, &[], &amount.to_le_bytes());
     }
-
     if let Some(ref script) = output.script {
         write_key_value(bytes, PSBT_OUT_SCRIPT, &[], script);
     }
-
-    // Taproot internal key
     if let Some(ref key) = output.tap_internal_key {
         write_key_value(bytes, PSBT_OUT_TAP_INTERNAL_KEY, &[], key);
     }
-
-    // Taproot tree
     if let Some(ref tree) = output.tap_tree {
         write_key_value(bytes, PSBT_OUT_TAP_TREE, &[], tree);
     }
-
-    // Taproot BIP32 derivation
     for (pubkey, derivation) in &output.tap_bip32_derivation {
         write_key_value(bytes, PSBT_OUT_TAP_BIP32_DERIVATION, pubkey, derivation);
     }
-
-    // Proprietary fields
     for (key, value) in &output.proprietary {
         let key_bytes = key.to_bytes();
         write_key_value(bytes, PSBT_OUT_PROPRIETARY, &key_bytes, value);
     }
-
-    // Unknown fields
     for (key, value) in &output.unknown {
         write_key_value(bytes, key.key_type, &key.key_data, value);
     }
-
-    // Map separator
     bytes.push(PSBT_SEPARATOR);
 }
 
-/// Write a key-value pair
 fn write_key_value(bytes: &mut Vec<u8>, key_type: u8, key_data: &[u8], value: &[u8]) {
-    // Key length (type + data)
     let key_len = 1 + key_data.len();
     write_compact_size(bytes, key_len);
-
-    // Key type
     bytes.push(key_type);
-
-    // Key data
     bytes.extend_from_slice(key_data);
-
-    // Value length
     write_compact_size(bytes, value.len());
-
-    // Value
     bytes.extend_from_slice(value);
 }
 
-/// Deserialize PSBT from bytes
+type KvEntry = (u8, Vec<u8>, Vec<u8>);
+
+/// Read a single PSBT map key-value entry with checked bounds, or return `None` at map separator `0x00`.
+fn read_kv_entry(
+    bytes: &[u8],
+    offset: &mut usize,
+    seen_keys: &mut HashSet<(u8, Vec<u8>)>,
+    map_name: &str,
+) -> Result<Option<KvEntry>, PsbtError> {
+    if *offset >= bytes.len() {
+        return Err(PsbtError::InvalidFormat(format!(
+            "Unexpected end of {map_name} map"
+        )));
+    }
+
+    if bytes[*offset] == PSBT_SEPARATOR {
+        *offset += 1;
+        return Ok(None);
+    }
+
+    let (key_len, size) = read_compact_size(&bytes[*offset..])?;
+    *offset = offset
+        .checked_add(size)
+        .ok_or_else(|| PsbtError::InvalidFormat("Key offset overflow".into()))?;
+
+    if key_len == 0 {
+        return Err(PsbtError::InvalidFormat("Empty key".into()));
+    }
+
+    let key_end = offset
+        .checked_add(key_len)
+        .ok_or_else(|| PsbtError::InvalidFormat("Key length overflow".into()))?;
+    let key_slice = bytes
+        .get(*offset..key_end)
+        .ok_or_else(|| PsbtError::InvalidFormat("Key truncated".into()))?;
+    let key_type = key_slice[0];
+    let key_data = key_slice[1..].to_vec();
+    *offset = key_end;
+
+    // BIP174: duplicate keys in the same map are forbidden
+    if !seen_keys.insert((key_type, key_data.clone())) {
+        return Err(PsbtError::DuplicateKey);
+    }
+
+    let (value_len, size) = read_compact_size(
+        bytes
+            .get(*offset..)
+            .ok_or_else(|| PsbtError::InvalidFormat("Value length truncated".into()))?,
+    )?;
+    *offset = offset
+        .checked_add(size)
+        .ok_or_else(|| PsbtError::InvalidFormat("Value offset overflow".into()))?;
+
+    let val_end = offset
+        .checked_add(value_len)
+        .ok_or_else(|| PsbtError::InvalidFormat("Value length overflow".into()))?;
+    let value = bytes
+        .get(*offset..val_end)
+        .ok_or_else(|| PsbtError::InvalidFormat("Value truncated".into()))?
+        .to_vec();
+    *offset = val_end;
+
+    Ok(Some((key_type, key_data, value)))
+}
+
+/// Deserialize PSBT from bytes (BIP174 / BIP370) with strict bounds and OOM protection.
 pub fn deserialize(bytes: &[u8]) -> Result<Psbt, PsbtError> {
     if bytes.len() < 5 {
         return Err(PsbtError::InvalidFormat("PSBT too short".into()));
     }
 
-    // Check magic bytes
     if bytes[0..5] != PSBT_MAGIC {
         return Err(PsbtError::InvalidMagic);
     }
 
-    let mut offset = 5;
+    let mut offset = 5usize;
 
-    // Parse global map
     let (global, new_offset) = parse_global(&bytes[offset..])?;
-    offset += new_offset;
+    offset = offset
+        .checked_add(new_offset)
+        .ok_or_else(|| PsbtError::InvalidFormat("Global map offset overflow".into()))?;
 
-    // Determine input/output counts
     let (input_count, output_count) = if global.is_v2() {
+        if global.unsigned_tx.is_some() {
+            return Err(PsbtError::InvalidFormat(
+                "PSBT v2 must not contain PSBT_GLOBAL_UNSIGNED_TX (BIP370)".into(),
+            ));
+        }
         let inputs = global
             .input_count
-            .ok_or_else(|| PsbtError::MissingField("input_count required for PSBT v2".into()))?
-            as usize;
+            .ok_or_else(|| PsbtError::MissingField("input_count required for PSBT v2".into()))?;
         let outputs = global
             .output_count
-            .ok_or_else(|| PsbtError::MissingField("output_count required for PSBT v2".into()))?
-            as usize;
+            .ok_or_else(|| PsbtError::MissingField("output_count required for PSBT v2".into()))?;
+        let inputs = usize::try_from(inputs)
+            .map_err(|_| PsbtError::InvalidFormat("input_count out of range".into()))?;
+        let outputs = usize::try_from(outputs)
+            .map_err(|_| PsbtError::InvalidFormat("output_count out of range".into()))?;
         (inputs, outputs)
     } else {
-        // For v0, count from unsigned transaction
         let tx = global.unsigned_tx.as_ref().ok_or(PsbtError::NoUnsignedTx)?;
-        count_tx_inputs_outputs(tx)?
+        let parsed = parse_raw_tx(tx, true)?;
+        (parsed.inputs.len(), parsed.outputs.len())
     };
 
-    // Parse input maps
-    let mut inputs = Vec::with_capacity(input_count);
+    // Cap pre-allocation to prevent OOM DoS on crafted PSBT v2 counts
+    let mut inputs = Vec::with_capacity(input_count.min(MAX_PREALLOC));
     for _ in 0..input_count {
-        let (input, new_offset) = parse_input(&bytes[offset..])?;
-        offset += new_offset;
+        let slice = bytes
+            .get(offset..)
+            .ok_or_else(|| PsbtError::InvalidFormat("PSBT truncated before input map".into()))?;
+        let (input, new_offset) = parse_input(slice)?;
+        offset = offset
+            .checked_add(new_offset)
+            .ok_or_else(|| PsbtError::InvalidFormat("Input map offset overflow".into()))?;
         inputs.push(input);
     }
 
-    // Parse output maps
-    let mut outputs = Vec::with_capacity(output_count);
+    let mut outputs = Vec::with_capacity(output_count.min(MAX_PREALLOC));
     for _ in 0..output_count {
-        let (output, new_offset) = parse_output(&bytes[offset..])?;
-        offset += new_offset;
+        let slice = bytes
+            .get(offset..)
+            .ok_or_else(|| PsbtError::InvalidFormat("PSBT truncated before output map".into()))?;
+        let (output, new_offset) = parse_output(slice)?;
+        offset = offset
+            .checked_add(new_offset)
+            .ok_or_else(|| PsbtError::InvalidFormat("Output map offset overflow".into()))?;
         outputs.push(output);
     }
 
@@ -362,56 +556,20 @@ pub fn deserialize(bytes: &[u8]) -> Result<Psbt, PsbtError> {
     })
 }
 
-/// Parse global map
 fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
     let mut global = GlobalMap::new();
-    let mut offset = 0;
+    let mut offset = 0usize;
+    let mut seen_keys = HashSet::new();
 
-    loop {
-        if offset >= bytes.len() {
-            return Err(PsbtError::InvalidFormat(
-                "Unexpected end of global map".into(),
-            ));
-        }
-
-        // Check for separator
-        if bytes[offset] == PSBT_SEPARATOR {
-            offset += 1;
-            break;
-        }
-
-        // Read key
-        let (key_len, size) = read_compact_size(&bytes[offset..])?;
-        offset += size;
-
-        if key_len == 0 {
-            return Err(PsbtError::InvalidFormat("Empty key".into()));
-        }
-
-        if offset + key_len > bytes.len() {
-            return Err(PsbtError::InvalidFormat("Key truncated".into()));
-        }
-
-        let key_type = bytes[offset];
-        let key_data = bytes[offset + 1..offset + key_len].to_vec();
-        offset += key_len;
-
-        // Read value
-        let (value_len, size) = read_compact_size(&bytes[offset..])?;
-        offset += size;
-
-        if offset + value_len > bytes.len() {
-            return Err(PsbtError::InvalidFormat("Value truncated".into()));
-        }
-
-        let value = bytes[offset..offset + value_len].to_vec();
-        offset += value_len;
-
-        // Process key-value pair
+    while let Some((key_type, key_data, value)) =
+        read_kv_entry(bytes, &mut offset, &mut seen_keys, "global")?
+    {
         match key_type {
             PSBT_GLOBAL_UNSIGNED_TX => {
-                if global.unsigned_tx.is_some() {
-                    return Err(PsbtError::DuplicateKey);
+                if !key_data.is_empty() {
+                    return Err(PsbtError::InvalidFormat(
+                        "PSBT_GLOBAL_UNSIGNED_TX key must be empty".into(),
+                    ));
                 }
                 global.unsigned_tx = Some(value);
             }
@@ -424,16 +582,20 @@ fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
                 }
             }
             PSBT_GLOBAL_TX_VERSION => {
-                if value.len() == 4 {
-                    global.tx_version =
-                        Some(i32::from_le_bytes([value[0], value[1], value[2], value[3]]));
+                if value.len() != 4 {
+                    return Err(PsbtError::InvalidFormat("Invalid tx_version length".into()));
                 }
+                global.tx_version =
+                    Some(i32::from_le_bytes([value[0], value[1], value[2], value[3]]));
             }
             PSBT_GLOBAL_FALLBACK_LOCKTIME => {
-                if value.len() == 4 {
-                    global.fallback_locktime =
-                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
+                if value.len() != 4 {
+                    return Err(PsbtError::InvalidFormat(
+                        "Invalid fallback_locktime length".into(),
+                    ));
                 }
+                global.fallback_locktime =
+                    Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
             }
             PSBT_GLOBAL_INPUT_COUNT => {
                 let (count, _) = read_compact_size(&value)?;
@@ -444,15 +606,18 @@ fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
                 global.output_count = Some(count as u64);
             }
             PSBT_GLOBAL_TX_MODIFIABLE => {
-                if !value.is_empty() {
-                    global.tx_modifiable = Some(value[0]);
+                if value.len() != 1 {
+                    return Err(PsbtError::InvalidFormat(
+                        "Invalid tx_modifiable length".into(),
+                    ));
                 }
+                global.tx_modifiable = Some(value[0]);
             }
             PSBT_GLOBAL_VERSION => {
-                if value.len() == 4 {
-                    global.version =
-                        Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
+                if value.len() != 4 {
+                    return Err(PsbtError::InvalidFormat("Invalid version length".into()));
                 }
+                global.version = Some(u32::from_le_bytes([value[0], value[1], value[2], value[3]]));
             }
             PSBT_GLOBAL_PROPRIETARY => {
                 if let Some(prop_key) = ProprietaryKey::from_bytes(&key_data) {
@@ -470,52 +635,14 @@ fn parse_global(bytes: &[u8]) -> Result<(GlobalMap, usize), PsbtError> {
     Ok((global, offset))
 }
 
-/// Parse input map
 fn parse_input(bytes: &[u8]) -> Result<(InputMap, usize), PsbtError> {
     let mut input = InputMap::new();
-    let mut offset = 0;
+    let mut offset = 0usize;
+    let mut seen_keys = HashSet::new();
 
-    loop {
-        if offset >= bytes.len() {
-            return Err(PsbtError::InvalidFormat(
-                "Unexpected end of input map".into(),
-            ));
-        }
-
-        // Check for separator
-        if bytes[offset] == PSBT_SEPARATOR {
-            offset += 1;
-            break;
-        }
-
-        // Read key
-        let (key_len, size) = read_compact_size(&bytes[offset..])?;
-        offset += size;
-
-        if key_len == 0 {
-            return Err(PsbtError::InvalidFormat("Empty key".into()));
-        }
-
-        if offset + key_len > bytes.len() {
-            return Err(PsbtError::InvalidFormat("Key truncated".into()));
-        }
-
-        let key_type = bytes[offset];
-        let key_data = bytes[offset + 1..offset + key_len].to_vec();
-        offset += key_len;
-
-        // Read value
-        let (value_len, size) = read_compact_size(&bytes[offset..])?;
-        offset += size;
-
-        if offset + value_len > bytes.len() {
-            return Err(PsbtError::InvalidFormat("Value truncated".into()));
-        }
-
-        let value = bytes[offset..offset + value_len].to_vec();
-        offset += value_len;
-
-        // Process key-value pair
+    while let Some((key_type, key_data, value)) =
+        read_kv_entry(bytes, &mut offset, &mut seen_keys, "input")?
+    {
         match key_type {
             PSBT_IN_NON_WITNESS_UTXO => {
                 input.non_witness_utxo = Some(value);
@@ -614,52 +741,14 @@ fn parse_input(bytes: &[u8]) -> Result<(InputMap, usize), PsbtError> {
     Ok((input, offset))
 }
 
-/// Parse output map
 fn parse_output(bytes: &[u8]) -> Result<(OutputMap, usize), PsbtError> {
     let mut output = OutputMap::new();
-    let mut offset = 0;
+    let mut offset = 0usize;
+    let mut seen_keys = HashSet::new();
 
-    loop {
-        if offset >= bytes.len() {
-            return Err(PsbtError::InvalidFormat(
-                "Unexpected end of output map".into(),
-            ));
-        }
-
-        // Check for separator
-        if bytes[offset] == PSBT_SEPARATOR {
-            offset += 1;
-            break;
-        }
-
-        // Read key
-        let (key_len, size) = read_compact_size(&bytes[offset..])?;
-        offset += size;
-
-        if key_len == 0 {
-            return Err(PsbtError::InvalidFormat("Empty key".into()));
-        }
-
-        if offset + key_len > bytes.len() {
-            return Err(PsbtError::InvalidFormat("Key truncated".into()));
-        }
-
-        let key_type = bytes[offset];
-        let key_data = bytes[offset + 1..offset + key_len].to_vec();
-        offset += key_len;
-
-        // Read value
-        let (value_len, size) = read_compact_size(&bytes[offset..])?;
-        offset += size;
-
-        if offset + value_len > bytes.len() {
-            return Err(PsbtError::InvalidFormat("Value truncated".into()));
-        }
-
-        let value = bytes[offset..offset + value_len].to_vec();
-        offset += value_len;
-
-        // Process key-value pair
+    while let Some((key_type, key_data, value)) =
+        read_kv_entry(bytes, &mut offset, &mut seen_keys, "output")?
+    {
         match key_type {
             PSBT_OUT_REDEEM_SCRIPT => {
                 output.redeem_script = Some(value);
@@ -706,37 +795,6 @@ fn parse_output(bytes: &[u8]) -> Result<(OutputMap, usize), PsbtError> {
     }
 
     Ok((output, offset))
-}
-
-/// Count inputs and outputs from raw transaction bytes
-fn count_tx_inputs_outputs(tx: &[u8]) -> Result<(usize, usize), PsbtError> {
-    if tx.len() < 10 {
-        return Err(PsbtError::InvalidFormat("Transaction too short".into()));
-    }
-
-    let mut offset = 4; // Skip version
-
-    // Check for witness marker
-    let has_witness = tx[offset] == 0x00 && tx.get(offset + 1) == Some(&0x01);
-    if has_witness {
-        offset += 2;
-    }
-
-    // Input count
-    let (input_count, size) = read_compact_size(&tx[offset..])?;
-    offset += size;
-
-    // Skip inputs
-    for _ in 0..input_count {
-        offset += 36; // txid + vout
-        let (script_len, size) = read_compact_size(&tx[offset..])?;
-        offset += size + script_len + 4; // script + sequence
-    }
-
-    // Output count
-    let (output_count, _) = read_compact_size(&tx[offset..])?;
-
-    Ok((input_count, output_count))
 }
 
 #[cfg(test)]

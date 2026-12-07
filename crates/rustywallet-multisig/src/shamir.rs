@@ -1,12 +1,16 @@
 //! Shamir Secret Sharing implementation.
 //!
-//! Uses GF(256) finite field arithmetic for splitting and combining secrets.
+//! Uses GF(256) finite field arithmetic with cryptographically secure random
+//! polynomial coefficients (`OsRng`) for splitting and combining secrets.
 
 use crate::error::{MultisigError, Result};
-use zeroize::Zeroize;
+use rand::rngs::OsRng;
+use rand::RngCore;
+use std::fmt;
+use zeroize::{Zeroize, Zeroizing};
 
 /// A single share of a split secret.
-#[derive(Debug, Clone, Zeroize)]
+#[derive(Clone, Zeroize)]
 #[zeroize(drop)]
 pub struct ShamirShare {
     /// Share index (1-255)
@@ -17,6 +21,17 @@ pub struct ShamirShare {
     pub total: u8,
     /// Share data (32 bytes for a private key)
     pub data: [u8; 32],
+}
+
+impl fmt::Debug for ShamirShare {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShamirShare")
+            .field("index", &self.index)
+            .field("threshold", &self.threshold)
+            .field("total", &self.total)
+            .field("data", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl ShamirShare {
@@ -35,21 +50,20 @@ impl ShamirShare {
 
     /// Encode share to hex string.
     pub fn to_hex(&self) -> String {
-        let mut bytes = Vec::with_capacity(35);
+        let mut bytes = Zeroizing::new(Vec::with_capacity(35));
         bytes.push(self.index);
         bytes.push(self.threshold);
         bytes.push(self.total);
         bytes.extend_from_slice(&self.data);
-        bytes.iter().map(|b| format!("{:02x}", b)).collect()
+        hex::encode(&*bytes)
     }
 
     /// Decode share from hex string.
-    pub fn from_hex(hex: &str) -> Result<Self> {
-        let bytes: Vec<u8> = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| MultisigError::ShamirError("Invalid hex".to_string()))?;
+    pub fn from_hex(hex_str: &str) -> Result<Self> {
+        let bytes = Zeroizing::new(
+            hex::decode(hex_str)
+                .map_err(|_| MultisigError::ShamirError("Invalid hex".to_string()))?,
+        );
 
         if bytes.len() != 35 {
             return Err(MultisigError::ShamirError(
@@ -65,6 +79,8 @@ impl ShamirShare {
 }
 
 /// Split a 32-byte secret into N shares with M threshold.
+///
+/// Uses `rand::rngs::OsRng` for cryptographically secure polynomial coefficients.
 ///
 /// # Arguments
 /// * `secret` - The 32-byte secret to split
@@ -86,14 +102,15 @@ pub fn split_secret(secret: &[u8; 32], threshold: u8, total: u8) -> Result<Vec<S
     }
 
     let mut shares = Vec::with_capacity(total as usize);
+    let mut coefficients = Zeroizing::new(vec![0u8; threshold as usize]);
 
     // For each byte position
     for (byte_idx, &secret_byte) in secret.iter().enumerate() {
-        // Generate random coefficients for polynomial
+        // Generate cryptographically secure random coefficients for polynomial:
         // f(x) = secret + a1*x + a2*x^2 + ... + a(m-1)*x^(m-1)
-        let mut coefficients = vec![secret_byte];
-        for _ in 1..threshold {
-            coefficients.push(rand_byte());
+        coefficients[0] = secret_byte;
+        if threshold > 1 {
+            OsRng.fill_bytes(&mut coefficients[1..]);
         }
 
         // Evaluate polynomial at x = 1, 2, ..., N
@@ -111,6 +128,8 @@ pub fn split_secret(secret: &[u8; 32], threshold: u8, total: u8) -> Result<Vec<S
             }
             shares[share_idx as usize].data[byte_idx] = y;
         }
+
+        coefficients.as_mut_slice().zeroize();
     }
 
     Ok(shares)
@@ -129,6 +148,12 @@ pub fn combine_shares(shares: &[ShamirShare]) -> Result<[u8; 32]> {
     }
 
     let threshold = shares[0].threshold;
+    if threshold == 0 {
+        return Err(MultisigError::InvalidThreshold {
+            m: 0,
+            n: shares[0].total,
+        });
+    }
     if shares.len() < threshold as usize {
         return Err(MultisigError::NotEnoughSignatures {
             need: threshold as usize,
@@ -136,9 +161,18 @@ pub fn combine_shares(shares: &[ShamirShare]) -> Result<[u8; 32]> {
         });
     }
 
-    // Check for duplicate indices
+    // Validate indices and threshold consistency, and reject duplicates
     let mut seen = std::collections::HashSet::new();
     for share in shares {
+        if share.index == 0 {
+            return Err(MultisigError::InvalidShareIndex(0));
+        }
+        if share.threshold != threshold {
+            return Err(MultisigError::ShamirError(format!(
+                "Mismatched share threshold: expected {}, got {}",
+                threshold, share.threshold
+            )));
+        }
         if !seen.insert(share.index) {
             return Err(MultisigError::DuplicateShareIndex(share.index));
         }
@@ -237,27 +271,6 @@ fn gf256_inv(a: u8) -> u8 {
         result = gf256_mul(result, a);
     }
     gf256_mul(result, result)
-}
-
-/// Generate a random byte.
-fn rand_byte() -> u8 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    static mut COUNTER: u64 = 0;
-
-    let time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos() as u64;
-
-    unsafe {
-        COUNTER = COUNTER.wrapping_add(1);
-        let seed = time ^ COUNTER;
-        // Simple PRNG
-        ((seed
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407))
-            >> 56) as u8
-    }
 }
 
 #[cfg(test)]

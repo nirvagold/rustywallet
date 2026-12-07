@@ -2,10 +2,11 @@
 name = "rustywallet-hd"
 version = "0.3.0"
 edition = "2021"
+rust-version = "1.85"
 authors = ["RustyWallet Contributors"]
 description = "BIP32/BIP44/BIP85/SLIP39 Hierarchical Deterministic wallet for cryptocurrency key derivation"
 license = "MIT"
-repository = "https://github.com/nirvagold/rustywallet"
+repository.workspace = true
 documentation = "https://docs.rs/rustywallet-hd"
 readme = "README.md"
 keywords = ["bitcoin", "bip32", "bip44", "bip85", "slip39"]
@@ -17,7 +18,7 @@ hmac = "0.12"
 sha2 = "0.10"
 ripemd = "0.1"
 bs58 = { version = "0.5", features = ["check"] }
-secp256k1 = { version = "0.29", features = ["rand"] }
+secp256k1 = { workspace = true }
 zeroize = { version = "1.9", features = ["derive"] }
 thiserror = "2.0"
 getrandom = "0.2"
@@ -26,3 +27,4 @@ hex = "0.4"
 [dev-dependencies]
 proptest = "1.4"
 rustywallet-mnemonic = { version = "0.2", path = "../rustywallet-mnemonic" }
+bitcoin = "0.32"

@@ -12,4 +12,7 @@ pub use crate::error::{Result, SilentPaymentError};
 pub use crate::label::{Label, LabelManager};
 pub use crate::network::Network;
 pub use crate::scanner::{DetectedPayment, LightScanner, SilentPaymentScanner};
-pub use crate::sender::{create_multiple_outputs, create_outputs, SilentPaymentOutput};
+pub use crate::sender::{
+    create_multiple_outputs, create_outputs, create_outputs_with_inputs, InputKey,
+    SilentPaymentOutput,
+};

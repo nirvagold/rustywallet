@@ -59,20 +59,12 @@ impl CoinJoinSession {
         }
     }
 
-    /// Generate random session ID.
+    /// Generate cryptographically random session ID using `OsRng`.
     fn generate_session_id() -> [u8; 32] {
-        use sha2::Sha256;
-        let mut hasher = Sha256::new();
-        hasher.update(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-                .to_le_bytes(),
-        );
-        let result = hasher.finalize();
+        use rand::rngs::OsRng;
+        use rand::RngCore;
         let mut id = [0u8; 32];
-        id.copy_from_slice(&result);
+        OsRng.fill_bytes(&mut id);
         id
     }
 

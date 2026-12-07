@@ -7,10 +7,10 @@ use hmac::{Hmac, Mac};
 use ripemd::Ripemd160;
 use rustywallet_keys::private_key::PrivateKey;
 use rustywallet_keys::public_key::PublicKey;
-use secp256k1::{Secp256k1, SecretKey};
+use secp256k1::{SecretKey, SECP256K1};
 use sha2::{Digest, Sha256, Sha512};
 use std::fmt;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 type HmacSha512 = Hmac<Sha512>;
 
@@ -52,9 +52,9 @@ pub struct ExtendedPrivateKey {
 impl ExtendedPrivateKey {
     /// Create master extended private key from seed.
     ///
-    /// The seed should be 64 bytes (typically from BIP39 mnemonic).
+    /// Per BIP32, the seed must be between 16 and 64 bytes (128 to 512 bits).
     pub fn from_seed(seed: &[u8], network: Network) -> Result<Self, HdError> {
-        if seed.len() != 64 {
+        if !(16..=64).contains(&seed.len()) {
             return Err(HdError::InvalidSeedLength(seed.len()));
         }
 
@@ -62,22 +62,49 @@ impl ExtendedPrivateKey {
         let mut mac =
             HmacSha512::new_from_slice(b"Bitcoin seed").expect("HMAC can take key of any size");
         mac.update(seed);
-        let result = mac.finalize().into_bytes();
+        let mut result = mac.finalize().into_bytes();
 
-        let mut private_key = [0u8; 32];
-        let mut chain_code = [0u8; 32];
+        let mut private_key = Zeroizing::new([0u8; 32]);
+        let mut chain_code = Zeroizing::new([0u8; 32]);
         private_key.copy_from_slice(&result[..32]);
         chain_code.copy_from_slice(&result[32..]);
+        result.zeroize();
 
         // Validate private key
-        SecretKey::from_slice(&private_key).map_err(|_| HdError::InvalidDerivedKey)?;
+        SecretKey::from_slice(&*private_key).map_err(|_| HdError::InvalidDerivedKey)?;
 
         Ok(Self {
-            private_key: Zeroizing::new(private_key),
-            chain_code: Zeroizing::new(chain_code),
+            private_key,
+            chain_code,
             depth: 0,
             parent_fingerprint: [0; 4],
             child_number: 0,
+            network,
+        })
+    }
+
+    /// Create an extended private key directly from raw BIP32 components.
+    ///
+    /// Used by BIP85 XPRV derivation where chain code and private key are derived
+    /// directly from 64 bytes of HMAC entropy without an additional `"Bitcoin seed"` pass.
+    pub fn from_raw_parts(
+        private_key: [u8; 32],
+        chain_code: [u8; 32],
+        depth: u8,
+        parent_fingerprint: [u8; 4],
+        child_number: u32,
+        network: Network,
+    ) -> Result<Self, HdError> {
+        let private_key = Zeroizing::new(private_key);
+        let chain_code = Zeroizing::new(chain_code);
+        SecretKey::from_slice(&*private_key).map_err(|_| HdError::InvalidDerivedKey)?;
+
+        Ok(Self {
+            private_key,
+            chain_code,
+            depth,
+            parent_fingerprint,
+            child_number,
             network,
         })
     }
@@ -86,7 +113,6 @@ impl ExtendedPrivateKey {
     ///
     /// For hardened derivation, use index >= 0x80000000 or use `derive_hardened`.
     pub fn derive_child(&self, index: u32) -> Result<Self, HdError> {
-        let secp = Secp256k1::new();
         let parent_key =
             SecretKey::from_slice(&*self.private_key).map_err(|_| HdError::InvalidDerivedKey)?;
 
@@ -99,31 +125,31 @@ impl ExtendedPrivateKey {
             mac.update(&*self.private_key);
         } else {
             // Normal derivation: public_key || index
-            let public_key = secp256k1::PublicKey::from_secret_key(&secp, &parent_key);
+            let public_key = secp256k1::PublicKey::from_secret_key(SECP256K1, &parent_key);
             mac.update(&public_key.serialize());
         }
         mac.update(&index.to_be_bytes());
 
-        let result = mac.finalize().into_bytes();
+        let mut result = mac.finalize().into_bytes();
 
-        let mut child_key_bytes = [0u8; 32];
-        let mut child_chain_code = [0u8; 32];
+        let mut child_key_bytes = Zeroizing::new([0u8; 32]);
+        let mut child_chain_code = Zeroizing::new([0u8; 32]);
         child_key_bytes.copy_from_slice(&result[..32]);
         child_chain_code.copy_from_slice(&result[32..]);
+        result.zeroize();
 
         // Add parent key to derived key (mod curve order)
         let tweak =
-            SecretKey::from_slice(&child_key_bytes).map_err(|_| HdError::InvalidDerivedKey)?;
+            SecretKey::from_slice(&*child_key_bytes).map_err(|_| HdError::InvalidDerivedKey)?;
         let child_key = parent_key
             .add_tweak(&tweak.into())
             .map_err(|_| HdError::InvalidDerivedKey)?;
 
-        let mut final_key = [0u8; 32];
-        final_key.copy_from_slice(&child_key.secret_bytes());
+        let final_key = Zeroizing::new(child_key.secret_bytes());
 
         Ok(Self {
-            private_key: Zeroizing::new(final_key),
-            chain_code: Zeroizing::new(child_chain_code),
+            private_key: final_key,
+            chain_code: child_chain_code,
             depth: self.depth.saturating_add(1),
             parent_fingerprint: self.fingerprint(),
             child_number: index,
@@ -150,10 +176,9 @@ impl ExtendedPrivateKey {
 
     /// Get the extended public key.
     pub fn extended_public_key(&self) -> ExtendedPublicKey {
-        let secp = Secp256k1::new();
         let secret_key =
             SecretKey::from_slice(&*self.private_key).expect("Private key should be valid");
-        let public_key = secp256k1::PublicKey::from_secret_key(&secp, &secret_key);
+        let public_key = secp256k1::PublicKey::from_secret_key(SECP256K1, &secret_key);
 
         ExtendedPublicKey {
             public_key: public_key.serialize(),
@@ -179,10 +204,9 @@ impl ExtendedPrivateKey {
 
     /// Get fingerprint (first 4 bytes of HASH160 of public key).
     pub fn fingerprint(&self) -> [u8; 4] {
-        let secp = Secp256k1::new();
         let secret_key =
             SecretKey::from_slice(&*self.private_key).expect("Private key should be valid");
-        let public_key = secp256k1::PublicKey::from_secret_key(&secp, &secret_key);
+        let public_key = secp256k1::PublicKey::from_secret_key(SECP256K1, &secret_key);
 
         let sha256 = Sha256::digest(public_key.serialize());
         let hash160 = Ripemd160::digest(sha256);
@@ -209,7 +233,7 @@ impl ExtendedPrivateKey {
 
     /// Serialize to xprv string (Base58Check).
     pub fn to_xprv(&self) -> String {
-        let mut data = Vec::with_capacity(78);
+        let mut data = Zeroizing::new(Vec::with_capacity(78));
 
         // Version (4 bytes)
         data.extend_from_slice(&self.network.xprv_version());
@@ -225,15 +249,17 @@ impl ExtendedPrivateKey {
         data.push(0x00);
         data.extend_from_slice(&*self.private_key);
 
-        bs58::encode(data).with_check().into_string()
+        bs58::encode(&*data).with_check().into_string()
     }
 
     /// Parse from xprv string (Base58Check).
     pub fn from_xprv(xprv: &str) -> Result<Self, HdError> {
-        let data = bs58::decode(xprv)
-            .with_check(None)
-            .into_vec()
-            .map_err(|_| HdError::InvalidChecksum)?;
+        let data = Zeroizing::new(
+            bs58::decode(xprv)
+                .with_check(None)
+                .into_vec()
+                .map_err(|_| HdError::InvalidChecksum)?,
+        );
 
         if data.len() != 78 {
             return Err(HdError::InvalidExtendedKey);
@@ -256,7 +282,7 @@ impl ExtendedPrivateKey {
 
         let child_number = u32::from_be_bytes([data[9], data[10], data[11], data[12]]);
 
-        let mut chain_code = [0u8; 32];
+        let mut chain_code = Zeroizing::new([0u8; 32]);
         chain_code.copy_from_slice(&data[13..45]);
 
         // Key starts with 0x00 for private key
@@ -264,15 +290,15 @@ impl ExtendedPrivateKey {
             return Err(HdError::InvalidExtendedKey);
         }
 
-        let mut private_key = [0u8; 32];
+        let mut private_key = Zeroizing::new([0u8; 32]);
         private_key.copy_from_slice(&data[46..78]);
 
         // Validate private key
-        SecretKey::from_slice(&private_key).map_err(|_| HdError::InvalidDerivedKey)?;
+        SecretKey::from_slice(&*private_key).map_err(|_| HdError::InvalidDerivedKey)?;
 
         Ok(Self {
-            private_key: Zeroizing::new(private_key),
-            chain_code: Zeroizing::new(chain_code),
+            private_key,
+            chain_code,
             depth,
             parent_fingerprint,
             child_number,
@@ -348,7 +374,6 @@ impl ExtendedPublicKey {
             return Err(HdError::HardenedFromPublic);
         }
 
-        let secp = Secp256k1::new();
         let parent_key = secp256k1::PublicKey::from_slice(&self.public_key)
             .map_err(|_| HdError::InvalidDerivedKey)?;
 
@@ -367,7 +392,7 @@ impl ExtendedPublicKey {
         // Add tweak to parent public key
         let tweak = SecretKey::from_slice(&tweak_bytes).map_err(|_| HdError::InvalidDerivedKey)?;
         let child_key = parent_key
-            .add_exp_tweak(&secp, &tweak.into())
+            .add_exp_tweak(SECP256K1, &tweak.into())
             .map_err(|_| HdError::InvalidDerivedKey)?;
 
         Ok(Self {

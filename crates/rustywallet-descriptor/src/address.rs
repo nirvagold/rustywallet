@@ -5,6 +5,7 @@
 use crate::descriptor::Descriptor;
 use crate::error::DescriptorError;
 use crate::script::{generate_script_pubkey, ScriptType};
+use bech32::{segwit, Hrp};
 use rustywallet_address::Network;
 
 /// Address string derived from a descriptor
@@ -18,23 +19,16 @@ pub fn derive_address(
 ) -> Result<AddressString, DescriptorError> {
     let script = generate_script_pubkey(descriptor, index)?;
 
-    // Convert script to address based on type
     match script.script_type() {
-        ScriptType::P2pk => {
-            // P2PK doesn't have a standard address format
-            Err(DescriptorError::AddressError(
-                "P2PK scripts don't have standard addresses".into(),
-            ))
-        }
+        ScriptType::P2pk => Err(DescriptorError::AddressError(
+            "P2PK scripts don't have standard addresses".into(),
+        )),
         ScriptType::P2pkh => {
-            // Extract pubkey hash from script (bytes 3-23)
             if script.as_bytes().len() != 25 {
                 return Err(DescriptorError::ScriptError("Invalid P2PKH script".into()));
             }
-            let mut pubkey_hash = [0u8; 20];
-            pubkey_hash.copy_from_slice(&script.as_bytes()[3..23]);
+            let pubkey_hash = &script.as_bytes()[3..23];
 
-            // Use base58check encoding
             let version = match network {
                 Network::BitcoinMainnet => 0x00,
                 Network::BitcoinTestnet => 0x6f,
@@ -45,18 +39,14 @@ pub fn derive_address(
                 }
             };
 
-            let address = base58check_encode(version, &pubkey_hash);
-            Ok(address)
+            Ok(base58check_encode(version, pubkey_hash))
         }
         ScriptType::P2sh => {
-            // Extract script hash from script (bytes 2-22)
             if script.as_bytes().len() != 23 {
                 return Err(DescriptorError::ScriptError("Invalid P2SH script".into()));
             }
-            let mut script_hash = [0u8; 20];
-            script_hash.copy_from_slice(&script.as_bytes()[2..22]);
+            let script_hash = &script.as_bytes()[2..22];
 
-            // Use base58check encoding
             let version = match network {
                 Network::BitcoinMainnet => 0x05,
                 Network::BitcoinTestnet => 0xc4,
@@ -67,68 +57,28 @@ pub fn derive_address(
                 }
             };
 
-            let address = base58check_encode(version, &script_hash);
-            Ok(address)
+            Ok(base58check_encode(version, script_hash))
         }
         ScriptType::P2wpkh => {
-            // Extract witness program (bytes 2-22)
             if script.as_bytes().len() != 22 {
                 return Err(DescriptorError::ScriptError("Invalid P2WPKH script".into()));
             }
             let program = &script.as_bytes()[2..22];
-
-            let hrp = match network {
-                Network::BitcoinMainnet => "bc",
-                Network::BitcoinTestnet => "tb",
-                _ => {
-                    return Err(DescriptorError::AddressError(
-                        "Unsupported network for P2WPKH".into(),
-                    ))
-                }
-            };
-
-            let address = bech32_encode(hrp, 0, program).map_err(DescriptorError::AddressError)?;
-            Ok(address)
+            encode_segwit_address(network, segwit::VERSION_0, program)
         }
         ScriptType::P2wsh => {
-            // Extract witness program (bytes 2-34)
             if script.as_bytes().len() != 34 {
                 return Err(DescriptorError::ScriptError("Invalid P2WSH script".into()));
             }
             let program = &script.as_bytes()[2..34];
-
-            let hrp = match network {
-                Network::BitcoinMainnet => "bc",
-                Network::BitcoinTestnet => "tb",
-                _ => {
-                    return Err(DescriptorError::AddressError(
-                        "Unsupported network for P2WSH".into(),
-                    ))
-                }
-            };
-
-            let address = bech32_encode(hrp, 0, program).map_err(DescriptorError::AddressError)?;
-            Ok(address)
+            encode_segwit_address(network, segwit::VERSION_0, program)
         }
         ScriptType::P2tr => {
-            // Extract witness program (bytes 2-34)
             if script.as_bytes().len() != 34 {
                 return Err(DescriptorError::ScriptError("Invalid P2TR script".into()));
             }
             let program = &script.as_bytes()[2..34];
-
-            let hrp = match network {
-                Network::BitcoinMainnet => "bc",
-                Network::BitcoinTestnet => "tb",
-                _ => {
-                    return Err(DescriptorError::AddressError(
-                        "Unsupported network for P2TR".into(),
-                    ))
-                }
-            };
-
-            let address = bech32m_encode(hrp, 1, program).map_err(DescriptorError::AddressError)?;
-            Ok(address)
+            encode_segwit_address(network, segwit::VERSION_1, program)
         }
     }
 }
@@ -150,6 +100,26 @@ pub fn derive_addresses(
     Ok(addresses)
 }
 
+/// Encode a BIP173/BIP350 SegWit (v0 Bech32 or v1 Bech32m) address.
+fn encode_segwit_address(
+    network: Network,
+    version: bech32::Fe32,
+    program: &[u8],
+) -> Result<String, DescriptorError> {
+    let hrp_str = match network {
+        Network::BitcoinMainnet => "bc",
+        Network::BitcoinTestnet => "tb",
+        _ => {
+            return Err(DescriptorError::AddressError(
+                "Unsupported network for SegWit address".into(),
+            ))
+        }
+    };
+
+    let hrp = Hrp::parse(hrp_str).map_err(|e| DescriptorError::AddressError(e.to_string()))?;
+    segwit::encode(hrp, version, program).map_err(|e| DescriptorError::AddressError(e.to_string()))
+}
+
 /// Base58check encode
 fn base58check_encode(version: u8, data: &[u8]) -> String {
     use sha2::{Digest, Sha256};
@@ -158,78 +128,12 @@ fn base58check_encode(version: u8, data: &[u8]) -> String {
     payload.push(version);
     payload.extend_from_slice(data);
 
-    // Double SHA256 for checksum
     let hash1 = Sha256::digest(&payload);
     let hash2 = Sha256::digest(hash1);
 
     payload.extend_from_slice(&hash2[..4]);
 
     bs58::encode(payload).into_string()
-}
-
-/// Bech32 encode (for SegWit v0)
-fn bech32_encode(hrp: &str, version: u8, program: &[u8]) -> Result<String, String> {
-    use bech32::{Bech32, Hrp};
-
-    let hrp = Hrp::parse(hrp).map_err(|e| e.to_string())?;
-
-    // Convert to 5-bit groups
-    let mut data = Vec::with_capacity(1 + program.len() * 8 / 5 + 1);
-    data.push(version);
-
-    // Convert 8-bit to 5-bit
-    let converted = convert_bits(program, 8, 5, true).map_err(|e| e.to_string())?;
-    data.extend(converted);
-
-    bech32::encode::<Bech32>(hrp, &data).map_err(|e| e.to_string())
-}
-
-/// Bech32m encode (for SegWit v1+)
-fn bech32m_encode(hrp: &str, version: u8, program: &[u8]) -> Result<String, String> {
-    use bech32::{Bech32m, Hrp};
-
-    let hrp = Hrp::parse(hrp).map_err(|e| e.to_string())?;
-
-    // Convert to 5-bit groups
-    let mut data = Vec::with_capacity(1 + program.len() * 8 / 5 + 1);
-    data.push(version);
-
-    // Convert 8-bit to 5-bit
-    let converted = convert_bits(program, 8, 5, true).map_err(|e| e.to_string())?;
-    data.extend(converted);
-
-    bech32::encode::<Bech32m>(hrp, &data).map_err(|e| e.to_string())
-}
-
-/// Convert between bit sizes
-fn convert_bits(data: &[u8], from_bits: u32, to_bits: u32, pad: bool) -> Result<Vec<u8>, String> {
-    let mut acc: u32 = 0;
-    let mut bits: u32 = 0;
-    let mut ret = Vec::new();
-    let maxv: u32 = (1 << to_bits) - 1;
-
-    for &value in data {
-        let value = value as u32;
-        if (value >> from_bits) != 0 {
-            return Err("Invalid value".into());
-        }
-        acc = (acc << from_bits) | value;
-        bits += from_bits;
-        while bits >= to_bits {
-            bits -= to_bits;
-            ret.push(((acc >> bits) & maxv) as u8);
-        }
-    }
-
-    if pad {
-        if bits > 0 {
-            ret.push(((acc << (to_bits - bits)) & maxv) as u8);
-        }
-    } else if bits >= from_bits || ((acc << (to_bits - bits)) & maxv) != 0 {
-        return Err("Invalid padding".into());
-    }
-
-    Ok(ret)
 }
 
 #[cfg(test)]
@@ -243,8 +147,6 @@ mod tests {
         let descriptor = Descriptor::parse(desc).unwrap();
 
         let address = derive_address(&descriptor, Network::BitcoinMainnet, 0).unwrap();
-
-        // Should be a P2PKH address starting with 1
         assert!(address.starts_with('1'));
     }
 
@@ -254,9 +156,8 @@ mod tests {
         let descriptor = Descriptor::parse(desc).unwrap();
 
         let address = derive_address(&descriptor, Network::BitcoinMainnet, 0).unwrap();
-
-        // Should be a bech32 address starting with bc1q
         assert!(address.starts_with("bc1q"));
+        assert_eq!(address.len(), 42);
     }
 
     #[test]
@@ -265,8 +166,6 @@ mod tests {
         let descriptor = Descriptor::parse(desc).unwrap();
 
         let address = derive_address(&descriptor, Network::BitcoinMainnet, 0).unwrap();
-
-        // Should be a P2SH address starting with 3
         assert!(address.starts_with('3'));
     }
 
@@ -276,11 +175,8 @@ mod tests {
         let descriptor = Descriptor::parse(desc).unwrap();
 
         let address = derive_address(&descriptor, Network::BitcoinMainnet, 0).unwrap();
-
-        // Should be a bech32m address starting with bc1p
-        // Note: The address may not start with bc1p if the x-only key derivation
-        // produces a different result. Just check it's a valid bech32m address.
-        assert!(address.starts_with("bc1p") || address.starts_with("bc1"));
+        assert!(address.starts_with("bc1p"));
+        assert_eq!(address.len(), 62);
     }
 
     #[test]
@@ -291,8 +187,9 @@ mod tests {
         let addresses = derive_addresses(&descriptor, Network::BitcoinMainnet, 0, 5).unwrap();
 
         assert_eq!(addresses.len(), 5);
-        // All should be unique
         for i in 0..addresses.len() {
+            assert!(addresses[i].starts_with("bc1q"));
+            assert_eq!(addresses[i].len(), 42);
             for j in i + 1..addresses.len() {
                 assert_ne!(addresses[i], addresses[j]);
             }

@@ -59,4 +59,24 @@ pub enum MultisigError {
     /// Address generation failed
     #[error("Address generation failed: {0}")]
     AddressFailed(String),
+
+    /// Coordinator protocol error
+    #[error("Coordinator error: {0}")]
+    CoordinatorError(String),
+
+    /// Invalid session state transition
+    #[error("Invalid session state: expected {expected}, got {actual}")]
+    InvalidSessionState { expected: String, actual: String },
+
+    /// Signing session has expired
+    #[error("Signing session expired")]
+    SessionExpired,
+
+    /// Signing session was aborted
+    #[error("Signing session aborted: {0}")]
+    SessionAborted(String),
+
+    /// Malicious or invalid contribution from a specific signer (blame attribution)
+    #[error("Malicious or invalid contribution from signer {signer_id}: {reason}")]
+    MaliciousSigner { signer_id: u32, reason: String },
 }

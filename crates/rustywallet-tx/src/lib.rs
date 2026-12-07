@@ -81,7 +81,7 @@
 //! let share = sign_frost(&tx, 0, &prevouts, &key_package, &mut nonces, &commitments)?;
 //!
 //! // Aggregate threshold signatures
-//! finalize_frost(&mut tx, 0, &commitments, &shares, &public_key_package, sighash_type)?;
+//! finalize_frost(&mut tx, 0, &prevouts, &commitments, &shares, &public_key_package, sighash_type)?;
 //! ```
 //!
 //! ## Silent Payments
@@ -125,8 +125,8 @@ pub use fee::{calculate_fee, estimate_fee, estimate_vsize, is_dust};
 pub use frost::{finalize_frost, get_frost_sighash, sign_frost};
 pub use musig2::{create_musig2_session, finalize_musig2, sign_musig2};
 pub use rbf::{
-    bump_fee, create_replacement, disable_rbf, enable_rbf, is_rbf_enabled,
-    sequence as rbf_sequence, RbfBuilder,
+    bump_fee, create_replacement, create_replacement_with_fee, disable_rbf, enable_rbf,
+    is_rbf_enabled, sequence as rbf_sequence, RbfBuilder,
 };
 pub use script::{
     build_p2pkh_script, build_p2tr_script, build_p2wpkh_script, hash160, is_p2pkh, is_p2tr,
@@ -136,8 +136,9 @@ pub use sighash::{sighash_legacy, sighash_segwit, sighash_type};
 pub use signing::{sign_all, sign_p2pkh, sign_p2wpkh};
 pub use silent_payment::create_silent_payment_outputs;
 pub use taproot::{
-    extract_p2tr_pubkey, is_p2tr_script, sign_all_p2tr, sign_p2tr_key_path,
-    sign_p2tr_key_path_with_sighash,
+    compute_script_path_sighash, extract_p2tr_pubkey, is_p2tr_script, sign_all_p2tr,
+    sign_p2tr_key_path, sign_p2tr_key_path_with_sighash, sign_p2tr_script_path,
+    sign_p2tr_script_path_with_sighash,
 };
 pub use types::{Transaction, TxInput, TxOutput, Utxo};
 

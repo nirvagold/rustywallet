@@ -5,6 +5,7 @@
 use crate::checksum::{add_checksum, strip_checksum, verify_checksum};
 use crate::error::DescriptorError;
 use crate::key::{parse_key, DescriptorKey};
+use crate::taproot::{parse_tap_tree, TapDescriptorTree};
 use std::fmt;
 use std::str::FromStr;
 
@@ -28,6 +29,14 @@ pub enum Descriptor {
 
     /// tr(KEY) - Pay to Taproot (key path only)
     Tr(DescriptorKey),
+
+    /// tr(KEY,{TREE}) - Pay to Taproot with script tree (BIP386)
+    TrTree {
+        /// Internal key
+        internal_key: DescriptorKey,
+        /// Taproot script tree
+        script_tree: TapDescriptorTree,
+    },
 
     /// multi(k, KEY1, KEY2, ...) - k-of-n multisig
     Multi {
@@ -75,6 +84,10 @@ impl Descriptor {
     pub fn has_wildcard(&self) -> bool {
         match self {
             Self::Pk(key) | Self::Pkh(key) | Self::Wpkh(key) | Self::Tr(key) => key.has_wildcard(),
+            Self::TrTree {
+                internal_key,
+                script_tree,
+            } => internal_key.has_wildcard() || script_tree.has_wildcard(),
             Self::Sh(inner) | Self::Wsh(inner) => inner.has_wildcard(),
             Self::Multi { keys, .. } | Self::SortedMulti { keys, .. } => {
                 keys.iter().any(|k| k.has_wildcard())
@@ -90,7 +103,7 @@ impl Descriptor {
             Self::Wpkh(_) => "wpkh",
             Self::Sh(_) => "sh",
             Self::Wsh(_) => "wsh",
-            Self::Tr(_) => "tr",
+            Self::Tr(_) | Self::TrTree { .. } => "tr",
             Self::Multi { .. } => "multi",
             Self::SortedMulti { .. } => "sortedmulti",
         }
@@ -99,7 +112,7 @@ impl Descriptor {
     /// Check if this is a SegWit descriptor
     pub fn is_segwit(&self) -> bool {
         match self {
-            Self::Wpkh(_) | Self::Wsh(_) | Self::Tr(_) => true,
+            Self::Wpkh(_) | Self::Wsh(_) | Self::Tr(_) | Self::TrTree { .. } => true,
             Self::Sh(inner) => matches!(inner.as_ref(), Self::Wpkh(_) | Self::Wsh(_)),
             _ => false,
         }
@@ -107,7 +120,7 @@ impl Descriptor {
 
     /// Check if this is a Taproot descriptor
     pub fn is_taproot(&self) -> bool {
-        matches!(self, Self::Tr(_))
+        matches!(self, Self::Tr(_) | Self::TrTree { .. })
     }
 }
 
@@ -120,6 +133,10 @@ impl fmt::Display for Descriptor {
             Self::Sh(inner) => write!(f, "sh({})", inner),
             Self::Wsh(inner) => write!(f, "wsh({})", inner),
             Self::Tr(key) => write!(f, "tr({})", key),
+            Self::TrTree {
+                internal_key,
+                script_tree,
+            } => write!(f, "tr({},{})", internal_key, script_tree),
             Self::Multi { threshold, keys } => {
                 write!(f, "multi({}", threshold)?;
                 for key in keys {
@@ -180,9 +197,25 @@ fn parse_descriptor_inner(s: &str, pos: usize) -> Result<Descriptor, DescriptorE
             Ok(Descriptor::Wsh(Box::new(inner)))
         }
         "tr" => {
-            // For now, only support key-path (no script tree)
-            let key = parse_key(content)?;
-            Ok(Descriptor::Tr(key))
+            let parts = split_top_level(content, ',');
+            match parts.len() {
+                1 => {
+                    let key = parse_key(parts[0].trim())?;
+                    Ok(Descriptor::Tr(key))
+                }
+                2 => {
+                    let internal_key = parse_key(parts[0].trim())?;
+                    let script_tree = parse_tap_tree(parts[1].trim())?;
+                    Ok(Descriptor::TrTree {
+                        internal_key,
+                        script_tree,
+                    })
+                }
+                _ => Err(DescriptorError::parse_error(
+                    pos,
+                    "tr() expects 1 or 2 arguments",
+                )),
+            }
         }
         "multi" => parse_multi(content, false),
         "sortedmulti" => parse_multi(content, true),
@@ -210,6 +243,13 @@ fn extract_parentheses_content(s: &str, open_pos: usize) -> Result<&str, Descrip
     }
 
     let close = close_pos.ok_or_else(|| DescriptorError::parse_error(open_pos, "Unmatched '('"))?;
+
+    if close + 1 != s.len() {
+        return Err(DescriptorError::parse_error(
+            close + 1,
+            "Unexpected trailing characters after ')'",
+        ));
+    }
 
     Ok(&s[open_pos + 1..close])
 }
@@ -250,10 +290,11 @@ fn parse_multi(content: &str, sorted: bool) -> Result<Descriptor, DescriptorErro
     }
 }
 
-/// Split string by delimiter, respecting nested parentheses and brackets
+/// Split string by delimiter, respecting nested parentheses, braces, and brackets
 fn split_top_level(s: &str, delimiter: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0;
+    let mut brace_depth = 0;
     let mut bracket_depth = 0;
     let mut start = 0;
 
@@ -261,9 +302,11 @@ fn split_top_level(s: &str, delimiter: char) -> Vec<&str> {
         match c {
             '(' => depth += 1,
             ')' => depth -= 1,
+            '{' => brace_depth += 1,
+            '}' => brace_depth -= 1,
             '[' => bracket_depth += 1,
             ']' => bracket_depth -= 1,
-            c if c == delimiter && depth == 0 && bracket_depth == 0 => {
+            c if c == delimiter && depth == 0 && brace_depth == 0 && bracket_depth == 0 => {
                 parts.push(&s[start..i]);
                 start = i + 1;
             }

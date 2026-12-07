@@ -287,8 +287,11 @@ fn test_adaptor_signature() {
         aggregate_adaptor_signatures(&[partial1, partial2], &agg_nonce, &adaptor_point, &key_agg)
             .unwrap();
 
+    assert!(adaptor_sig.verify(key_agg.xonly_pubkey(), &msg).unwrap());
+
     let adaptor_sk_bytes = adaptor_sk.to_bytes();
     let final_sig = adaptor_sig.complete(&adaptor_sk_bytes).unwrap();
+    assert!(verify_signature(&final_sig, key_agg.xonly_pubkey(), &msg).unwrap());
     let extracted = adaptor_sig.extract_secret(&final_sig).unwrap();
     assert_eq!(extracted, adaptor_sk_bytes);
 }

@@ -38,14 +38,13 @@ pub fn disable_rbf(tx: &mut Transaction) {
     }
 }
 
-/// Create a replacement transaction with higher fee
+/// Create a replacement transaction with an explicit original fee (in satoshis).
 ///
-/// # Arguments
-/// * `original` - The original transaction to replace
-/// * `new_fee_rate` - New fee rate in sat/vB (must be higher than original)
-/// * `change_output_index` - Index of the change output to reduce
-pub fn create_replacement(
+/// Preferred over [`create_replacement`] whenever the exact fee of `original`
+/// (`sum(input_values) - sum(output_values)`) is known.
+pub fn create_replacement_with_fee(
     original: &Transaction,
+    current_fee: u64,
     new_fee_rate: u64,
     change_output_index: usize,
 ) -> Result<Transaction> {
@@ -58,11 +57,8 @@ pub fn create_replacement(
     }
 
     let mut replacement = original.clone();
-
-    // Calculate current and new fees
-    let current_vsize = original.vsize();
-    let current_fee = calculate_current_fee(original);
-    let new_fee = (current_vsize as u64) * new_fee_rate;
+    let current_vsize = original.vsize() as u64;
+    let new_fee = current_vsize.saturating_mul(new_fee_rate);
 
     if new_fee <= current_fee {
         return Err(TxError::RbfFeeTooLow {
@@ -72,8 +68,6 @@ pub fn create_replacement(
     }
 
     let fee_increase = new_fee - current_fee;
-
-    // Reduce change output
     if replacement.outputs[change_output_index].value < fee_increase {
         return Err(TxError::InsufficientFunds {
             needed: fee_increase,
@@ -83,20 +77,30 @@ pub fn create_replacement(
 
     replacement.outputs[change_output_index].value -= fee_increase;
 
-    // Decrement sequence numbers to signal replacement
     for input in &mut replacement.inputs {
         if input.sequence > 0 {
             input.sequence -= 1;
         }
-    }
-
-    // Clear signatures (need to re-sign)
-    for input in &mut replacement.inputs {
         input.script_sig.clear();
         input.witness.clear();
     }
 
     Ok(replacement)
+}
+
+/// Create a replacement transaction with higher fee
+///
+/// # Arguments
+/// * `original` - The original transaction to replace
+/// * `new_fee_rate` - New fee rate in sat/vB (must be higher than original)
+/// * `change_output_index` - Index of the change output to reduce
+pub fn create_replacement(
+    original: &Transaction,
+    new_fee_rate: u64,
+    change_output_index: usize,
+) -> Result<Transaction> {
+    let current_fee = calculate_current_fee(original);
+    create_replacement_with_fee(original, current_fee, new_fee_rate, change_output_index)
 }
 
 /// Bump fee by a specific amount

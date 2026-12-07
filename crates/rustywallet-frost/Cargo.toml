@@ -2,10 +2,11 @@
 name = "rustywallet-frost"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 authors = ["Rustywallet Contributors"]
 description = "FROST threshold signatures for rustywallet"
 license = "MIT"
-repository = "https://github.com/rustywallet/rustywallet"
+repository.workspace = true
 documentation = "https://docs.rs/rustywallet-frost"
 keywords = ["bitcoin", "frost", "threshold", "signature", "schnorr"]
 categories = ["cryptography", "authentication"]
@@ -17,7 +18,7 @@ rand = "0.8"
 sha2 = "0.10"
 hex = "0.4"
 thiserror = "2"
-zeroize = { version = "1.7", features = ["derive"] }
+zeroize = { workspace = true }
 
 [dev-dependencies]
 proptest = "1.4"

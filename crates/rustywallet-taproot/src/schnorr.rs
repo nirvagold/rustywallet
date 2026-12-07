@@ -4,7 +4,7 @@
 
 use crate::error::TaprootError;
 use crate::xonly::XOnlyPublicKey;
-use secp256k1::{Message, Secp256k1, SecretKey};
+use secp256k1::{Message, SecretKey, SECP256K1};
 use std::fmt;
 
 /// 64-byte Schnorr signature (BIP340)
@@ -16,15 +16,15 @@ pub struct SchnorrSignature {
 impl SchnorrSignature {
     /// Sign a 32-byte message with a private key
     pub fn sign(message: &[u8; 32], secret_key: &[u8; 32]) -> Result<Self, TaprootError> {
-        let secp = Secp256k1::new();
-
-        let sk = SecretKey::from_slice(secret_key)
+        let mut sk = SecretKey::from_slice(secret_key)
             .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
 
-        let keypair = secp256k1::Keypair::from_secret_key(&secp, &sk);
+        let mut keypair = secp256k1::Keypair::from_secret_key(SECP256K1, &sk);
+        sk.non_secure_erase();
         let msg = Message::from_digest(*message);
 
-        let sig = secp.sign_schnorr(&msg, &keypair);
+        let sig = SECP256K1.sign_schnorr(&msg, &keypair);
+        keypair.non_secure_erase();
 
         Ok(Self { inner: sig })
     }
@@ -35,25 +35,25 @@ impl SchnorrSignature {
         secret_key: &[u8; 32],
         aux_rand: &[u8; 32],
     ) -> Result<Self, TaprootError> {
-        let secp = Secp256k1::new();
-
-        let sk = SecretKey::from_slice(secret_key)
+        let mut sk = SecretKey::from_slice(secret_key)
             .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
 
-        let keypair = secp256k1::Keypair::from_secret_key(&secp, &sk);
+        let mut keypair = secp256k1::Keypair::from_secret_key(SECP256K1, &sk);
+        sk.non_secure_erase();
         let msg = Message::from_digest(*message);
 
-        let sig = secp.sign_schnorr_with_aux_rand(&msg, &keypair, aux_rand);
+        let sig = SECP256K1.sign_schnorr_with_aux_rand(&msg, &keypair, aux_rand);
+        keypair.non_secure_erase();
 
         Ok(Self { inner: sig })
     }
 
     /// Verify signature against a public key
     pub fn verify(&self, message: &[u8; 32], pubkey: &XOnlyPublicKey) -> bool {
-        let secp = Secp256k1::new();
         let msg = Message::from_digest(*message);
 
-        secp.verify_schnorr(&self.inner, &msg, pubkey.inner())
+        SECP256K1
+            .verify_schnorr(&self.inner, &msg, pubkey.inner())
             .is_ok()
     }
 
@@ -111,14 +111,13 @@ mod tests {
     use super::*;
 
     fn get_test_keypair() -> ([u8; 32], XOnlyPublicKey) {
-        let secp = Secp256k1::new();
         let secret = [
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x01,
         ];
         let sk = SecretKey::from_slice(&secret).unwrap();
-        let pk = sk.public_key(&secp);
+        let pk = sk.public_key(SECP256K1);
         let (xonly, _) = pk.x_only_public_key();
         (secret, XOnlyPublicKey::from_inner(xonly))
     }

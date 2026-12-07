@@ -3,7 +3,7 @@
 use crate::address::MultisigWallet;
 use crate::error::{MultisigError, Result};
 use rustywallet_keys::prelude::PrivateKey;
-use secp256k1::{Message, Secp256k1, SecretKey};
+use secp256k1::{ecdsa::Signature as EcdsaSignature, Message, PublicKey, SecretKey, SECP256K1};
 use sha2::{Digest, Sha256};
 
 /// Sighash types.
@@ -44,12 +44,12 @@ pub fn sign_p2sh_multisig(
         .key_index(&pubkey)
         .ok_or_else(|| MultisigError::InvalidPublicKey("Key not in multisig".to_string()))?;
 
-    // Sign
-    let secp = Secp256k1::new();
-    let secret_key = SecretKey::from_slice(&private_key.to_bytes())
+    // Sign using the global secp256k1 context and erase temporary secret key
+    let mut secret_key = SecretKey::from_slice(&private_key.to_bytes())
         .map_err(|e| MultisigError::SigningFailed(e.to_string()))?;
     let message = Message::from_digest(*sighash);
-    let signature = secp.sign_ecdsa(&message, &secret_key);
+    let signature = SECP256K1.sign_ecdsa(&message, &secret_key);
+    secret_key.non_secure_erase();
 
     // Serialize signature + sighash type
     let mut sig_bytes = signature.serialize_der().to_vec();
@@ -60,6 +60,29 @@ pub fn sign_p2sh_multisig(
         signature: sig_bytes,
         key_index,
     })
+}
+
+/// Verify an ECDSA partial signature against a sighash and its claimed public key.
+///
+/// Expects `partial.signature` to be DER-encoded with a trailing 1-byte sighash flag.
+pub fn verify_partial_signature(sighash: &[u8; 32], partial: &PartialSignature) -> bool {
+    if partial.signature.len() < 2 {
+        return false;
+    }
+    let der = &partial.signature[..partial.signature.len() - 1];
+    verify_der_ecdsa(sighash, &partial.pubkey, der)
+}
+
+/// Verify a raw DER-encoded ECDSA signature (without trailing sighash byte) against a compressed pubkey.
+pub(crate) fn verify_der_ecdsa(sighash: &[u8; 32], pubkey: &[u8; 33], der_sig: &[u8]) -> bool {
+    let Ok(pk) = PublicKey::from_slice(pubkey) else {
+        return false;
+    };
+    let Ok(sig) = EcdsaSignature::from_der(der_sig) else {
+        return false;
+    };
+    let msg = Message::from_digest(*sighash);
+    SECP256K1.verify_ecdsa(&msg, &sig, &pk).is_ok()
 }
 
 /// Sign a P2WSH multisig input (BIP143 sighash).
@@ -77,15 +100,261 @@ pub fn sign_p2wsh_multisig(
     sign_p2sh_multisig(sighash, private_key, wallet)
 }
 
-/// Compute legacy sighash for P2SH multisig.
+/// Compute Bitcoin legacy sighash for a P2SH multisig input with full validation.
+///
+/// Parses the serialized transaction (`tx_bytes`, legacy or segwit format),
+/// substitutes `redeem_script` as the `scriptCode` for `input_index`, applies
+/// standard `SIGHASH_ALL`/`NONE`/`SINGLE`/`ANYONECANPAY` rules, appends the
+/// 4-byte little-endian `sighash_flag`, and returns `double_sha256`.
+pub fn try_compute_p2sh_sighash(
+    tx_bytes: &[u8],
+    input_index: usize,
+    redeem_script: &[u8],
+    sighash_flag: u32,
+) -> Result<[u8; 32]> {
+    let parsed = parse_raw_tx(tx_bytes)?;
+    if input_index >= parsed.inputs.len() {
+        return Err(MultisigError::SigningFailed(format!(
+            "Input index {} out of bounds (tx has {} inputs)",
+            input_index,
+            parsed.inputs.len()
+        )));
+    }
+
+    let base_type = sighash_flag & 0x1f;
+    let anyone_can_pay = (sighash_flag & sighash_type::ANYONECANPAY) != 0;
+
+    // Bitcoin consensus quirk: SIGHASH_SINGLE with input_index >= outputs.len() hashes to 0x0100..00
+    if base_type == sighash_type::SINGLE && input_index >= parsed.outputs.len() {
+        let mut one = [0u8; 32];
+        one[0] = 1;
+        return Ok(one);
+    }
+
+    let mut preimage = Vec::with_capacity(tx_bytes.len() + redeem_script.len() + 16);
+    preimage.extend_from_slice(&parsed.version);
+
+    // Serialize inputs
+    if anyone_can_pay {
+        encode_varint(&mut preimage, 1);
+        let inp = &parsed.inputs[input_index];
+        preimage.extend_from_slice(&inp.prev_txid);
+        preimage.extend_from_slice(&inp.prev_vout);
+        encode_varint(&mut preimage, redeem_script.len() as u64);
+        preimage.extend_from_slice(redeem_script);
+        preimage.extend_from_slice(&inp.sequence);
+    } else {
+        encode_varint(&mut preimage, parsed.inputs.len() as u64);
+        for (i, inp) in parsed.inputs.iter().enumerate() {
+            preimage.extend_from_slice(&inp.prev_txid);
+            preimage.extend_from_slice(&inp.prev_vout);
+            if i == input_index {
+                encode_varint(&mut preimage, redeem_script.len() as u64);
+                preimage.extend_from_slice(redeem_script);
+                preimage.extend_from_slice(&inp.sequence);
+            } else {
+                encode_varint(&mut preimage, 0);
+                if base_type == sighash_type::NONE || base_type == sighash_type::SINGLE {
+                    preimage.extend_from_slice(&0u32.to_le_bytes());
+                } else {
+                    preimage.extend_from_slice(&inp.sequence);
+                }
+            }
+        }
+    }
+
+    // Serialize outputs
+    if base_type == sighash_type::NONE {
+        encode_varint(&mut preimage, 0);
+    } else if base_type == sighash_type::SINGLE {
+        encode_varint(&mut preimage, (input_index + 1) as u64);
+        for (i, out) in parsed.outputs.iter().enumerate().take(input_index + 1) {
+            if i < input_index {
+                preimage.extend_from_slice(&u64::MAX.to_le_bytes());
+                encode_varint(&mut preimage, 0);
+            } else {
+                preimage.extend_from_slice(&out.value.to_le_bytes());
+                encode_varint(&mut preimage, out.script_pubkey.len() as u64);
+                preimage.extend_from_slice(&out.script_pubkey);
+            }
+        }
+    } else {
+        encode_varint(&mut preimage, parsed.outputs.len() as u64);
+        for out in &parsed.outputs {
+            preimage.extend_from_slice(&out.value.to_le_bytes());
+            encode_varint(&mut preimage, out.script_pubkey.len() as u64);
+            preimage.extend_from_slice(&out.script_pubkey);
+        }
+    }
+
+    preimage.extend_from_slice(&parsed.locktime);
+    preimage.extend_from_slice(&sighash_flag.to_le_bytes());
+
+    Ok(double_sha256(&preimage))
+}
+
+/// Compute legacy `SIGHASH_ALL` sighash for a P2SH multisig input.
+///
+/// Parses `tx_bytes` as a Bitcoin transaction per consensus rules. For explicit
+/// error reporting on malformed transactions or custom sighash flags, prefer
+/// [`try_compute_p2sh_sighash`].
 pub fn compute_p2sh_sighash(tx_bytes: &[u8], input_index: usize, redeem_script: &[u8]) -> [u8; 32] {
-    let mut data = Vec::new();
+    if let Ok(hash) =
+        try_compute_p2sh_sighash(tx_bytes, input_index, redeem_script, sighash_type::ALL)
+    {
+        return hash;
+    }
+
+    // Fallback for non-transaction byte payloads passed to the infallible wrapper
+    let mut data = Vec::with_capacity(tx_bytes.len() + redeem_script.len() + 8);
     data.extend_from_slice(tx_bytes);
     data.extend_from_slice(&(input_index as u32).to_le_bytes());
     data.extend_from_slice(redeem_script);
     data.extend_from_slice(&sighash_type::ALL.to_le_bytes());
-
     double_sha256(&data)
+}
+
+struct ParsedTxInput {
+    prev_txid: [u8; 32],
+    prev_vout: [u8; 4],
+    sequence: [u8; 4],
+}
+
+struct ParsedTxOutput {
+    value: u64,
+    script_pubkey: Vec<u8>,
+}
+
+struct ParsedTx {
+    version: [u8; 4],
+    inputs: Vec<ParsedTxInput>,
+    outputs: Vec<ParsedTxOutput>,
+    locktime: [u8; 4],
+}
+
+fn read_bytes<'a>(data: &'a [u8], pos: &mut usize, len: usize) -> Result<&'a [u8]> {
+    let end = pos
+        .checked_add(len)
+        .ok_or_else(|| MultisigError::SigningFailed("Transaction offset overflow".to_string()))?;
+    let slice = data.get(*pos..end).ok_or_else(|| {
+        MultisigError::SigningFailed("Unexpected end of transaction bytes".to_string())
+    })?;
+    *pos = end;
+    Ok(slice)
+}
+
+fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64> {
+    let first = *read_bytes(data, pos, 1)?
+        .first()
+        .ok_or_else(|| MultisigError::SigningFailed("Missing varint byte".to_string()))?;
+    match first {
+        0..=0xfc => Ok(first as u64),
+        0xfd => {
+            let b = read_bytes(data, pos, 2)?;
+            Ok(u16::from_le_bytes([b[0], b[1]]) as u64)
+        }
+        0xfe => {
+            let b = read_bytes(data, pos, 4)?;
+            Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64)
+        }
+        0xff => {
+            let b = read_bytes(data, pos, 8)?;
+            Ok(u64::from_le_bytes([
+                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+            ]))
+        }
+    }
+}
+
+fn parse_raw_tx(data: &[u8]) -> Result<ParsedTx> {
+    let mut pos = 0usize;
+    let version: [u8; 4] = read_bytes(data, &mut pos, 4)?
+        .try_into()
+        .map_err(|_| MultisigError::SigningFailed("Invalid tx version".to_string()))?;
+
+    // Detect BIP144 witness marker + flag
+    let has_witness = data.get(pos) == Some(&0x00) && data.get(pos + 1) == Some(&0x01);
+    if has_witness {
+        pos += 2;
+    }
+
+    let in_count = usize::try_from(read_varint(data, &mut pos)?)
+        .map_err(|_| MultisigError::SigningFailed("Input count overflow".to_string()))?;
+    let mut inputs = Vec::with_capacity(in_count.min(1024));
+    for _ in 0..in_count {
+        let prev_txid: [u8; 32] = read_bytes(data, &mut pos, 32)?
+            .try_into()
+            .map_err(|_| MultisigError::SigningFailed("Invalid prev_txid".to_string()))?;
+        let prev_vout: [u8; 4] = read_bytes(data, &mut pos, 4)?
+            .try_into()
+            .map_err(|_| MultisigError::SigningFailed("Invalid prev_vout".to_string()))?;
+        let script_len = usize::try_from(read_varint(data, &mut pos)?)
+            .map_err(|_| MultisigError::SigningFailed("scriptSig length overflow".to_string()))?;
+        let _ = read_bytes(data, &mut pos, script_len)?;
+        let sequence: [u8; 4] = read_bytes(data, &mut pos, 4)?
+            .try_into()
+            .map_err(|_| MultisigError::SigningFailed("Invalid sequence".to_string()))?;
+        inputs.push(ParsedTxInput {
+            prev_txid,
+            prev_vout,
+            sequence,
+        });
+    }
+
+    let out_count = usize::try_from(read_varint(data, &mut pos)?)
+        .map_err(|_| MultisigError::SigningFailed("Output count overflow".to_string()))?;
+    let mut outputs = Vec::with_capacity(out_count.min(1024));
+    for _ in 0..out_count {
+        let val_bytes = read_bytes(data, &mut pos, 8)?;
+        let value = u64::from_le_bytes([
+            val_bytes[0],
+            val_bytes[1],
+            val_bytes[2],
+            val_bytes[3],
+            val_bytes[4],
+            val_bytes[5],
+            val_bytes[6],
+            val_bytes[7],
+        ]);
+        let spk_len = usize::try_from(read_varint(data, &mut pos)?).map_err(|_| {
+            MultisigError::SigningFailed("scriptPubKey length overflow".to_string())
+        })?;
+        let script_pubkey = read_bytes(data, &mut pos, spk_len)?.to_vec();
+        outputs.push(ParsedTxOutput {
+            value,
+            script_pubkey,
+        });
+    }
+
+    if has_witness {
+        for _ in 0..in_count {
+            let item_count = usize::try_from(read_varint(data, &mut pos)?)
+                .map_err(|_| MultisigError::SigningFailed("Witness count overflow".to_string()))?;
+            for _ in 0..item_count {
+                let item_len = usize::try_from(read_varint(data, &mut pos)?).map_err(|_| {
+                    MultisigError::SigningFailed("Witness item length overflow".to_string())
+                })?;
+                let _ = read_bytes(data, &mut pos, item_len)?;
+            }
+        }
+    }
+
+    let locktime: [u8; 4] = read_bytes(data, &mut pos, 4)?
+        .try_into()
+        .map_err(|_| MultisigError::SigningFailed("Invalid locktime".to_string()))?;
+
+    if pos != data.len() {
+        return Err(MultisigError::SigningFailed(
+            "Trailing bytes after raw transaction".to_string(),
+        ));
+    }
+
+    Ok(ParsedTx {
+        version,
+        inputs,
+        outputs,
+        locktime,
+    })
 }
 
 /// Parameters for BIP143 sighash computation.

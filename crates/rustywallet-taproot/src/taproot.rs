@@ -99,11 +99,6 @@ impl TaprootOutput {
         let hrp =
             Hrp::parse(network.hrp()).map_err(|e| TaprootError::InvalidScript(e.to_string()))?;
 
-        // Witness version 1 + 32-byte key
-        let mut data = Vec::with_capacity(33);
-        data.push(1); // witness version
-        data.extend_from_slice(&self.output_key.serialize());
-
         bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, &self.output_key.serialize())
             .map_err(|e| TaprootError::InvalidScript(e.to_string()))
     }

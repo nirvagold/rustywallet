@@ -98,7 +98,9 @@ pub mod taproot;
 
 // Re-exports
 pub use address::{derive_address, derive_addresses};
-pub use checksum::{add_checksum, compute_checksum, strip_checksum, verify_checksum};
+pub use checksum::{
+    add_checksum, compute_checksum, strip_checksum, try_compute_checksum, verify_checksum,
+};
 pub use descriptor::Descriptor;
 pub use error::DescriptorError;
 pub use key::{parse_key, DescriptorKey, KeyOrigin, Wildcard};

@@ -4,19 +4,26 @@
 //! from an HD seed.
 
 use crate::error::LightningError;
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use secp256k1::{PublicKey, SecretKey, SECP256K1};
 use sha2::{Digest, Sha256};
 use std::fmt;
+use zeroize::Zeroize;
 
 /// Lightning node identity derived from an HD seed.
 ///
 /// The node identity includes the node's public key (node ID) and
-/// the secret key used for signing.
+/// the secret key used for signing. The secret key is erased on drop.
 pub struct NodeIdentity {
     /// Node secret key
     secret_key: SecretKey,
     /// Node public key (node ID)
     public_key: PublicKey,
+}
+
+impl Drop for NodeIdentity {
+    fn drop(&mut self) {
+        self.secret_key.non_secure_erase();
+    }
 }
 
 impl NodeIdentity {
@@ -36,12 +43,13 @@ impl NodeIdentity {
         let mut hasher = Sha256::new();
         hasher.update(seed);
         hasher.update(b"lightning-node-key");
-        let result = hasher.finalize();
+        let mut key_bytes: [u8; 32] = hasher.finalize().into();
 
-        let secp = Secp256k1::new();
-        let secret_key = SecretKey::from_slice(&result)
-            .map_err(|e| LightningError::KeyDerivationError(e.to_string()))?;
-        let public_key = PublicKey::from_secret_key(&secp, &secret_key);
+        let secret_key = SecretKey::from_slice(&key_bytes)
+            .map_err(|e| LightningError::KeyDerivationError(e.to_string()));
+        key_bytes.zeroize();
+        let secret_key = secret_key?;
+        let public_key = PublicKey::from_secret_key(SECP256K1, &secret_key);
 
         Ok(Self {
             secret_key,
@@ -51,8 +59,7 @@ impl NodeIdentity {
 
     /// Create from an existing secret key.
     pub fn from_secret_key(secret_key: SecretKey) -> Self {
-        let secp = Secp256k1::new();
-        let public_key = PublicKey::from_secret_key(&secp, &secret_key);
+        let public_key = PublicKey::from_secret_key(SECP256K1, &secret_key);
         Self {
             secret_key,
             public_key,
@@ -78,8 +85,6 @@ impl NodeIdentity {
     pub fn sign(&self, message: &[u8]) -> Result<[u8; 64], LightningError> {
         use secp256k1::Message;
 
-        let secp = Secp256k1::new();
-
         // Hash the message
         let mut hasher = Sha256::new();
         hasher.update(message);
@@ -88,7 +93,7 @@ impl NodeIdentity {
         let msg = Message::from_digest_slice(&hash)
             .map_err(|e| LightningError::SignatureError(e.to_string()))?;
 
-        let sig = secp.sign_ecdsa(&msg, &self.secret_key);
+        let sig = SECP256K1.sign_ecdsa(&msg, &self.secret_key);
         Ok(sig.serialize_compact())
     }
 }

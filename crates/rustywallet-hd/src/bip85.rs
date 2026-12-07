@@ -6,14 +6,14 @@
 //! - Hex entropy
 //! - XPRV keys
 //!
-//! Reference: https://github.com/bitcoin/bips/blob/master/bip-0085.mediawiki
+//! Reference: <https://github.com/bitcoin/bips/blob/master/bip-0085.mediawiki>
 
 use crate::error::HdError;
 use crate::extended_key::ExtendedPrivateKey;
 use crate::path::DerivationPath;
 use hmac::{Hmac, Mac};
 use sha2::Sha512;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 type HmacSha512 = Hmac<Sha512>;
 
@@ -61,7 +61,7 @@ impl Bip85 {
     /// Derive raw entropy at a given path
     ///
     /// Returns 64 bytes of entropy derived using HMAC-SHA512
-    fn derive_entropy(&self, path: &DerivationPath) -> Result<Zeroizing<[u8; 64]>, HdError> {
+    pub fn derive_entropy(&self, path: &DerivationPath) -> Result<Zeroizing<[u8; 64]>, HdError> {
         // Derive child key at path
         let child = self.master.derive_path(path)?;
 
@@ -71,13 +71,16 @@ impl Bip85 {
 
         // Use the private key as data
         let private_key = child.private_key()?;
-        mac.update(&private_key.to_bytes());
+        let mut key_bytes = private_key.to_bytes();
+        mac.update(&key_bytes);
+        key_bytes.zeroize();
 
-        let result = mac.finalize().into_bytes();
-        let mut entropy = [0u8; 64];
+        let mut result = mac.finalize().into_bytes();
+        let mut entropy = Zeroizing::new([0u8; 64]);
         entropy.copy_from_slice(&result);
+        result.zeroize();
 
-        Ok(Zeroizing::new(entropy))
+        Ok(entropy)
     }
 
     /// Derive BIP39 mnemonic entropy
@@ -109,7 +112,7 @@ impl Bip85 {
 
         // Build path: m/83696968'/39'/{language}'/{words}'/{index}'
         let path_str = format!(
-            "m/83696968'/{}'/{}'/{}'/{}",
+            "m/83696968'/{}'/{}'/{}'/{}'",
             app::BIP39,
             language,
             words,
@@ -133,15 +136,15 @@ impl Bip85 {
     /// # Returns
     /// 32 bytes of entropy for a private key
     pub fn derive_wif_entropy(&self, index: u32) -> Result<Zeroizing<[u8; 32]>, HdError> {
-        let path_str = format!("m/83696968'/{}'/{}'/0'", app::WIF, index);
+        let path_str = format!("m/83696968'/{}'/{}'", app::WIF, index);
         let path = DerivationPath::parse(&path_str)?;
 
         let entropy = self.derive_entropy(&path)?;
 
-        let mut result = [0u8; 32];
+        let mut result = Zeroizing::new([0u8; 32]);
         result.copy_from_slice(&entropy[..32]);
 
-        Ok(Zeroizing::new(result))
+        Ok(result)
     }
 
     /// Derive XPRV entropy
@@ -149,9 +152,9 @@ impl Bip85 {
     /// Path: m/83696968'/32'/{index}'
     ///
     /// # Returns
-    /// 64 bytes of entropy (can be used as seed for new master key)
+    /// 64 bytes of entropy: bytes `[0..32]` are chain code, bytes `[32..64]` are private key.
     pub fn derive_xprv_entropy(&self, index: u32) -> Result<Zeroizing<[u8; 64]>, HdError> {
-        let path_str = format!("m/83696968'/{}'/{}'/0'", app::XPRV, index);
+        let path_str = format!("m/83696968'/{}'/{}'", app::XPRV, index);
         let path = DerivationPath::parse(&path_str)?;
 
         self.derive_entropy(&path)
@@ -173,7 +176,7 @@ impl Bip85 {
             return Err(HdError::InvalidBip85ByteCount(num_bytes));
         }
 
-        let path_str = format!("m/83696968'/{}'/{}'/{}'/0'", app::HEX, num_bytes, index);
+        let path_str = format!("m/83696968'/{}'/{}'/{}'", app::HEX, num_bytes, index);
         let path = DerivationPath::parse(&path_str)?;
 
         let entropy = self.derive_entropy(&path)?;
@@ -199,16 +202,21 @@ impl Bip85 {
         self.derive_mnemonic_entropy(language::ENGLISH, words, index)
     }
 
-    /// Derive a new master key from this master key
+    /// Derive a new master key from this master key per BIP85 XPRV specification.
     ///
-    /// Creates a completely independent HD wallet from the parent.
+    /// Per BIP85: `entropy = HMAC-SHA512("bip-entropy-from-k", k)` at `m/83696968'/32'/{index}'`,
+    /// `chain_code = entropy[0..32]`, `private_key = entropy[32..64]`.
     pub fn derive_child_master(
         &self,
         index: u32,
         network: crate::network::Network,
     ) -> Result<ExtendedPrivateKey, HdError> {
         let entropy = self.derive_xprv_entropy(index)?;
-        ExtendedPrivateKey::from_seed(&*entropy, network)
+        let mut chain_code = Zeroizing::new([0u8; 32]);
+        let mut private_key = Zeroizing::new([0u8; 32]);
+        chain_code.copy_from_slice(&entropy[..32]);
+        private_key.copy_from_slice(&entropy[32..64]);
+        ExtendedPrivateKey::from_raw_parts(*private_key, *chain_code, 0, [0; 4], 0, network)
     }
 
     /// Derive password entropy (Base64)
@@ -227,12 +235,7 @@ impl Bip85 {
             return Err(HdError::InvalidBip85ByteCount(pwd_len));
         }
 
-        let path_str = format!(
-            "m/83696968'/{}'/{}'/{}'/0'",
-            app::PWD_BASE64,
-            pwd_len,
-            index
-        );
+        let path_str = format!("m/83696968'/{}'/{}'/{}'", app::PWD_BASE64, pwd_len, index);
         let path = DerivationPath::parse(&path_str)?;
 
         let entropy = self.derive_entropy(&path)?;

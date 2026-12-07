@@ -1,12 +1,45 @@
-//! Silent Payment output creation for senders.
+//! Silent Payment output creation for senders (BIP352).
 
 use crate::address::SilentPaymentAddress;
 use crate::error::{Result, SilentPaymentError};
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use secp256k1::{PublicKey, SecretKey, SECP256K1};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+/// BIP352 inputs tag.
+pub(crate) const INPUTS_TAG: &[u8] = b"BIP0352/Inputs";
 
 /// BIP352 shared secret tag.
-const SHARED_SECRET_TAG: &[u8] = b"BIP0352/SharedSecret";
+pub(crate) const SHARED_SECRET_TAG: &[u8] = b"BIP0352/SharedSecret";
+
+/// Input signing key with Taproot parity handling metadata per BIP352.
+#[derive(Clone, ZeroizeOnDrop)]
+pub struct InputKey {
+    /// 32-byte input private key
+    pub secret_key: [u8; 32],
+    /// If `true` (P2TR key-path input), negate `secret_key` when its public key has odd Y per BIP352
+    #[zeroize(skip)]
+    pub is_taproot: bool,
+}
+
+impl InputKey {
+    /// Standard (P2WPKH / P2PKH / P2SH-P2WPKH) input private key.
+    pub fn standard(secret_key: [u8; 32]) -> Self {
+        Self {
+            secret_key,
+            is_taproot: false,
+        }
+    }
+
+    /// Taproot (P2TR) input private key (even-Y normalized per BIP352).
+    pub fn taproot(secret_key: [u8; 32]) -> Self {
+        Self {
+            secret_key,
+            is_taproot: true,
+        }
+    }
+}
 
 /// Output for a Silent Payment recipient.
 #[derive(Debug, Clone)]
@@ -15,138 +48,142 @@ pub struct SilentPaymentOutput {
     pub output_pubkey: [u8; 32],
     /// Recipient address (for reference)
     pub recipient: SilentPaymentAddress,
-    /// Output index within this recipient's outputs
+    /// Output counter `k` within this recipient's `B_scan` group
     pub output_index: u32,
 }
 
-/// Create Silent Payment outputs for recipients.
+/// Compute a BIP340/BIP352 tagged hash: `SHA256(SHA256(tag) || SHA256(tag) || data)`.
+pub(crate) fn tagged_hash(tag: &[u8], data: &[u8]) -> [u8; 32] {
+    let tag_hash = Sha256::digest(tag);
+    let mut hasher = Sha256::new();
+    hasher.update(tag_hash);
+    hasher.update(tag_hash);
+    hasher.update(data);
+    hasher.finalize().into()
+}
+
+/// Find the lexicographically smallest serialized 36-byte outpoint (`txid_bytes || vout_le`)
+/// per BIP352.
+pub(crate) fn smallest_outpoint_bytes(outpoints: &[([u8; 32], u32)]) -> Result<[u8; 36]> {
+    if outpoints.is_empty() {
+        return Err(SilentPaymentError::NoInputs);
+    }
+
+    let mut best: Option<[u8; 36]> = None;
+    for &(txid, vout) in outpoints {
+        let mut buf = [0u8; 36];
+        buf[..32].copy_from_slice(&txid);
+        buf[32..36].copy_from_slice(&vout.to_le_bytes());
+        best = match best {
+            None => Some(buf),
+            Some(cur) if buf < cur => Some(buf),
+            Some(cur) => Some(cur),
+        };
+    }
+
+    best.ok_or(SilentPaymentError::NoInputs)
+}
+
+/// Compute BIP352 input hash: `tagged_hash("BIP0352/Inputs", smallest_outpoint_36 || A_sum)`.
+pub(crate) fn compute_input_hash_from_a_sum(
+    outpoints: &[([u8; 32], u32)],
+    a_sum: &[u8; 33],
+) -> Result<[u8; 32]> {
+    let smallest = smallest_outpoint_bytes(outpoints)?;
+    let mut data = [0u8; 69];
+    data[..36].copy_from_slice(&smallest);
+    data[36..69].copy_from_slice(a_sum);
+    Ok(tagged_hash(INPUTS_TAG, &data))
+}
+
+/// Compute BIP352 output tweak: `tagged_hash("BIP0352/SharedSecret", serP(ecdh_shared_secret) || ser32(k))`.
+pub(crate) fn compute_output_tweak(shared_secret: &[u8; 33], k: u32) -> [u8; 32] {
+    let mut data = [0u8; 37];
+    data[..33].copy_from_slice(shared_secret);
+    data[33..37].copy_from_slice(&k.to_be_bytes());
+    tagged_hash(SHARED_SECRET_TAG, &data)
+}
+
+/// Create Silent Payment outputs for recipients per BIP352.
 ///
-/// # Arguments
-/// * `sender_privkeys` - Private keys of all inputs being spent
-/// * `outpoints` - (txid, vout) pairs for all inputs
-/// * `recipients` - Silent Payment addresses to pay
-///
-/// # Returns
-/// Vector of outputs, one per recipient
+/// Recipients sharing the same `B_scan` are automatically grouped and assigned
+/// incrementing output counters `k = 0, 1, 2, ...` per BIP352.
 pub fn create_outputs(
     sender_privkeys: &[[u8; 32]],
     outpoints: &[([u8; 32], u32)],
     recipients: &[SilentPaymentAddress],
 ) -> Result<Vec<SilentPaymentOutput>> {
-    if sender_privkeys.is_empty() {
+    let inputs: Vec<InputKey> = sender_privkeys
+        .iter()
+        .map(|&sk| InputKey::standard(sk))
+        .collect();
+    create_outputs_with_inputs(&inputs, outpoints, recipients)
+}
+
+/// Create Silent Payment outputs with explicit per-input Taproot parity normalization per BIP352.
+pub fn create_outputs_with_inputs(
+    sender_inputs: &[InputKey],
+    outpoints: &[([u8; 32], u32)],
+    recipients: &[SilentPaymentAddress],
+) -> Result<Vec<SilentPaymentOutput>> {
+    if sender_inputs.is_empty() || outpoints.is_empty() {
         return Err(SilentPaymentError::NoInputs);
     }
     if recipients.is_empty() {
         return Err(SilentPaymentError::NoRecipients);
     }
 
-    let secp = Secp256k1::new();
+    // Step 1: Sum input private keys (normalizing Taproot keys to even Y) -> a_sum & A_sum
+    let (mut a_sum, a_sum_pk) = sum_input_keys(sender_inputs)?;
 
-    // Step 1: Compute sum of input private keys
-    let a_sum = sum_private_keys(sender_privkeys)?;
+    // Step 2: input_hash = tagged_hash("BIP0352/Inputs", smallest_outpoint || A_sum)
+    let input_hash = compute_input_hash_from_a_sum(outpoints, &a_sum_pk.serialize())?;
 
-    // Step 2: Compute input hash
-    let input_hash = compute_input_hash(outpoints, sender_privkeys)?;
-
-    // Step 3: Compute a_sum * input_hash
-    let a_sum_sk = SecretKey::from_slice(&a_sum)
+    // Step 3: tweaked_scalar = input_hash * a_sum mod n
+    let mut a_sum_sk = SecretKey::from_slice(&a_sum)
         .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-    let input_hash_sk = SecretKey::from_slice(&input_hash)
+    a_sum.zeroize();
+    let mut input_hash_sk = SecretKey::from_slice(&input_hash)
         .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-    let tweaked = a_sum_sk
+    let mut tweaked = a_sum_sk
         .mul_tweak(&input_hash_sk.into())
         .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
+    a_sum_sk.non_secure_erase();
+    input_hash_sk.non_secure_erase();
 
     let mut outputs = Vec::with_capacity(recipients.len());
+    // Group recipients by B_scan: track (shared_secret_point, next_k)
+    let mut scan_groups: HashMap<[u8; 33], ([u8; 33], u32)> = HashMap::new();
 
-    // Step 4: For each recipient, compute output
     for recipient in recipients {
-        let b_scan = PublicKey::from_slice(recipient.scan_pubkey())
-            .map_err(|e| SilentPaymentError::InvalidPublicKey(e.to_string()))?;
+        let scan_bytes = *recipient.scan_pubkey();
+        let (shared_secret_bytes, k) = if let Some(entry) = scan_groups.get_mut(&scan_bytes) {
+            let k = entry.1;
+            entry.1 += 1;
+            (entry.0, k)
+        } else {
+            let b_scan = PublicKey::from_slice(&scan_bytes)
+                .map_err(|e| SilentPaymentError::InvalidPublicKey(e.to_string()))?;
+            let shared_secret_point = b_scan
+                .mul_tweak(SECP256K1, &tweaked.into())
+                .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
+            let ss_bytes = shared_secret_point.serialize();
+            scan_groups.insert(scan_bytes, (ss_bytes, 1));
+            (ss_bytes, 0)
+        };
 
-        // Compute shared secret: ECDH(a_sum * input_hash, B_scan)
-        let shared_secret_point = b_scan
-            .mul_tweak(&secp, &tweaked.into())
-            .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
+        let t_k = compute_output_tweak(&shared_secret_bytes, k);
 
-        // Hash the shared secret
-        let t_k = compute_output_tweak(&shared_secret_point.serialize(), 0);
-
-        // Compute output key: P = B_spend + t_k * G
         let b_spend = PublicKey::from_slice(recipient.spend_pubkey())
             .map_err(|e| SilentPaymentError::InvalidPublicKey(e.to_string()))?;
-
-        let t_k_sk = SecretKey::from_slice(&t_k)
+        let mut t_k_sk = SecretKey::from_slice(&t_k)
             .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-        let t_k_point = PublicKey::from_secret_key(&secp, &t_k_sk);
+        let t_k_point = PublicKey::from_secret_key(SECP256K1, &t_k_sk);
+        t_k_sk.non_secure_erase();
 
         let output_pk = b_spend
             .combine(&t_k_point)
             .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-
-        // Convert to x-only
-        let (xonly, _parity) = output_pk.x_only_public_key();
-
-        outputs.push(SilentPaymentOutput {
-            output_pubkey: xonly.serialize(),
-            recipient: recipient.clone(),
-            output_index: 0,
-        });
-    }
-
-    Ok(outputs)
-}
-
-/// Create multiple outputs for a single recipient (with different indices).
-pub fn create_multiple_outputs(
-    sender_privkeys: &[[u8; 32]],
-    outpoints: &[([u8; 32], u32)],
-    recipient: &SilentPaymentAddress,
-    count: u32,
-) -> Result<Vec<SilentPaymentOutput>> {
-    if sender_privkeys.is_empty() {
-        return Err(SilentPaymentError::NoInputs);
-    }
-    if count == 0 {
-        return Err(SilentPaymentError::NoRecipients);
-    }
-
-    let secp = Secp256k1::new();
-
-    let a_sum = sum_private_keys(sender_privkeys)?;
-    let input_hash = compute_input_hash(outpoints, sender_privkeys)?;
-
-    let a_sum_sk = SecretKey::from_slice(&a_sum)
-        .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-    let input_hash_sk = SecretKey::from_slice(&input_hash)
-        .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-    let tweaked = a_sum_sk
-        .mul_tweak(&input_hash_sk.into())
-        .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-
-    let b_scan = PublicKey::from_slice(recipient.scan_pubkey())
-        .map_err(|e| SilentPaymentError::InvalidPublicKey(e.to_string()))?;
-
-    let shared_secret_point = b_scan
-        .mul_tweak(&secp, &tweaked.into())
-        .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-
-    let b_spend = PublicKey::from_slice(recipient.spend_pubkey())
-        .map_err(|e| SilentPaymentError::InvalidPublicKey(e.to_string()))?;
-
-    let mut outputs = Vec::with_capacity(count as usize);
-
-    for k in 0..count {
-        let t_k = compute_output_tweak(&shared_secret_point.serialize(), k);
-
-        let t_k_sk = SecretKey::from_slice(&t_k)
-            .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-        let t_k_point = PublicKey::from_secret_key(&secp, &t_k_sk);
-
-        let output_pk = b_spend
-            .combine(&t_k_point)
-            .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-
         let (xonly, _parity) = output_pk.x_only_public_key();
 
         outputs.push(SilentPaymentOutput {
@@ -156,89 +193,71 @@ pub fn create_multiple_outputs(
         });
     }
 
+    tweaked.non_secure_erase();
     Ok(outputs)
 }
 
-/// Sum private keys.
-fn sum_private_keys(keys: &[[u8; 32]]) -> Result<[u8; 32]> {
-    if keys.is_empty() {
+/// Create multiple outputs (`k = 0..count`) for a single recipient per BIP352.
+pub fn create_multiple_outputs(
+    sender_privkeys: &[[u8; 32]],
+    outpoints: &[([u8; 32], u32)],
+    recipient: &SilentPaymentAddress,
+    count: u32,
+) -> Result<Vec<SilentPaymentOutput>> {
+    if count == 0 {
+        return Err(SilentPaymentError::NoRecipients);
+    }
+    let recipients = vec![recipient.clone(); count as usize];
+    create_outputs(sender_privkeys, outpoints, &recipients)
+}
+
+/// Sum input private keys per BIP352 (negating Taproot keys whose public key has odd Y).
+/// Returns `(a_sum_bytes, A_sum_pubkey)`.
+fn sum_input_keys(inputs: &[InputKey]) -> Result<([u8; 32], PublicKey)> {
+    if inputs.is_empty() {
         return Err(SilentPaymentError::NoInputs);
     }
 
-    let mut sum = SecretKey::from_slice(&keys[0])
-        .map_err(|e| SilentPaymentError::InvalidPrivateKey(e.to_string()))?;
+    let mut acc: Option<SecretKey> = None;
 
-    for key in &keys[1..] {
-        let sk = SecretKey::from_slice(key)
+    for input in inputs {
+        let mut sk = SecretKey::from_slice(&input.secret_key)
             .map_err(|e| SilentPaymentError::InvalidPrivateKey(e.to_string()))?;
-        sum = sum
-            .add_tweak(&sk.into())
-            .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
-    }
 
-    Ok(sum.secret_bytes())
-}
-
-/// Compute input hash from outpoints.
-fn compute_input_hash(outpoints: &[([u8; 32], u32)], privkeys: &[[u8; 32]]) -> Result<[u8; 32]> {
-    let secp = Secp256k1::new();
-
-    // Sort outpoints lexicographically
-    let mut sorted: Vec<_> = outpoints.to_vec();
-    sorted.sort_by(|a, b| {
-        let cmp = a.0.cmp(&b.0);
-        if cmp == std::cmp::Ordering::Equal {
-            a.1.cmp(&b.1)
-        } else {
-            cmp
+        if input.is_taproot {
+            let pk = PublicKey::from_secret_key(SECP256K1, &sk);
+            if pk.x_only_public_key().1 == secp256k1::Parity::Odd {
+                sk = sk.negate();
+            }
         }
-    });
 
-    // Compute sum of public keys
-    let mut pubkey_sum: Option<PublicKey> = None;
-    for key in privkeys {
-        let sk = SecretKey::from_slice(key)
-            .map_err(|e| SilentPaymentError::InvalidPrivateKey(e.to_string()))?;
-        let pk = PublicKey::from_secret_key(&secp, &sk);
-
-        pubkey_sum = match pubkey_sum {
-            None => Some(pk),
-            Some(sum) => Some(
-                sum.combine(&pk)
-                    .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?,
-            ),
+        acc = match acc {
+            None => Some(sk),
+            Some(mut sum) => {
+                if sum == sk.negate() {
+                    sum.non_secure_erase();
+                    sk.non_secure_erase();
+                    None
+                } else {
+                    let next = sum
+                        .add_tweak(&sk.into())
+                        .map_err(|e| SilentPaymentError::CryptoError(e.to_string()))?;
+                    sum.non_secure_erase();
+                    sk.non_secure_erase();
+                    Some(next)
+                }
+            }
         };
     }
 
-    let pubkey_sum = pubkey_sum.ok_or(SilentPaymentError::NoInputs)?;
+    let mut sum_sk = acc.ok_or_else(|| {
+        SilentPaymentError::CryptoError("Sum of input private keys equals zero".into())
+    })?;
+    let a_sum_pk = PublicKey::from_secret_key(SECP256K1, &sum_sk);
+    let a_sum_bytes = sum_sk.secret_bytes();
+    sum_sk.non_secure_erase();
 
-    // Hash: smallest_outpoint || A_sum
-    let mut hasher = Sha256::new();
-    hasher.update(sorted[0].0);
-    hasher.update(sorted[0].1.to_le_bytes());
-    hasher.update(pubkey_sum.serialize());
-
-    let result = hasher.finalize();
-    let mut hash = [0u8; 32];
-    hash.copy_from_slice(&result);
-
-    Ok(hash)
-}
-
-/// Compute output tweak t_k.
-fn compute_output_tweak(shared_secret: &[u8; 33], k: u32) -> [u8; 32] {
-    let tag_hash = Sha256::digest(SHARED_SECRET_TAG);
-
-    let mut hasher = Sha256::new();
-    hasher.update(tag_hash);
-    hasher.update(tag_hash);
-    hasher.update(shared_secret);
-    hasher.update(k.to_be_bytes());
-
-    let result = hasher.finalize();
-    let mut tweak = [0u8; 32];
-    tweak.copy_from_slice(&result);
-    tweak
+    Ok((a_sum_bytes, a_sum_pk))
 }
 
 #[cfg(test)]
@@ -270,6 +289,7 @@ mod tests {
 
         assert_eq!(outputs.len(), 1);
         assert_eq!(outputs[0].output_pubkey.len(), 32);
+        assert_eq!(outputs[0].output_index, 0);
     }
 
     #[test]
@@ -291,8 +311,10 @@ mod tests {
             create_multiple_outputs(&[sender.to_bytes()], &outpoints, &recipient, 3).unwrap();
 
         assert_eq!(outputs.len(), 3);
+        assert_eq!(outputs[0].output_index, 0);
+        assert_eq!(outputs[1].output_index, 1);
+        assert_eq!(outputs[2].output_index, 2);
 
-        // Each output should be different
         assert_ne!(outputs[0].output_pubkey, outputs[1].output_pubkey);
         assert_ne!(outputs[1].output_pubkey, outputs[2].output_pubkey);
     }
@@ -306,8 +328,10 @@ mod tests {
         )
         .unwrap();
 
-        let result = create_outputs(&[], &[], &[recipient]);
-        assert!(result.is_err());
+        assert!(create_outputs(&[], &[], std::slice::from_ref(&recipient)).is_err());
+        // Also ensure empty outpoints with non-empty privkeys does not panic
+        let sender = PrivateKey::random();
+        assert!(create_outputs(&[sender.to_bytes()], &[], &[recipient]).is_err());
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::address::MultisigWallet;
 use crate::error::{MultisigError, Result};
 use crate::signer::PartialSignature;
 use rustywallet_keys::prelude::PrivateKey;
-use secp256k1::{Message, Secp256k1, SecretKey};
+use secp256k1::{Message, SecretKey, SECP256K1};
 
 /// PSBT partial signature with pubkey
 #[derive(Debug, Clone)]
@@ -117,12 +117,12 @@ impl MultisigPsbtBuilder {
             ));
         }
 
-        // Sign
-        let secp = Secp256k1::new();
-        let secret_key = SecretKey::from_slice(&private_key.to_bytes())
+        // Sign using global secp256k1 context and erase temporary secret key
+        let mut secret_key = SecretKey::from_slice(&private_key.to_bytes())
             .map_err(|e| MultisigError::SigningFailed(e.to_string()))?;
         let message = Message::from_digest(*sighash);
-        let signature = secp.sign_ecdsa(&message, &secret_key);
+        let signature = SECP256K1.sign_ecdsa(&message, &secret_key);
+        secret_key.non_secure_erase();
 
         // DER encode (without sighash byte for PSBT format)
         let sig_bytes = signature.serialize_der().to_vec();

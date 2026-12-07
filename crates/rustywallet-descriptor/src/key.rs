@@ -78,6 +78,9 @@ pub enum DescriptorKey {
     /// Raw public key (compressed, 33 bytes)
     Single(PublicKey),
 
+    /// X-only public key (32 bytes, BIP340/BIP386)
+    XOnly([u8; 32]),
+
     /// Extended public key with optional origin and derivation
     Xpub {
         /// The extended public key
@@ -132,7 +135,7 @@ impl DescriptorKey {
     /// Check if this key has a wildcard
     pub fn has_wildcard(&self) -> bool {
         match self {
-            Self::Single(_) => false,
+            Self::Single(_) | Self::XOnly(_) => false,
             Self::Xpub { wildcard, .. } | Self::Xprv { wildcard, .. } => wildcard.is_wildcard(),
         }
     }
@@ -141,6 +144,13 @@ impl DescriptorKey {
     pub fn derive_public_key(&self, index: u32) -> Result<PublicKey, DescriptorError> {
         match self {
             Self::Single(pk) => Ok(pk.clone()),
+            Self::XOnly(xonly) => {
+                let mut compressed = [0u8; 33];
+                compressed[0] = 0x02;
+                compressed[1..].copy_from_slice(xonly);
+                PublicKey::from_compressed(&compressed)
+                    .map_err(|e| DescriptorError::InvalidPublicKey(e.to_string()))
+            }
             Self::Xpub {
                 xpub,
                 derivation,
@@ -223,6 +233,7 @@ impl fmt::Display for DescriptorKey {
                     pk.to_hex(rustywallet_keys::public_key::PublicKeyFormat::Compressed)
                 )
             }
+            Self::XOnly(xonly) => write!(f, "{}", hex::encode(xonly)),
             Self::Xpub {
                 xpub,
                 origin,
@@ -316,6 +327,18 @@ pub fn parse_key(s: &str) -> Result<DescriptorKey, DescriptorError> {
 
     if rest.starts_with("xprv") || rest.starts_with("tprv") {
         return parse_xprv_key(rest, origin);
+    }
+
+    // Try to parse as x-only public key (32 bytes = 64 hex, BIP386)
+    if rest.len() == 64 {
+        let bytes =
+            hex::decode(rest).map_err(|e| DescriptorError::InvalidPublicKey(e.to_string()))?;
+        let arr: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| DescriptorError::InvalidPublicKey("Expected 32-byte x-only key".into()))?;
+        secp256k1::XOnlyPublicKey::from_slice(&arr)
+            .map_err(|e| DescriptorError::InvalidPublicKey(e.to_string()))?;
+        return Ok(DescriptorKey::XOnly(arr));
     }
 
     // Try to parse as raw public key (hex)

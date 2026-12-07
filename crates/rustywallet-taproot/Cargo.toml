@@ -2,10 +2,11 @@
 name = "rustywallet-taproot"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 authors = ["rustywallet contributors"]
 description = "Taproot (BIP340/341/342) implementation for Bitcoin wallet development"
 license = "MIT"
-repository = "https://github.com/rustywallet/rustywallet"
+repository.workspace = true
 documentation = "https://docs.rs/rustywallet-taproot"
 keywords = ["bitcoin", "taproot", "schnorr", "bip340", "bip341"]
 categories = ["cryptography::cryptocurrencies"]
@@ -20,3 +21,4 @@ hex = "0.4"
 
 [dev-dependencies]
 proptest = "1.4"
+bitcoin = "0.32"

@@ -133,11 +133,6 @@ fn encode_p2wsh_address(
         Network::Testnet => bech32::Hrp::parse("tb").unwrap(),
     };
 
-    // Witness version 0 + 32-byte hash
-    let mut data = Vec::with_capacity(33);
-    data.push(0); // witness version
-    data.extend_from_slice(script_hash);
-
     bech32::segwit::encode(hrp, bech32::segwit::VERSION_0, script_hash).map_err(|e| e.to_string())
 }
 

@@ -204,83 +204,21 @@ impl Psbt {
     }
 }
 
-/// Count inputs and outputs from transaction bytes
+/// Count inputs and outputs from transaction bytes (bounds-checked, BIP174 unsigned rules)
 fn count_tx_io(tx: &[u8]) -> Result<(usize, usize), PsbtError> {
-    if tx.len() < 10 {
-        return Err(PsbtError::InvalidFormat("Transaction too short".into()));
-    }
-
-    let mut offset = 4; // Skip version
-
-    // Check for witness marker
-    if tx.get(offset) == Some(&0x00) && tx.get(offset + 1) == Some(&0x01) {
-        offset += 2;
-    }
-
-    // Input count
-    let (input_count, size) = crate::input::read_compact_size(&tx[offset..])?;
-    offset += size;
-
-    // Skip inputs
-    for _ in 0..input_count {
-        offset += 36; // txid + vout
-        let (script_len, size) = crate::input::read_compact_size(&tx[offset..])?;
-        offset += size + script_len + 4; // script + sequence
-    }
-
-    // Output count
-    let (output_count, _) = crate::input::read_compact_size(&tx[offset..])?;
-
-    Ok((input_count, output_count))
+    let parsed = crate::serialize::parse_raw_tx(tx, true)?;
+    Ok((parsed.inputs.len(), parsed.outputs.len()))
 }
 
-/// Parse total output value from transaction
+/// Parse total output value from transaction (bounds-checked)
 fn parse_output_values(tx: &[u8]) -> Result<u64, PsbtError> {
-    let mut offset = 4; // Skip version
-
-    // Check for witness marker
-    if tx.get(offset) == Some(&0x00) && tx.get(offset + 1) == Some(&0x01) {
-        offset += 2;
-    }
-
-    // Skip inputs
-    let (input_count, size) = crate::input::read_compact_size(&tx[offset..])?;
-    offset += size;
-
-    for _ in 0..input_count {
-        offset += 36; // txid + vout
-        let (script_len, size) = crate::input::read_compact_size(&tx[offset..])?;
-        offset += size + script_len + 4; // script + sequence
-    }
-
-    // Output count
-    let (output_count, size) = crate::input::read_compact_size(&tx[offset..])?;
-    offset += size;
-
+    let parsed = crate::serialize::parse_raw_tx(tx, false)?;
     let mut total = 0u64;
-    for _ in 0..output_count {
-        if offset + 8 > tx.len() {
-            return Err(PsbtError::InvalidFormat("Output value truncated".into()));
-        }
-        let value = u64::from_le_bytes([
-            tx[offset],
-            tx[offset + 1],
-            tx[offset + 2],
-            tx[offset + 3],
-            tx[offset + 4],
-            tx[offset + 5],
-            tx[offset + 6],
-            tx[offset + 7],
-        ]);
+    for out in &parsed.outputs {
         total = total
-            .checked_add(value)
+            .checked_add(out.value)
             .ok_or_else(|| PsbtError::InvalidFormat("Output value overflow".into()))?;
-        offset += 8;
-
-        let (script_len, size) = crate::input::read_compact_size(&tx[offset..])?;
-        offset += size + script_len;
     }
-
     Ok(total)
 }
 

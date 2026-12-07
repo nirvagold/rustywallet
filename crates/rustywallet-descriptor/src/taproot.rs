@@ -262,9 +262,16 @@ impl TaprootDescriptor {
         }
     }
 
-    /// Parse a Taproot descriptor string
+    /// Parse a Taproot descriptor string (verifying optional `#checksum` if present)
     pub fn parse(s: &str) -> Result<Self, DescriptorError> {
         let s = s.trim();
+
+        let s = if s.contains('#') {
+            crate::checksum::verify_checksum(s)?;
+            crate::checksum::strip_checksum(s)
+        } else {
+            s
+        };
 
         // Must start with "tr("
         if !s.starts_with("tr(") {
@@ -451,7 +458,7 @@ fn find_top_level_comma(s: &str) -> Option<usize> {
 }
 
 /// Parse a tap tree from string
-fn parse_tap_tree(s: &str) -> Result<TapDescriptorTree, DescriptorError> {
+pub(crate) fn parse_tap_tree(s: &str) -> Result<TapDescriptorTree, DescriptorError> {
     let s = s.trim();
 
     if s.is_empty() {
@@ -625,13 +632,22 @@ fn tapscript_multisig(threshold: usize, pubkeys: &[PublicKey]) -> Result<Vec<u8>
         }
     }
 
-    // Push threshold and OP_NUMEQUAL
+    // Push threshold using minimal Bitcoin CScriptNum encoding and OP_NUMEQUAL
     if threshold <= 16 {
         script.push(0x50 + threshold as u8); // OP_1 through OP_16
     } else {
-        // For larger thresholds, use OP_PUSHDATA
-        script.push(0x01); // Push 1 byte
-        script.push(threshold as u8);
+        let mut encoded = Vec::with_capacity(4);
+        let mut v = threshold as u64;
+        while v > 0 {
+            encoded.push((v & 0xff) as u8);
+            v >>= 8;
+        }
+        // Minimal CScriptNum: append 0x00 sign byte if MSB has high bit set
+        if encoded.last().is_some_and(|&b| b & 0x80 != 0) {
+            encoded.push(0x00);
+        }
+        script.push(encoded.len() as u8);
+        script.extend_from_slice(&encoded);
     }
     script.push(0x9c); // OP_NUMEQUAL
 

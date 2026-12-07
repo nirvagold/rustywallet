@@ -6,14 +6,21 @@
 use crate::error::LightningError;
 use sha2::{Digest, Sha256};
 use std::fmt;
+use zeroize::Zeroize;
 
 /// A 32-byte payment preimage.
 ///
 /// The preimage is the secret that, when hashed with SHA256,
 /// produces the payment hash. Revealing the preimage proves
-/// that a payment was received.
+/// that a payment was received. Zeroized on drop.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PaymentPreimage([u8; 32]);
+
+impl Drop for PaymentPreimage {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 impl PaymentPreimage {
     /// Create a new payment preimage from bytes.

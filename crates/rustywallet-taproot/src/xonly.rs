@@ -56,6 +56,7 @@ impl From<Parity> for secp256k1::Parity {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct XOnlyPublicKey {
     inner: Secp256k1XOnlyPublicKey,
+    bytes: [u8; 32],
 }
 
 impl XOnlyPublicKey {
@@ -64,7 +65,7 @@ impl XOnlyPublicKey {
         let pubkey = secp256k1::PublicKey::from_slice(data)
             .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
         let (xonly, parity) = pubkey.x_only_public_key();
-        Ok((Self { inner: xonly }, parity.into()))
+        Ok((Self::from_inner(xonly), parity.into()))
     }
 
     /// Create from 32-byte x-only representation
@@ -77,7 +78,7 @@ impl XOnlyPublicKey {
         }
         let inner = Secp256k1XOnlyPublicKey::from_slice(data)
             .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
-        Ok(Self { inner })
+        Ok(Self::from_inner(inner))
     }
 
     /// Create from byte array
@@ -87,14 +88,12 @@ impl XOnlyPublicKey {
 
     /// Serialize to 32 bytes
     pub fn serialize(&self) -> [u8; 32] {
-        self.inner.serialize()
+        self.bytes
     }
 
-    /// Get as byte slice
+    /// Get as 32-byte big-endian x-only slice
     pub fn as_bytes(&self) -> &[u8] {
-        // XOnlyPublicKey doesn't have as_bytes, so we serialize
-        // This is a bit inefficient but safe
-        unsafe { std::slice::from_raw_parts(&self.inner as *const _ as *const u8, 32) }
+        &self.bytes
     }
 
     /// Tweak the public key by adding a scalar
@@ -109,7 +108,7 @@ impl XOnlyPublicKey {
             .inner
             .add_tweak(secp, &scalar)
             .map_err(|e| TaprootError::InvalidTweak(e.to_string()))?;
-        Ok((Self { inner: tweaked }, parity.into()))
+        Ok((Self::from_inner(tweaked), parity.into()))
     }
 
     /// Get the inner secp256k1 x-only public key
@@ -119,7 +118,8 @@ impl XOnlyPublicKey {
 
     /// Create from secp256k1 x-only public key
     pub fn from_inner(inner: Secp256k1XOnlyPublicKey) -> Self {
-        Self { inner }
+        let bytes = inner.serialize();
+        Self { inner, bytes }
     }
 
     /// Convert to full public key with even y-coordinate

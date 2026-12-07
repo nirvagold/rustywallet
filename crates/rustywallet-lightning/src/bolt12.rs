@@ -29,8 +29,14 @@
 //! ```
 
 use crate::error::LightningError;
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use secp256k1::{Keypair, PublicKey, SecretKey, SECP256K1};
 use sha2::{Digest, Sha256};
+
+/// Bitcoin mainnet genesis block hash in Bitcoin/BOLT12 wire (internal) byte order.
+pub const BITCOIN_MAINNET_CHAIN_HASH: [u8; 32] = [
+    0x6f, 0xe2, 0x8c, 0x0a, 0xb6, 0xf1, 0xb3, 0x72, 0xc1, 0xa6, 0xa2, 0x46, 0xae, 0x63, 0xf7, 0x4f,
+    0x93, 0x1e, 0x83, 0x65, 0xe1, 0x5a, 0x08, 0x9c, 0x68, 0xd6, 0x19, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
 
 /// Amount in an offer (can be fixed or variable).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,28 +150,60 @@ pub struct Bolt12Offer {
 impl Bolt12Offer {
     /// Parse a BOLT12 offer from a string.
     ///
-    /// The string should start with "lno1" (Lightning Network Offer).
+    /// Per BOLT12, offers use checksumless bech32 (`lno1...`) and may contain
+    /// `+` followed by optional ASCII whitespace as line-continuation markers.
+    /// Mixed-case strings are rejected.
     pub fn parse(s: &str) -> Result<Self, LightningError> {
-        let s = s.trim().to_lowercase();
+        let trimmed = s.trim();
 
-        // Check prefix
-        if !s.starts_with("lno1") {
+        // Strip BOLT12 '+' continuation markers (and any immediately following whitespace)
+        let mut cleaned = String::with_capacity(trimmed.len());
+        let mut chars = trimmed.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '+' {
+                while let Some(&next) = chars.peek() {
+                    if next.is_ascii_whitespace() {
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+            } else {
+                cleaned.push(c);
+            }
+        }
+
+        // Reject mixed case per BOLT12 / Bech32 rules
+        let has_lower = cleaned.bytes().any(|b| b.is_ascii_lowercase());
+        let has_upper = cleaned.bytes().any(|b| b.is_ascii_uppercase());
+        if has_lower && has_upper {
+            return Err(LightningError::InvalidFormat(
+                "Mixed-case BOLT12 offer string".into(),
+            ));
+        }
+
+        let lower = cleaned.to_ascii_lowercase();
+        if !lower.starts_with("lno1") {
             return Err(LightningError::InvalidFormat(
                 "BOLT12 offer must start with 'lno1'".into(),
             ));
         }
 
-        // Decode bech32
-        let (hrp, data) = bech32::decode(&s)
-            .map_err(|e| LightningError::InvalidFormat(format!("Bech32 decode error: {}", e)))?;
+        // Decode checksumless Bech32 per BOLT12
+        let parsed =
+            bech32::primitives::decode::CheckedHrpstring::new::<bech32::NoChecksum>(&lower)
+                .map_err(|e| {
+                    LightningError::InvalidFormat(format!("Bech32 decode error: {}", e))
+                })?;
 
-        let hrp_str = hrp.to_string();
-        if hrp_str != "lno" {
+        if parsed.hrp().as_str() != "lno" {
             return Err(LightningError::InvalidFormat(format!(
                 "Invalid HRP: expected 'lno', got '{}'",
-                hrp_str
+                parsed.hrp().as_str()
             )));
         }
+
+        let data: Vec<u8> = parsed.byte_iter().collect();
 
         // Parse TLV stream
         Self::parse_tlv(&data)
@@ -196,27 +234,34 @@ impl Bolt12Offer {
             pos += bytes_read;
 
             if pos >= data.len() {
-                break;
+                return Err(LightningError::InvalidFormat(
+                    "Truncated TLV record (missing length)".into(),
+                ));
             }
 
             // Read length (BigSize)
             let (tlv_len, bytes_read) = read_bigsize(&data[pos..])?;
             pos += bytes_read;
 
-            if pos + tlv_len as usize > data.len() {
+            let tlv_len_usize = usize::try_from(tlv_len)
+                .map_err(|_| LightningError::InvalidFormat("TLV length overflows usize".into()))?;
+            let end = pos.checked_add(tlv_len_usize).ok_or_else(|| {
+                LightningError::InvalidFormat("TLV length offset overflow".into())
+            })?;
+            if end > data.len() {
                 return Err(LightningError::InvalidFormat(
                     "TLV length exceeds data".into(),
                 ));
             }
 
-            let value = &data[pos..pos + tlv_len as usize];
-            pos += tlv_len as usize;
+            let value = &data[pos..end];
+            pos = end;
 
             // Parse known TLV types
             match tlv_type {
                 2 => {
                     // chains
-                    if value.len().is_multiple_of(32) {
+                    if value.len() % 32 == 0 {
                         for chunk in value.chunks(32) {
                             let mut chain = [0u8; 32];
                             chain.copy_from_slice(chunk);
@@ -269,7 +314,7 @@ impl Bolt12Offer {
                     }
                 }
                 240 => {
-                    // signature
+                    // signature (BIP340 Schnorr)
                     if value.len() == 64 {
                         let mut sig = [0u8; 64];
                         sig.copy_from_slice(value);
@@ -282,16 +327,16 @@ impl Bolt12Offer {
             }
         }
 
-        // Compute offer ID
-        offer.offer_id = compute_offer_id(&offer.raw_tlv);
+        // Compute offer ID excluding signature TLV range (240..1000)
+        offer.offer_id = compute_offer_id(&strip_signature_tlvs(&offer.raw_tlv)?);
 
         Ok(offer)
     }
 
-    /// Encode the offer to a string.
+    /// Encode the offer to a BOLT12 checksumless bech32 string (`lno1...`).
     pub fn encode(&self) -> String {
         let hrp = bech32::Hrp::parse("lno").unwrap();
-        bech32::encode::<bech32::Bech32m>(hrp, &self.raw_tlv)
+        bech32::encode::<bech32::NoChecksum>(hrp, &self.raw_tlv)
             .unwrap_or_else(|_| String::from("lno1invalid"))
     }
 
@@ -358,11 +403,7 @@ impl Bolt12Offer {
         if self.chains.is_empty() {
             return true; // Empty means Bitcoin mainnet only
         }
-        // Bitcoin mainnet genesis block hash
-        let bitcoin_mainnet =
-            hex::decode("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")
-                .unwrap();
-        self.chains.iter().any(|c| c[..] == bitcoin_mainnet[..])
+        self.chains.contains(&BITCOIN_MAINNET_CHAIN_HASH)
     }
 
     /// Get the minimum amount.
@@ -385,7 +426,7 @@ impl Bolt12Offer {
         self.signature.as_ref()
     }
 
-    /// Validate the signature.
+    /// Validate the BIP340 Schnorr signature over the offer's non-signature TLVs.
     pub fn validate_signature(&self) -> bool {
         let Some(sig_bytes) = &self.signature else {
             return false;
@@ -394,15 +435,15 @@ impl Bolt12Offer {
             return false;
         };
 
-        // Create message to sign (offer without signature)
-        let msg = compute_offer_id(&self.raw_tlv);
+        let Ok(unsigned_tlv) = strip_signature_tlvs(&self.raw_tlv) else {
+            return false;
+        };
+        let digest = compute_signature_digest(&unsigned_tlv);
+        let msg = secp256k1::Message::from_digest(digest);
+        let (xonly, _) = node_id.x_only_public_key();
 
-        // Verify signature
-        let secp = Secp256k1::verification_only();
-        let msg = secp256k1::Message::from_digest(msg);
-
-        if let Ok(sig) = secp256k1::ecdsa::Signature::from_compact(sig_bytes) {
-            secp.verify_ecdsa(&msg, &sig, node_id).is_ok()
+        if let Ok(sig) = secp256k1::schnorr::Signature::from_slice(sig_bytes) {
+            SECP256K1.verify_schnorr(&sig, &msg, &xonly).is_ok()
         } else {
             false
         }
@@ -596,21 +637,27 @@ impl OfferBuilder {
         })
     }
 
-    /// Build and sign the offer.
-    pub fn build_signed(self, secret_key: &SecretKey) -> Result<Bolt12Offer, LightningError> {
+    /// Build and sign the offer with BIP340 Schnorr (BOLT12).
+    ///
+    /// Automatically embeds the signer's `node_id` (TLV 22) into the TLV stream
+    /// before computing the signing digest so the resulting offer verifies even
+    /// after `encode()` / `Bolt12Offer::parse()` round-tripping.
+    pub fn build_signed(mut self, secret_key: &SecretKey) -> Result<Bolt12Offer, LightningError> {
+        let pubkey = PublicKey::from_secret_key(SECP256K1, secret_key);
+        self.node_id = Some(pubkey);
         let mut offer = self.build()?;
 
-        // Sign the offer
-        let secp = Secp256k1::signing_only();
-        let msg = secp256k1::Message::from_digest(offer.offer_id);
-        let sig = secp.sign_ecdsa(&msg, secret_key);
+        // Sign the BOLT12 digest over non-signature TLVs using BIP340 Schnorr
+        let digest = compute_signature_digest(&offer.raw_tlv);
+        let msg = secp256k1::Message::from_digest(digest);
+        let mut keypair = Keypair::from_secret_key(SECP256K1, secret_key);
+        let sig = SECP256K1.sign_schnorr_no_aux_rand(&msg, &keypair);
+        keypair.non_secure_erase();
 
-        // Add signature to TLV
-        let sig_bytes = sig.serialize_compact();
+        // Append signature TLV (type 240)
+        let sig_bytes = sig.serialize();
         write_tlv(&mut offer.raw_tlv, 240, &sig_bytes);
-
         offer.signature = Some(sig_bytes);
-        offer.node_id = Some(secret_key.public_key(&secp));
 
         Ok(offer)
     }
@@ -696,17 +743,56 @@ fn write_tlv(out: &mut Vec<u8>, tlv_type: u64, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
-/// Compute the offer ID (SHA256 hash of TLV data).
-fn compute_offer_id(tlv: &[u8]) -> [u8; 32] {
+/// Strip signature TLVs (BOLT12 signature range `240..1000`) from a raw TLV stream.
+fn strip_signature_tlvs(tlv: &[u8]) -> Result<Vec<u8>, LightningError> {
+    let mut out = Vec::with_capacity(tlv.len());
+    let mut pos = 0;
+    while pos < tlv.len() {
+        let record_start = pos;
+        let (tlv_type, n1) = read_bigsize(&tlv[pos..])?;
+        pos += n1;
+        if pos >= tlv.len() {
+            return Err(LightningError::InvalidFormat("Truncated TLV record".into()));
+        }
+        let (tlv_len, n2) = read_bigsize(&tlv[pos..])?;
+        pos += n2;
+        let len_usize = usize::try_from(tlv_len)
+            .map_err(|_| LightningError::InvalidFormat("TLV length overflows usize".into()))?;
+        let end = pos
+            .checked_add(len_usize)
+            .ok_or_else(|| LightningError::InvalidFormat("TLV offset overflow".into()))?;
+        if end > tlv.len() {
+            return Err(LightningError::InvalidFormat(
+                "TLV length exceeds data".into(),
+            ));
+        }
+        pos = end;
+
+        if !(240..1000).contains(&tlv_type) {
+            out.extend_from_slice(&tlv[record_start..end]);
+        }
+    }
+    Ok(out)
+}
+
+/// Compute BIP340-style tagged hash `SHA256(SHA256(tag) || SHA256(tag) || data)`.
+fn tagged_hash(tag: &[u8], data: &[u8]) -> [u8; 32] {
+    let tag_hash = Sha256::digest(tag);
     let mut hasher = Sha256::new();
-    hasher.update(b"lightning");
-    hasher.update(b"offer");
-    hasher.update(b"offer_id");
-    hasher.update(tlv);
-    let result = hasher.finalize();
-    let mut id = [0u8; 32];
-    id.copy_from_slice(&result);
-    id
+    hasher.update(tag_hash);
+    hasher.update(tag_hash);
+    hasher.update(data);
+    hasher.finalize().into()
+}
+
+/// Compute the offer ID (tagged SHA256 hash of non-signature TLV data).
+fn compute_offer_id(unsigned_tlv: &[u8]) -> [u8; 32] {
+    tagged_hash(b"lightningoffer_id", unsigned_tlv)
+}
+
+/// Compute the BIP340 Schnorr signing digest for a BOLT12 offer's non-signature TLVs.
+fn compute_signature_digest(unsigned_tlv: &[u8]) -> [u8; 32] {
+    tagged_hash(b"lightningoffersignature", unsigned_tlv)
 }
 
 #[cfg(test)]

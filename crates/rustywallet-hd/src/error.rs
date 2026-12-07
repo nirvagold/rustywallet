@@ -6,7 +6,7 @@ use thiserror::Error;
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum HdError {
     /// Invalid seed length
-    #[error("Invalid seed length: expected 64 bytes, got {0}")]
+    #[error("Invalid seed length: expected 16-64 bytes, got {0}")]
     InvalidSeedLength(usize),
 
     /// Invalid derived key (zero or >= curve order)
@@ -81,4 +81,12 @@ pub enum HdError {
     /// Invalid SLIP39 group configuration
     #[error("Invalid SLIP39 group configuration: {0}")]
     InvalidSlip39GroupConfig(String),
+
+    /// Duplicate SLIP39 share index
+    #[error("Duplicate SLIP39 share index: {0}")]
+    DuplicateSlip39ShareIndex(u8),
+
+    /// SLIP39 share length mismatch
+    #[error("SLIP39 shares have mismatched lengths")]
+    Slip39ShareLengthMismatch,
 }

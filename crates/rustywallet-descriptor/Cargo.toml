@@ -2,10 +2,11 @@
 name = "rustywallet-descriptor"
 version = "0.2.0"
 edition = "2021"
+rust-version = "1.85"
 authors = ["rustywallet contributors"]
 description = "Output descriptors (BIP380-386) for Bitcoin wallet development with Taproot support"
 license = "MIT"
-repository = "https://github.com/rustywallet/rustywallet"
+repository.workspace = true
 documentation = "https://docs.rs/rustywallet-descriptor"
 keywords = ["bitcoin", "descriptor", "wallet", "bip380", "taproot"]
 categories = ["cryptography::cryptocurrencies"]
@@ -26,3 +27,4 @@ secp256k1 = { version = "0.29", features = ["global-context"] }
 
 [dev-dependencies]
 proptest = "1.4"
+bitcoin = "0.32"

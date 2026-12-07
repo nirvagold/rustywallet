@@ -206,12 +206,32 @@ pub fn generate_script_pubkey(
         }
         Descriptor::Tr(key) => {
             let pubkey = key.derive_public_key(index)?;
-            // For Taproot, we need the x-only pubkey (32 bytes)
-            let pk_hex = pubkey.to_hex(PublicKeyFormat::Compressed);
-            let pk_bytes = hex::decode(&pk_hex).unwrap();
-            let mut xonly = [0u8; 32];
-            xonly.copy_from_slice(&pk_bytes[1..33]); // Skip the prefix byte
-            Ok(ScriptPubkey::p2tr(&xonly))
+            let pk_bytes = pubkey.to_compressed();
+            let mut internal_xonly_bytes = [0u8; 32];
+            internal_xonly_bytes.copy_from_slice(&pk_bytes[1..33]);
+            let internal_xonly =
+                rustywallet_taproot::XOnlyPublicKey::from_bytes(internal_xonly_bytes)
+                    .map_err(|e| DescriptorError::InvalidPublicKey(e.to_string()))?;
+            let output = rustywallet_taproot::TaprootOutput::key_path_only(internal_xonly)
+                .map_err(|e| DescriptorError::ScriptError(e.to_string()))?;
+            Ok(ScriptPubkey::p2tr(&output.output_key.serialize()))
+        }
+        Descriptor::TrTree {
+            internal_key,
+            script_tree,
+        } => {
+            let pubkey = internal_key.derive_public_key(index)?;
+            let pk_bytes = pubkey.to_compressed();
+            let mut internal_xonly_bytes = [0u8; 32];
+            internal_xonly_bytes.copy_from_slice(&pk_bytes[1..33]);
+            let internal_xonly =
+                rustywallet_taproot::XOnlyPublicKey::from_bytes(internal_xonly_bytes)
+                    .map_err(|e| DescriptorError::InvalidPublicKey(e.to_string()))?;
+            let tap_tree = script_tree.to_tap_tree(index)?;
+            let output =
+                rustywallet_taproot::TaprootOutput::with_script_tree(internal_xonly, &tap_tree)
+                    .map_err(|e| DescriptorError::ScriptError(e.to_string()))?;
+            Ok(ScriptPubkey::p2tr(&output.output_key.serialize()))
         }
         Descriptor::Multi { threshold, keys } => {
             let pubkeys: Result<Vec<_>, _> =

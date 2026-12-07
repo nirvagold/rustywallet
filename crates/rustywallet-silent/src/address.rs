@@ -1,15 +1,17 @@
-//! Silent Payment address encoding and parsing.
+//! Silent Payment address encoding and parsing (BIP352).
 
 use crate::error::{Result, SilentPaymentError};
+use crate::label::Label;
 use crate::network::Network;
-use bech32::{Bech32m, Hrp};
+use bech32::primitives::decode::CheckedHrpstring;
+use bech32::{Bech32m, ByteIterExt, Fe32, Fe32IterExt, Hrp};
 use rustywallet_keys::public_key::PublicKey;
 
 /// Silent Payment address (BIP352).
 ///
-/// A Silent Payment address consists of two public keys:
-/// - Scan key (B_scan): Used to detect incoming payments
-/// - Spend key (B_spend): Used to derive the actual spending key
+/// A Silent Payment address consists of two compressed secp256k1 public keys:
+/// - Scan key (`B_scan`): Used to detect incoming payments
+/// - Spend key (`B_spend` or `B_m`): Used to derive the actual spending key
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SilentPaymentAddress {
     /// Scan public key (33 bytes compressed)
@@ -30,25 +32,15 @@ impl SilentPaymentAddress {
         let scan_bytes = scan_pubkey.to_compressed();
         let spend_bytes = spend_pubkey.to_compressed();
 
-        let mut scan_arr = [0u8; 33];
-        let mut spend_arr = [0u8; 33];
-        scan_arr.copy_from_slice(&scan_bytes);
-        spend_arr.copy_from_slice(&spend_bytes);
-
-        Ok(Self {
-            scan_pubkey: scan_arr,
-            spend_pubkey: spend_arr,
-            network,
-        })
+        Self::from_bytes(scan_bytes, spend_bytes, network)
     }
 
-    /// Create from raw bytes.
+    /// Create from raw compressed public key bytes (33 bytes each).
     pub fn from_bytes(
         scan_pubkey: [u8; 33],
         spend_pubkey: [u8; 33],
         network: Network,
     ) -> Result<Self> {
-        // Validate public keys
         secp256k1::PublicKey::from_slice(&scan_pubkey)
             .map_err(|e| SilentPaymentError::InvalidPublicKey(e.to_string()))?;
         secp256k1::PublicKey::from_slice(&spend_pubkey)
@@ -64,6 +56,14 @@ impl SilentPaymentAddress {
     /// Create from a single key pair (scan = spend).
     pub fn from_single_key(pubkey: &PublicKey, network: Network) -> Result<Self> {
         Self::new(pubkey, pubkey, network)
+    }
+
+    /// Derive a BIP352 labeled address `(B_scan, B_spend + label_m * G)` using the
+    /// receiver's scan private key `b_scan` and label index `m`.
+    pub fn create_labeled(&self, scan_privkey: &[u8; 32], index: u32) -> Result<Self> {
+        let label = Label::from_scan_key(scan_privkey, index);
+        let labeled_spend = label.apply_to_pubkey(&self.spend_pubkey)?;
+        Self::from_bytes(self.scan_pubkey, labeled_spend, self.network)
     }
 
     /// Get the scan public key.
@@ -86,50 +86,50 @@ impl SilentPaymentAddress {
         self.scan_pubkey == self.spend_pubkey
     }
 
-    /// Encode to bech32m string.
+    /// Encode to BIP352 Bech32m string (`sp1qq...` on mainnet, `tsp1qq...` on testnet).
+    ///
+    /// Encodes 5-bit version `0` (`q`) followed by 8-to-5-bit converted 66-byte
+    /// `B_scan || B_spend` payload and 6-char Bech32m checksum.
     pub fn encode(&self) -> Result<String> {
         let hrp = Hrp::parse(self.network.hrp())
             .map_err(|e| SilentPaymentError::Bech32Error(e.to_string()))?;
 
-        // Combine scan + spend
-        let mut payload = Vec::with_capacity(66);
-        payload.extend_from_slice(&self.scan_pubkey);
-        payload.extend_from_slice(&self.spend_pubkey);
+        let mut payload = [0u8; 66];
+        payload[..33].copy_from_slice(&self.scan_pubkey);
+        payload[33..].copy_from_slice(&self.spend_pubkey);
 
-        // Convert to 5-bit groups
-        let mut data_5bit = Vec::with_capacity(1 + payload.len() * 8 / 5 + 1);
-        data_5bit.push(0u8); // version 0
+        let encoded: String = core::iter::once(Fe32::Q)
+            .chain(payload.iter().copied().bytes_to_fes())
+            .with_checksum::<Bech32m>(&hrp)
+            .chars()
+            .collect();
 
-        let converted = convert_bits(&payload, 8, 5, true)?;
-        data_5bit.extend(converted);
-
-        bech32::encode::<Bech32m>(hrp, &data_5bit)
-            .map_err(|e| SilentPaymentError::Bech32Error(e.to_string()))
+        Ok(encoded)
     }
 
-    /// Parse from bech32m string.
+    /// Parse from BIP352 Bech32m string.
     pub fn decode(s: &str) -> Result<Self> {
-        let (hrp, data) =
-            bech32::decode(s).map_err(|e| SilentPaymentError::Bech32Error(e.to_string()))?;
+        let mut parsed = CheckedHrpstring::new::<Bech32m>(s)
+            .map_err(|e| SilentPaymentError::Bech32Error(e.to_string()))?;
 
-        let network = Network::from_hrp(hrp.as_str())?;
+        let network = Network::from_hrp(parsed.hrp().as_str())?;
 
-        if data.is_empty() {
-            return Err(SilentPaymentError::InvalidAddress("Empty data".into()));
-        }
-
-        let version = data[0];
-        if version != 0 {
+        let version = parsed
+            .remove_witness_version()
+            .ok_or_else(|| SilentPaymentError::InvalidAddress("Empty data".into()))?;
+        if version != Fe32::Q {
             return Err(SilentPaymentError::InvalidAddress(format!(
                 "Invalid version: expected 0, got {}",
-                version
+                version.to_u8()
             )));
         }
 
-        // Convert from 5-bit to 8-bit
-        let bytes = convert_bits(&data[1..], 5, 8, false)?;
+        parsed
+            .validate_segwit_padding()
+            .map_err(|e| SilentPaymentError::InvalidAddress(format!("Invalid padding: {e}")))?;
 
-        if bytes.len() < 66 {
+        let bytes: Vec<u8> = parsed.byte_iter().collect();
+        if bytes.len() != 66 {
             return Err(SilentPaymentError::InvalidAddress(format!(
                 "Invalid data length: expected 66, got {}",
                 bytes.len()
@@ -160,39 +160,6 @@ impl std::str::FromStr for SilentPaymentAddress {
     fn from_str(s: &str) -> Result<Self> {
         Self::decode(s)
     }
-}
-
-/// Convert between bit sizes.
-fn convert_bits(data: &[u8], from_bits: u32, to_bits: u32, pad: bool) -> Result<Vec<u8>> {
-    let mut acc: u32 = 0;
-    let mut bits: u32 = 0;
-    let mut ret = Vec::new();
-    let maxv: u32 = (1 << to_bits) - 1;
-
-    for &value in data {
-        let value = value as u32;
-        if (value >> from_bits) != 0 {
-            return Err(SilentPaymentError::InvalidAddress(
-                "Invalid bit conversion".into(),
-            ));
-        }
-        acc = (acc << from_bits) | value;
-        bits += from_bits;
-        while bits >= to_bits {
-            bits -= to_bits;
-            ret.push(((acc >> bits) & maxv) as u8);
-        }
-    }
-
-    if pad {
-        if bits > 0 {
-            ret.push(((acc << (to_bits - bits)) & maxv) as u8);
-        }
-    } else if bits >= from_bits || ((acc << (to_bits - bits)) & maxv) != 0 {
-        return Err(SilentPaymentError::InvalidAddress("Invalid padding".into()));
-    }
-
-    Ok(ret)
 }
 
 #[cfg(test)]
@@ -234,7 +201,9 @@ mod tests {
             SilentPaymentAddress::from_single_key(&key.public_key(), Network::Mainnet).unwrap();
 
         let encoded = addr.encode().unwrap();
-        assert!(encoded.starts_with("sp1"));
+        // BIP352 v0 mainnet address: "sp1qq..." (116 chars)
+        assert!(encoded.starts_with("sp1qq"));
+        assert_eq!(encoded.len(), 116);
 
         let decoded = SilentPaymentAddress::decode(&encoded).unwrap();
         assert_eq!(addr, decoded);
@@ -247,7 +216,8 @@ mod tests {
             SilentPaymentAddress::from_single_key(&key.public_key(), Network::Testnet).unwrap();
 
         let encoded = addr.encode().unwrap();
-        assert!(encoded.starts_with("tsp1"));
+        assert!(encoded.starts_with("tsp1qq"));
+        assert_eq!(encoded.len(), 117);
     }
 
     #[test]

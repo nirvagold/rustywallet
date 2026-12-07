@@ -45,15 +45,74 @@ fn test_node_identity_workflow() {
 
 #[test]
 fn test_invoice_parsing() {
-    // Test mainnet invoice
-    let mainnet = "lnbc1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygshp58yjmdan79s6qqdhdzgynm4zwqd5d7xmw5fk98klysy043l2ahrqspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq9qrsgq357wnc5r2ueh7ck6q93dj32dlqnls087fxdwk8qakdyafkq3yap9us6v52vjjsrvywa6rt52cm9r9zqt8r2t7mlcwspyetp5h2tztugp9lfyql";
+    // Official BOLT11 mainnet vector
+    let mainnet = "lnbc1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq8rkx3yf5tcsyz3d73gafnh3cax9rn449d9p5uxz9ezhhypd0elx87sjle52x86fux2ypatgddc6k63n7erqz25le42c4u4ecky03ylcqca784w";
     let parsed = Bolt11Invoice::parse(mainnet).unwrap();
     assert_eq!(parsed.network(), Network::Mainnet);
+    assert_eq!(
+        parsed.description(),
+        Some("Please consider supporting this project")
+    );
+    assert!(parsed.verify_signature());
 
-    // Test testnet invoice
-    let testnet = "lntb1u1p0xxxx";
-    let parsed = Bolt11Invoice::parse(testnet).unwrap();
-    assert_eq!(parsed.network(), Network::Testnet);
+    // Signed testnet invoice roundtrip
+    let sk = secp256k1::SecretKey::from_slice(&[0x77u8; 32]).unwrap();
+    let ph = PaymentPreimage::random().payment_hash();
+    let signed_testnet = InvoiceBuilder::new(Network::Testnet)
+        .amount_sats(100)
+        .description("Integration test")
+        .payment_hash(ph)
+        .build_signed(&sk)
+        .unwrap();
+    let parsed_tb = Bolt11Invoice::parse(signed_testnet.raw()).unwrap();
+    assert_eq!(parsed_tb.network(), Network::Testnet);
+    assert_eq!(parsed_tb.amount_msat(), Some(100_000));
+    assert_eq!(parsed_tb.payment_hash(), Some(&ph));
+
+    // Invalid checksum invoice must be rejected
+    assert!(Bolt11Invoice::parse("lntb1u1p0xxxx").is_err());
+}
+
+#[test]
+fn test_bolt12_signed_offer_and_continuations() {
+    let sk = secp256k1::SecretKey::from_slice(&[0x33u8; 32]).unwrap();
+    let offer = OfferBuilder::new()
+        .description("Signed BOLT12 espresso")
+        .amount_msats(25_000)
+        .issuer("Rusty Coffee")
+        .add_chain(crate::bolt12::BITCOIN_MAINNET_CHAIN_HASH)
+        .build_signed(&sk)
+        .unwrap();
+
+    assert!(offer.supports_bitcoin_mainnet());
+    assert!(offer.validate_signature());
+
+    // Encodes as checksumless bech32 and verifies after parse roundtrip
+    let encoded = offer.encode();
+    let decoded = Bolt12Offer::parse(&encoded).unwrap();
+    assert!(decoded.validate_signature());
+    assert_eq!(decoded.offer_id(), offer.offer_id());
+    assert_eq!(decoded.description(), "Signed BOLT12 espresso");
+    assert!(decoded.supports_bitcoin_mainnet());
+
+    // BOLT12 '+' line-continuation support
+    let mid = encoded.len() / 2;
+    let continued = format!("{}+\n   {}", &encoded[..mid], &encoded[mid..]);
+    let decoded_cont = Bolt12Offer::parse(&continued).unwrap();
+    assert!(decoded_cont.validate_signature());
+    assert_eq!(decoded_cont.description(), "Signed BOLT12 espresso");
+
+    // Tampered offer fails signature verification
+    let mut chars: Vec<char> = encoded.chars().collect();
+    let target_idx = chars.len() - 5;
+    chars[target_idx] = if chars[target_idx] == 'q' { 'p' } else { 'q' };
+    let tampered_str: String = chars.into_iter().collect();
+    if let Ok(bad) = Bolt12Offer::parse(&tampered_str) {
+        assert!(
+            !bad.validate_signature(),
+            "Tampered BOLT12 offer MUST fail signature check"
+        );
+    }
 }
 
 #[test]

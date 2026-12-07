@@ -1,10 +1,29 @@
-//! Key types for FROST.
+//! Key types for FROST, including BIP341 Taproot key tweaking.
 
 use crate::error::{FrostError, Result};
 use crate::identifier::Identifier;
 use crate::share::{SecretShare, VerificationShare};
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
-use zeroize::ZeroizeOnDrop;
+use crate::signing::{scalar_add, scalar_negate};
+use secp256k1::{PublicKey, Scalar, SecretKey, SECP256K1};
+use sha2::{Digest, Sha256};
+use std::fmt;
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+/// Compute BIP341 `TapTweak` scalar: `tagged_hash("TapTweak", internal_xonly || merkle_root)`.
+pub fn compute_taproot_tweak(
+    internal_xonly: &[u8; 32],
+    merkle_root: Option<&[u8; 32]>,
+) -> [u8; 32] {
+    let tag = Sha256::digest(b"TapTweak");
+    let mut hasher = Sha256::new();
+    hasher.update(tag);
+    hasher.update(tag);
+    hasher.update(internal_xonly);
+    if let Some(root) = merkle_root {
+        hasher.update(root);
+    }
+    hasher.finalize().into()
+}
 
 /// A key package containing a participant's signing key and group information.
 #[derive(Clone, ZeroizeOnDrop)]
@@ -26,6 +45,19 @@ pub struct KeyPackage {
     /// Total participants
     #[zeroize(skip)]
     num_participants: usize,
+}
+
+impl fmt::Debug for KeyPackage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeyPackage")
+            .field("identifier", &self.identifier)
+            .field("signing_share", &"[REDACTED]")
+            .field("verification_share", &hex::encode(self.verification_share))
+            .field("group_public_key", &hex::encode(self.group_public_key))
+            .field("threshold", &self.threshold)
+            .field("num_participants", &self.num_participants)
+            .finish()
+    }
 }
 
 impl KeyPackage {
@@ -64,6 +96,50 @@ impl KeyPackage {
             group_public_key,
             threshold,
             num_participants,
+        })
+    }
+
+    /// Return a new `KeyPackage` tweaked for BIP341 Taproot key-path spending.
+    ///
+    /// Transforms the Shamir polynomial `f(x)` into `f'(x) = g * f(x) + t` where
+    /// `g = -1` if the internal group key has odd Y (else `+1`) and
+    /// `t = tagged_hash("TapTweak", P_x || merkle_root)`.
+    /// Because Lagrange coefficients sum to 1, any `t`-of-`n` subset signing with
+    /// tweaked packages produces a valid BIP340 signature for the tweaked output key.
+    pub fn tweak_taproot(&self, merkle_root: Option<&[u8; 32]>) -> Result<Self> {
+        let gpk = PublicKey::from_slice(&self.group_public_key)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let (xonly, parity) = gpk.x_only_public_key();
+        let tweak_bytes = compute_taproot_tweak(&xonly.serialize(), merkle_root);
+        let tweak_scalar = Scalar::from_be_bytes(tweak_bytes)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+
+        let negate = parity == secp256k1::Parity::Odd;
+        let gpk_even = if negate { gpk.negate(SECP256K1) } else { gpk };
+        let tweaked_gpk = gpk_even
+            .add_exp_tweak(SECP256K1, &tweak_scalar)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+
+        let mut base_share = if negate {
+            scalar_negate(&self.signing_share)?
+        } else {
+            self.signing_share
+        };
+        let tweaked_share = scalar_add(&base_share, &tweak_bytes)?;
+        base_share.zeroize();
+
+        let mut sk = SecretKey::from_slice(&tweaked_share)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let tweaked_vs = PublicKey::from_secret_key(SECP256K1, &sk).serialize();
+        sk.non_secure_erase();
+
+        Ok(Self {
+            identifier: self.identifier,
+            signing_share: tweaked_share,
+            verification_share: tweaked_vs,
+            group_public_key: tweaked_gpk.serialize(),
+            threshold: self.threshold,
+            num_participants: self.num_participants,
         })
     }
 
@@ -115,7 +191,6 @@ impl GroupPublicKey {
             )));
         }
 
-        // Validate it's a valid public key
         PublicKey::from_slice(bytes).map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
         let mut key = [0u8; 33];
@@ -126,13 +201,35 @@ impl GroupPublicKey {
 
     /// Create from a secret key (for testing).
     pub fn from_secret(secret: &[u8; 32]) -> Result<Self> {
-        let secp = Secp256k1::new();
-        let sk =
+        let mut sk =
             SecretKey::from_slice(secret).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let pk = PublicKey::from_secret_key(&secp, &sk);
+        let pk = PublicKey::from_secret_key(SECP256K1, &sk);
+        sk.non_secure_erase();
 
         Ok(Self {
             key: pk.serialize(),
+        })
+    }
+
+    /// Compute the BIP341 Taproot tweaked output public key.
+    pub fn tweak_taproot(&self, merkle_root: Option<&[u8; 32]>) -> Result<Self> {
+        let gpk =
+            PublicKey::from_slice(&self.key).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let (xonly, parity) = gpk.x_only_public_key();
+        let tweak_bytes = compute_taproot_tweak(&xonly.serialize(), merkle_root);
+        let tweak_scalar = Scalar::from_be_bytes(tweak_bytes)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+
+        let gpk_even = if parity == secp256k1::Parity::Odd {
+            gpk.negate(SECP256K1)
+        } else {
+            gpk
+        };
+        let tweaked = gpk_even
+            .add_exp_tweak(SECP256K1, &tweak_scalar)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        Ok(Self {
+            key: tweaked.serialize(),
         })
     }
 
@@ -186,6 +283,42 @@ impl PublicKeyPackage {
         }
     }
 
+    /// Return a new `PublicKeyPackage` tweaked for BIP341 Taproot key-path spending,
+    /// matching [`KeyPackage::tweak_taproot`].
+    pub fn tweak_taproot(&self, merkle_root: Option<&[u8; 32]>) -> Result<Self> {
+        let gpk = PublicKey::from_slice(&self.group_public_key.to_bytes())
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let (xonly, parity) = gpk.x_only_public_key();
+        let tweak_bytes = compute_taproot_tweak(&xonly.serialize(), merkle_root);
+        let tweak_scalar = Scalar::from_be_bytes(tweak_bytes)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+
+        let negate = parity == secp256k1::Parity::Odd;
+        let tweaked_gpk = self.group_public_key.tweak_taproot(merkle_root)?;
+
+        let mut tweaked_shares = Vec::with_capacity(self.verification_shares.len());
+        for vs in &self.verification_shares {
+            let mut pk = PublicKey::from_slice(&vs.public_key)
+                .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+            if negate {
+                pk = pk.negate(SECP256K1);
+            }
+            let tweaked_pk = pk
+                .add_exp_tweak(SECP256K1, &tweak_scalar)
+                .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+            tweaked_shares.push(VerificationShare::new(
+                vs.identifier,
+                tweaked_pk.serialize(),
+            ));
+        }
+
+        Ok(Self {
+            verification_shares: tweaked_shares,
+            group_public_key: tweaked_gpk,
+            threshold: self.threshold,
+        })
+    }
+
     /// Get verification shares.
     pub fn verification_shares(&self) -> &[VerificationShare] {
         &self.verification_shares
@@ -215,7 +348,7 @@ mod tests {
 
     #[test]
     fn test_group_public_key() {
-        let sk = SecretKey::new(&mut rand::thread_rng());
+        let sk = SecretKey::new(&mut rand::rngs::OsRng);
         let gpk = GroupPublicKey::from_secret(&sk.secret_bytes()).unwrap();
 
         let bytes = gpk.to_bytes();
@@ -226,7 +359,7 @@ mod tests {
 
     #[test]
     fn test_group_public_key_xonly() {
-        let sk = SecretKey::new(&mut rand::thread_rng());
+        let sk = SecretKey::new(&mut rand::rngs::OsRng);
         let gpk = GroupPublicKey::from_secret(&sk.secret_bytes()).unwrap();
 
         let xonly = gpk.to_xonly().unwrap();
@@ -236,9 +369,8 @@ mod tests {
     #[test]
     fn test_key_package() {
         let id = Identifier::new(1).unwrap();
-        let sk = SecretKey::new(&mut rand::thread_rng());
-        let secp = Secp256k1::new();
-        let pk = PublicKey::from_secret_key(&secp, &sk);
+        let sk = SecretKey::new(&mut rand::rngs::OsRng);
+        let pk = PublicKey::from_secret_key(SECP256K1, &sk);
 
         let kp = KeyPackage::new(id, sk.secret_bytes(), pk.serialize(), pk.serialize(), 2, 3);
 

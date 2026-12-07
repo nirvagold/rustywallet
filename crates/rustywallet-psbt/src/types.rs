@@ -134,7 +134,7 @@ impl KeySource {
 
     /// Parse from bytes
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < 4 || !((bytes.len() - 4).is_multiple_of(4)) {
+        if bytes.len() < 4 || (bytes.len() - 4) % 4 != 0 {
             return None;
         }
 

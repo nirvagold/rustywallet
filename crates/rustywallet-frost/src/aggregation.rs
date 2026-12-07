@@ -1,13 +1,17 @@
-//! Signature aggregation for FROST.
+//! Signature aggregation and share verification for FROST.
 
 use crate::error::{FrostError, Result};
 use crate::identifier::Identifier;
 use crate::keys::PublicKeyPackage;
-use crate::nonce::{compute_binding_factor, CommitmentShare};
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
-use sha2::{Digest, Sha256};
+use crate::nonce::{compute_binding_factor, compute_group_commitment, CommitmentShare};
+use crate::signing::{
+    compute_challenge, compute_lagrange_coefficient, point_add_opt, scalar_add, scalar_mul,
+    SignatureShare, SECP256K1_ORDER,
+};
+use secp256k1::{PublicKey, SecretKey, SECP256K1};
+use std::collections::HashSet;
 
-/// A complete Schnorr signature.
+/// A complete Schnorr signature (BIP340).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signature {
     /// R.x (32 bytes)
@@ -54,14 +58,16 @@ impl Signature {
     }
 }
 
-/// Aggregate signature shares into a complete signature.
+/// Aggregate signature shares into a complete BIP340 Schnorr signature.
+///
+/// Verifies every submitted signature share against the participant's verification
+/// share and commitment before summing, identifying any malicious signer.
 pub fn aggregate(
     commitment_list: &[CommitmentShare],
-    signature_shares: &[crate::signing::SignatureShare],
+    signature_shares: &[SignatureShare],
     public_key_package: &PublicKeyPackage,
     msg: &[u8],
 ) -> Result<Signature> {
-    // Verify we have enough shares
     if signature_shares.len() < public_key_package.threshold() {
         return Err(FrostError::InsufficientSigners {
             needed: public_key_package.threshold(),
@@ -69,7 +75,35 @@ pub fn aggregate(
         });
     }
 
-    // Compute binding factors
+    if signature_shares.len() != commitment_list.len() {
+        return Err(FrostError::InvalidSignature(format!(
+            "Signature share count ({}) does not match commitment count ({})",
+            signature_shares.len(),
+            commitment_list.len()
+        )));
+    }
+
+    // Reject duplicate identifiers in commitments and shares
+    let mut seen_commitments = HashSet::with_capacity(commitment_list.len());
+    for cs in commitment_list {
+        if !seen_commitments.insert(cs.identifier.value()) {
+            return Err(FrostError::DuplicateParticipant(cs.identifier.value()));
+        }
+    }
+    let mut seen_shares = HashSet::with_capacity(signature_shares.len());
+    for share in signature_shares {
+        if !seen_shares.insert(share.identifier.value()) {
+            return Err(FrostError::DuplicateParticipant(share.identifier.value()));
+        }
+        if !seen_commitments.contains(&share.identifier.value()) {
+            return Err(FrostError::InvalidParticipant(format!(
+                "Signature share from {} has no matching commitment",
+                share.identifier
+            )));
+        }
+    }
+
+    // Compute binding factors once
     let binding_factors: Vec<(Identifier, [u8; 32])> = commitment_list
         .iter()
         .map(|cs| {
@@ -80,14 +114,31 @@ pub fn aggregate(
 
     // Compute group commitment R
     let group_commitment = compute_group_commitment(commitment_list, &binding_factors)?;
-
-    // Get R.x
     let r_pk = PublicKey::from_slice(&group_commitment)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let (r_xonly, _) = r_pk.x_only_public_key();
+    let (r_xonly, r_parity) = r_pk.x_only_public_key();
     let r = r_xonly.serialize();
 
-    // Sum all signature shares
+    // Verify every signature share before summing (identifies malicious participants)
+    for share in signature_shares {
+        let valid = verify_signature_share_with_context(
+            share,
+            commitment_list,
+            &binding_factors,
+            &r_xonly.serialize(),
+            r_parity,
+            public_key_package,
+            msg,
+        )?;
+        if !valid {
+            return Err(FrostError::MaliciousParticipant(format!(
+                "Invalid signature share from {}",
+                share.identifier
+            )));
+        }
+    }
+
+    // Sum all verified signature shares
     let mut s = [0u8; 32];
     for share in signature_shares {
         s = scalar_add(&s, &share.share)?;
@@ -96,61 +147,51 @@ pub fn aggregate(
     Ok(Signature { r, s })
 }
 
-/// Compute group commitment R.
-fn compute_group_commitment(
-    commitment_list: &[CommitmentShare],
-    binding_factors: &[(Identifier, [u8; 32])],
-) -> Result<[u8; 33]> {
-    let secp = Secp256k1::new();
-    let mut result: Option<PublicKey> = None;
-
-    for cs in commitment_list {
-        let binding = binding_factors
-            .iter()
-            .find(|(id, _)| *id == cs.identifier)
-            .map(|(_, b)| b)
-            .ok_or_else(|| {
-                FrostError::MissingData(format!("No binding factor for {}", cs.identifier))
-            })?;
-
-        let d = PublicKey::from_slice(&cs.commitments.hiding)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let e = PublicKey::from_slice(&cs.commitments.binding)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-        // R_i = D_i + E_i * rho_i
-        let binding_sk =
-            SecretKey::from_slice(binding).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let e_scaled = e
-            .mul_tweak(&secp, &binding_sk.into())
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-        let r_i = d
-            .combine(&e_scaled)
-            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-        result = match result {
-            None => Some(r_i),
-            Some(acc) => Some(
-                acc.combine(&r_i)
-                    .map_err(|e| FrostError::CryptoError(e.to_string()))?,
-            ),
-        };
-    }
-
-    let result = result.ok_or_else(|| FrostError::MissingData("No commitments".into()))?;
-    Ok(result.serialize())
-}
-
-/// Verify a signature share.
+/// Verify an individual signature share against the participant's verification share
+/// and nonce commitment, properly accounting for both `R` and `P` BIP340 Y-parities.
 pub fn verify_signature_share(
-    share: &crate::signing::SignatureShare,
+    share: &SignatureShare,
     commitment_list: &[CommitmentShare],
     public_key_package: &PublicKeyPackage,
     msg: &[u8],
 ) -> Result<bool> {
-    let secp = Secp256k1::new();
+    let binding_factors: Vec<(Identifier, [u8; 32])> = commitment_list
+        .iter()
+        .map(|cs| {
+            let bf = compute_binding_factor(&cs.identifier, commitment_list, msg)?;
+            Ok((cs.identifier, bf))
+        })
+        .collect::<Result<Vec<_>>>()?;
 
-    // Get participant's verification share
+    let group_commitment = compute_group_commitment(commitment_list, &binding_factors)?;
+    let r_pk = PublicKey::from_slice(&group_commitment)
+        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let (r_xonly, r_parity) = r_pk.x_only_public_key();
+
+    verify_signature_share_with_context(
+        share,
+        commitment_list,
+        &binding_factors,
+        &r_xonly.serialize(),
+        r_parity,
+        public_key_package,
+        msg,
+    )
+}
+
+fn verify_signature_share_with_context(
+    share: &SignatureShare,
+    commitment_list: &[CommitmentShare],
+    binding_factors: &[(Identifier, [u8; 32])],
+    r_xonly: &[u8; 32],
+    r_parity: secp256k1::Parity,
+    public_key_package: &PublicKeyPackage,
+    msg: &[u8],
+) -> Result<bool> {
+    if share.share >= SECP256K1_ORDER {
+        return Ok(false);
+    }
+
     let vs = public_key_package
         .verification_share(share.identifier)
         .ok_or_else(|| {
@@ -160,242 +201,84 @@ pub fn verify_signature_share(
             ))
         })?;
 
-    // Compute binding factors
-    let binding_factors: Vec<(Identifier, [u8; 32])> = commitment_list
-        .iter()
-        .map(|cs| {
-            let bf = compute_binding_factor(&cs.identifier, commitment_list, msg)?;
-            Ok((cs.identifier, bf))
-        })
-        .collect::<Result<Vec<_>>>()?;
-
-    // Compute group commitment R
-    let group_commitment = compute_group_commitment(commitment_list, &binding_factors)?;
-
-    // Get binding factor for this participant
     let rho = binding_factors
         .iter()
         .find(|(id, _)| *id == share.identifier)
         .map(|(_, b)| b)
         .ok_or_else(|| FrostError::MissingData("No binding factor".into()))?;
 
-    // Compute challenge
-    let challenge = compute_challenge(
-        &group_commitment,
-        &public_key_package.group_public_key().to_bytes(),
-        msg,
-    )?;
+    let p_pk = PublicKey::from_slice(&public_key_package.group_public_key().to_bytes())
+        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let (p_xonly, p_parity) = p_pk.x_only_public_key();
 
-    // Compute Lagrange coefficient
-    let lambda = compute_lagrange_coefficient(
-        &share.identifier,
-        &commitment_list
-            .iter()
-            .map(|cs| cs.identifier)
-            .collect::<Vec<_>>(),
-    )?;
+    let challenge = compute_challenge(r_xonly, &p_xonly.serialize(), msg);
 
-    // Get participant's commitment
+    let participants: Vec<Identifier> = commitment_list.iter().map(|cs| cs.identifier).collect();
+    let lambda = compute_lagrange_coefficient(&share.identifier, &participants)?;
+
     let cs = commitment_list
         .iter()
         .find(|cs| cs.identifier == share.identifier)
         .ok_or_else(|| FrostError::MissingData("No commitment".into()))?;
 
-    // Verify: g^z_i == R_i * Y_i^(c * lambda_i)
-    // R_i = D_i + E_i * rho_i
+    // R_i = D_i + rho_i * E_i
     let d = PublicKey::from_slice(&cs.commitments.hiding)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
     let e = PublicKey::from_slice(&cs.commitments.binding)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
 
-    let rho_sk = SecretKey::from_slice(rho).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let e_scaled = e
-        .mul_tweak(&secp, &rho_sk.into())
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let r_i = d
-        .combine(&e_scaled)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-    // Y_i^(c * lambda_i)
-    let y_i = PublicKey::from_slice(&vs.public_key)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let c_lambda = scalar_mul(&challenge, &lambda)?;
-    let c_lambda_sk =
-        SecretKey::from_slice(&c_lambda).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let y_scaled = y_i
-        .mul_tweak(&secp, &c_lambda_sk.into())
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-    // R_i * Y_i^(c * lambda_i)
-    let expected = r_i
-        .combine(&y_scaled)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-    // g^z_i
-    let z_sk =
-        SecretKey::from_slice(&share.share).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let actual = PublicKey::from_secret_key(&secp, &z_sk);
-
-    Ok(actual.serialize() == expected.serialize())
-}
-
-/// Compute challenge hash.
-fn compute_challenge(
-    group_commitment: &[u8; 33],
-    group_public_key: &[u8; 33],
-    msg: &[u8],
-) -> Result<[u8; 32]> {
-    let r_pk = PublicKey::from_slice(group_commitment)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let (r_xonly, _) = r_pk.x_only_public_key();
-
-    let p_pk = PublicKey::from_slice(group_public_key)
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let (p_xonly, _) = p_pk.x_only_public_key();
-
-    let tag = Sha256::digest(b"BIP0340/challenge");
-    let mut hasher = Sha256::new();
-    hasher.update(tag);
-    hasher.update(tag);
-    hasher.update(r_xonly.serialize());
-    hasher.update(p_xonly.serialize());
-    hasher.update(msg);
-
-    Ok(hasher.finalize().into())
-}
-
-/// Compute Lagrange coefficient.
-fn compute_lagrange_coefficient(
-    identifier: &Identifier,
-    participants: &[Identifier],
-) -> Result<[u8; 32]> {
-    let x_i = identifier.value() as i64;
-    let mut num: i64 = 1;
-    let mut den: i64 = 1;
-
-    for p in participants {
-        if p == identifier {
-            continue;
-        }
-        let x_j = p.value() as i64;
-        num *= x_j;
-        den *= x_j - x_i;
-    }
-
-    if den == 0 {
-        return Err(FrostError::InvalidParticipant(
-            "Duplicate participant".into(),
-        ));
-    }
-
-    let negative = (num < 0) != (den < 0);
-    let num = num.unsigned_abs();
-    let den = den.unsigned_abs();
-
-    let mut result = [0u8; 32];
-    result[24..32].copy_from_slice(&num.to_be_bytes());
-    let num_sk =
-        SecretKey::from_slice(&result).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-    let mut den_bytes = [0u8; 32];
-    den_bytes[24..32].copy_from_slice(&den.to_be_bytes());
-    let den_sk =
-        SecretKey::from_slice(&den_bytes).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-    let den_inv = scalar_inverse(&den_sk.secret_bytes())?;
-    let lambda = scalar_mul(&num_sk.secret_bytes(), &den_inv)?;
-
-    if negative {
-        scalar_negate(&lambda)
+    let e_scaled = if rho.iter().all(|&b| b == 0) {
+        None
     } else {
-        Ok(lambda)
+        let mut rho_sk =
+            SecretKey::from_slice(rho).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let pt = e
+            .mul_tweak(SECP256K1, &rho_sk.into())
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        rho_sk.non_secure_erase();
+        Some(pt)
+    };
+
+    let mut r_i = point_add_opt(Some(d), e_scaled);
+    // Match sign(): negate R_i when group commitment R has odd Y
+    if r_parity == secp256k1::Parity::Odd {
+        r_i = r_i.map(|p| p.negate(SECP256K1));
     }
-}
 
-/// Scalar addition.
-fn scalar_add(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
-    let is_a_zero = a.iter().all(|&x| x == 0);
-    if is_a_zero {
-        return Ok(*b);
-    }
-
-    let is_b_zero = b.iter().all(|&x| x == 0);
-    if is_b_zero {
-        return Ok(*a);
-    }
-
-    let sk_a = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let sk_b = SecretKey::from_slice(b).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-    let result = sk_a
-        .add_tweak(&sk_b.into())
+    // Match sign(): negate Y_i when group public key P has odd Y
+    let mut y_i = PublicKey::from_slice(&vs.public_key)
         .map_err(|e| FrostError::CryptoError(e.to_string()))?;
-
-    Ok(result.secret_bytes())
-}
-
-/// Scalar multiplication.
-fn scalar_mul(a: &[u8; 32], b: &[u8; 32]) -> Result<[u8; 32]> {
-    let is_a_zero = a.iter().all(|&x| x == 0);
-    let is_b_zero = b.iter().all(|&x| x == 0);
-    if is_a_zero || is_b_zero {
-        return Ok([0u8; 32]);
+    if p_parity == secp256k1::Parity::Odd {
+        y_i = y_i.negate(SECP256K1);
     }
 
-    let sk_a = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    let sk_b = SecretKey::from_slice(b).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    // (c * lambda_i) * Y_i
+    let c_lambda = scalar_mul(&challenge, &lambda)?;
+    let y_scaled = if c_lambda.iter().all(|&b| b == 0) {
+        None
+    } else {
+        let mut c_lambda_sk =
+            SecretKey::from_slice(&c_lambda).map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let pt = y_i
+            .mul_tweak(SECP256K1, &c_lambda_sk.into())
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        c_lambda_sk.non_secure_erase();
+        Some(pt)
+    };
 
-    let result = sk_a
-        .mul_tweak(&sk_b.into())
-        .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+    let expected = point_add_opt(r_i, y_scaled);
 
-    Ok(result.secret_bytes())
-}
+    let actual = if share.share.iter().all(|&b| b == 0) {
+        None
+    } else {
+        let mut z_sk = SecretKey::from_slice(&share.share)
+            .map_err(|e| FrostError::CryptoError(e.to_string()))?;
+        let pt = PublicKey::from_secret_key(SECP256K1, &z_sk);
+        z_sk.non_secure_erase();
+        Some(pt)
+    };
 
-/// Scalar negation.
-fn scalar_negate(a: &[u8; 32]) -> Result<[u8; 32]> {
-    let is_zero = a.iter().all(|&x| x == 0);
-    if is_zero {
-        return Ok(*a);
-    }
-
-    let sk = SecretKey::from_slice(a).map_err(|e| FrostError::CryptoError(e.to_string()))?;
-    Ok(sk.negate().secret_bytes())
-}
-
-/// Scalar inverse using Fermat's little theorem.
-fn scalar_inverse(a: &[u8; 32]) -> Result<[u8; 32]> {
-    let is_zero = a.iter().all(|&x| x == 0);
-    if is_zero {
-        return Err(FrostError::CryptoError("Cannot invert zero".into()));
-    }
-
-    let n_minus_2: [u8; 32] = [
-        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-        0xFE, 0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36,
-        0x41, 0x3F,
-    ];
-
-    let mut result = [0u8; 32];
-    result[31] = 1;
-
-    let mut base = *a;
-
-    for i in (0..256).rev() {
-        let byte_idx = i / 8;
-        let bit_idx = i % 8;
-        let bit = (n_minus_2[31 - byte_idx] >> bit_idx) & 1;
-
-        if bit == 1 {
-            result = scalar_mul(&result, &base)?;
-        }
-
-        if i > 0 {
-            base = scalar_mul(&base, &base)?;
-        }
-    }
-
-    Ok(result)
+    Ok(actual == expected)
 }
 
 #[cfg(test)]
@@ -411,20 +294,10 @@ mod tests {
 
         let bytes = sig.to_bytes();
         let recovered = Signature::from_bytes(&bytes).unwrap();
-
         assert_eq!(sig, recovered);
-    }
 
-    #[test]
-    fn test_signature_hex() {
-        let sig = Signature {
-            r: [0xab; 32],
-            s: [0xcd; 32],
-        };
-
-        let hex = sig.to_hex();
-        let recovered = Signature::from_hex(&hex).unwrap();
-
-        assert_eq!(sig, recovered);
+        let hex_str = sig.to_hex();
+        let from_hex = Signature::from_hex(&hex_str).unwrap();
+        assert_eq!(sig, from_hex);
     }
 }

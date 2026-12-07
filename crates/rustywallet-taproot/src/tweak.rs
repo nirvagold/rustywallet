@@ -5,7 +5,7 @@
 use crate::error::TaprootError;
 use crate::tagged_hash::{TapNodeHash, TapTweakHash};
 use crate::xonly::{Parity, XOnlyPublicKey};
-use secp256k1::{Secp256k1, SecretKey};
+use secp256k1::{SecretKey, SECP256K1};
 
 /// Tweak a public key for Taproot
 ///
@@ -14,13 +14,11 @@ pub fn tweak_public_key(
     internal_key: &XOnlyPublicKey,
     merkle_root: Option<&TapNodeHash>,
 ) -> Result<(XOnlyPublicKey, Parity), TaprootError> {
-    let secp = Secp256k1::new();
-
     // Compute tweak
     let tweak_hash = TapTweakHash::from_key_and_merkle_root(&internal_key.serialize(), merkle_root);
 
     // Apply tweak
-    internal_key.tweak_add(&secp, tweak_hash.as_bytes())
+    internal_key.tweak_add(SECP256K1, tweak_hash.as_bytes())
 }
 
 /// Tweak a private key for Taproot
@@ -31,14 +29,12 @@ pub fn tweak_private_key(
     internal_pubkey: &XOnlyPublicKey,
     merkle_root: Option<&TapNodeHash>,
 ) -> Result<[u8; 32], TaprootError> {
-    let secp = Secp256k1::new();
-
     // Get the secret key
     let mut sk = SecretKey::from_slice(secret_key)
         .map_err(|e| TaprootError::Secp256k1Error(e.to_string()))?;
 
     // Check if we need to negate (if y-coordinate is odd)
-    let pubkey = sk.public_key(&secp);
+    let pubkey = sk.public_key(SECP256K1);
     let (_, parity) = pubkey.x_only_public_key();
 
     if parity == secp256k1::Parity::Odd {
@@ -53,11 +49,14 @@ pub fn tweak_private_key(
     let scalar = secp256k1::Scalar::from_be_bytes(*tweak_hash.as_bytes())
         .map_err(|e| TaprootError::InvalidTweak(e.to_string()))?;
 
-    let tweaked = sk
+    let mut tweaked = sk
         .add_tweak(&scalar)
         .map_err(|e| TaprootError::InvalidTweak(e.to_string()))?;
+    sk.non_secure_erase();
+    let result = tweaked.secret_bytes();
+    tweaked.non_secure_erase();
 
-    Ok(tweaked.secret_bytes())
+    Ok(result)
 }
 
 /// Compute the output key from internal key and merkle root
@@ -78,14 +77,13 @@ mod tests {
     use super::*;
 
     fn get_test_keypair() -> ([u8; 32], XOnlyPublicKey) {
-        let secp = Secp256k1::new();
         let secret = [
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x01,
         ];
         let sk = SecretKey::from_slice(&secret).unwrap();
-        let pk = sk.public_key(&secp);
+        let pk = sk.public_key(SECP256K1);
         let (xonly, _) = pk.x_only_public_key();
         (secret, XOnlyPublicKey::from_inner(xonly))
     }
@@ -119,7 +117,6 @@ mod tests {
 
     #[test]
     fn test_tweak_private_key() {
-        let secp = Secp256k1::new();
         let (secret, internal_key) = get_test_keypair();
 
         // Tweak private key
@@ -127,7 +124,7 @@ mod tests {
 
         // Derive public key from tweaked private key
         let tweaked_sk = SecretKey::from_slice(&tweaked_secret).unwrap();
-        let tweaked_pk = tweaked_sk.public_key(&secp);
+        let tweaked_pk = tweaked_sk.public_key(SECP256K1);
         let (tweaked_xonly, _) = tweaked_pk.x_only_public_key();
 
         // Tweak public key directly

@@ -20,6 +20,9 @@ pub const MUSIG_AUX_TAG: &[u8] = b"MuSig/aux";
 /// Tag for BIP340 challenge hash.
 pub const BIP340_CHALLENGE_TAG: &[u8] = b"BIP0340/challenge";
 
+/// Tag for BIP341 TapTweak hash.
+pub const TAPTWEAK_TAG: &[u8] = b"TapTweak";
+
 /// Compute a tagged hash as per BIP340.
 ///
 /// tagged_hash(tag, msg) = SHA256(SHA256(tag) || SHA256(tag) || msg)
@@ -36,9 +39,14 @@ pub fn tagged_hash(tag: &[u8], msg: &[u8]) -> [u8; 32] {
     result
 }
 
-/// Compute BIP340 challenge hash.
+/// Compute BIP340 challenge hash for a 32-byte message.
 pub fn challenge_hash(r_x: &[u8; 32], pk_x: &[u8; 32], msg: &[u8; 32]) -> [u8; 32] {
-    let mut data = Vec::with_capacity(96);
+    challenge_hash_slice(r_x, pk_x, msg)
+}
+
+/// Compute BIP340 challenge hash for an arbitrary-length message.
+pub fn challenge_hash_slice(r_x: &[u8; 32], pk_x: &[u8; 32], msg: &[u8]) -> [u8; 32] {
+    let mut data = Vec::with_capacity(64 + msg.len());
     data.extend_from_slice(r_x);
     data.extend_from_slice(pk_x);
     data.extend_from_slice(msg);

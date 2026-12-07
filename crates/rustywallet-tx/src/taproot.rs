@@ -1,22 +1,18 @@
-//! Taproot (P2TR) transaction signing support
+//! Taproot (P2TR) transaction signing support (BIP341/BIP342).
 //!
 //! Provides key-path and script-path signing for Taproot inputs.
 
 use crate::error::{Result, TxError};
 use crate::types::Transaction;
 use rustywallet_taproot::{
-    sighash::TxOut as TaprootTxOut, taproot_key_path_sighash, tweak_private_key, SchnorrSignature,
-    TaprootSighashType, XOnlyPublicKey,
+    compute_taproot_key_path_sighash, compute_taproot_script_path_sighash,
+    sighash::{OutPoint as TaprootOutPoint, TxOut as TaprootTxOut},
+    tweak_private_key, LeafVersion, SchnorrSignature, TapLeafHash, TaprootSighashType,
+    XOnlyPublicKey,
 };
-use secp256k1::{Secp256k1, SecretKey};
+use secp256k1::{SecretKey, SECP256K1};
 
-/// Sign a P2TR key-path input
-///
-/// # Arguments
-/// * `tx` - Transaction to sign
-/// * `input_index` - Index of the input to sign
-/// * `prevouts` - All previous outputs (values and scriptPubKeys)
-/// * `private_key` - 32-byte private key
+/// Sign a P2TR key-path input with `SIGHASH_DEFAULT`.
 pub fn sign_p2tr_key_path(
     tx: &mut Transaction,
     input_index: usize,
@@ -32,7 +28,7 @@ pub fn sign_p2tr_key_path(
     )
 }
 
-/// Sign a P2TR key-path input with explicit sighash type
+/// Sign a P2TR key-path input with an explicit [`TaprootSighashType`].
 pub fn sign_p2tr_key_path_with_sighash(
     tx: &mut Transaction,
     input_index: usize,
@@ -47,26 +43,22 @@ pub fn sign_p2tr_key_path_with_sighash(
         });
     }
 
-    // Compute sighash
     let sighash = compute_key_path_sighash(tx, input_index, prevouts, sighash_type)?;
 
-    // Derive x-only public key
-    let secp = Secp256k1::new();
-    let sk =
+    let mut sk =
         SecretKey::from_slice(private_key).map_err(|e| TxError::SigningFailed(e.to_string()))?;
-    let pk = sk.public_key(&secp);
+    let pk = sk.public_key(SECP256K1);
+    sk.non_secure_erase();
     let (xonly, _) = pk.x_only_public_key();
     let internal_key = XOnlyPublicKey::from_inner(xonly);
 
-    // Tweak private key for key-path spending (no script tree)
-    let tweaked_key = tweak_private_key(private_key, &internal_key, None)
+    let mut tweaked_key = tweak_private_key(private_key, &internal_key, None)
         .map_err(|e| TxError::TaprootError(e.to_string()))?;
 
-    // Sign with tweaked key
     let sig = SchnorrSignature::sign(&sighash, &tweaked_key)
         .map_err(|e| TxError::TaprootError(e.to_string()))?;
+    tweaked_key.fill(0);
 
-    // Build witness with sighash type byte if not DEFAULT
     let mut sig_bytes = sig.serialize().to_vec();
     if sighash_type != TaprootSighashType::Default {
         sig_bytes.push(sighash_type.to_u8());
@@ -76,14 +68,94 @@ pub fn sign_p2tr_key_path_with_sighash(
     Ok(())
 }
 
-/// Compute key-path sighash for a Taproot input
-fn compute_key_path_sighash(
+/// Sign a P2TR script-path input (BIP342 Tapscript) with `SIGHASH_DEFAULT`.
+///
+/// Sets the witness stack to `[signature, script, control_block]` for a single-key
+/// Tapscript leaf (e.g., `<xonly_pk> OP_CHECKSIG`).
+pub fn sign_p2tr_script_path(
+    tx: &mut Transaction,
+    input_index: usize,
+    prevouts: &[(u64, Vec<u8>)],
+    private_key: &[u8; 32],
+    script: &[u8],
+    control_block: &[u8],
+) -> Result<()> {
+    sign_p2tr_script_path_with_sighash(
+        tx,
+        input_index,
+        prevouts,
+        private_key,
+        script,
+        control_block,
+        TaprootSighashType::Default,
+    )
+}
+
+/// Sign a P2TR script-path input (BIP342 Tapscript) with an explicit [`TaprootSighashType`].
+pub fn sign_p2tr_script_path_with_sighash(
+    tx: &mut Transaction,
+    input_index: usize,
+    prevouts: &[(u64, Vec<u8>)],
+    private_key: &[u8; 32],
+    script: &[u8],
+    control_block: &[u8],
+    sighash_type: TaprootSighashType,
+) -> Result<()> {
+    if input_index >= tx.inputs.len() {
+        return Err(TxError::InputIndexOutOfBounds {
+            index: input_index,
+            count: tx.inputs.len(),
+        });
+    }
+    if control_block.is_empty() {
+        return Err(TxError::TaprootError("Empty Taproot control block".into()));
+    }
+
+    let leaf_version_byte = control_block[0] & 0xfe;
+    let leaf_version =
+        LeafVersion::new(leaf_version_byte).map_err(|e| TxError::TaprootError(e.to_string()))?;
+    let leaf_hash = TapLeafHash::from_script(leaf_version.to_u8(), script);
+
+    let sighash = compute_script_path_sighash(
+        tx,
+        input_index,
+        prevouts,
+        &leaf_hash,
+        0,
+        0xffff_ffff,
+        sighash_type,
+    )?;
+
+    // Script-path leaf keys are NOT Taproot-tweaked
+    let sig = SchnorrSignature::sign(&sighash, private_key)
+        .map_err(|e| TxError::TaprootError(e.to_string()))?;
+
+    let mut sig_bytes = sig.serialize().to_vec();
+    if sighash_type != TaprootSighashType::Default {
+        sig_bytes.push(sighash_type.to_u8());
+    }
+
+    tx.inputs[input_index].witness = vec![sig_bytes, script.to_vec(), control_block.to_vec()];
+
+    Ok(())
+}
+
+/// Compute BIP341 key-path sighash for a Taproot input using real transaction outpoints.
+pub(crate) fn compute_key_path_sighash(
     tx: &Transaction,
     input_index: usize,
     prevouts: &[(u64, Vec<u8>)],
     sighash_type: TaprootSighashType,
 ) -> Result<[u8; 32]> {
-    // Convert prevouts to TaprootTxOut format
+    let outpoints: Vec<TaprootOutPoint> = tx
+        .inputs
+        .iter()
+        .map(|i| TaprootOutPoint {
+            txid: i.txid,
+            vout: i.vout,
+        })
+        .collect();
+
     let taproot_prevouts: Vec<TaprootTxOut> = prevouts
         .iter()
         .map(|(value, script)| TaprootTxOut {
@@ -92,7 +164,6 @@ fn compute_key_path_sighash(
         })
         .collect();
 
-    // Convert outputs to TaprootTxOut format
     let taproot_outputs: Vec<TaprootTxOut> = tx
         .outputs
         .iter()
@@ -102,19 +173,76 @@ fn compute_key_path_sighash(
         })
         .collect();
 
-    // Get sequences
     let sequences: Vec<u32> = tx.inputs.iter().map(|i| i.sequence).collect();
 
-    Ok(taproot_key_path_sighash(
+    compute_taproot_key_path_sighash(
         tx.version,
         tx.locktime,
+        &outpoints,
         &taproot_prevouts,
         input_index,
         &sequences,
         &taproot_outputs,
         sighash_type,
         None,
-    ))
+    )
+    .map_err(|e| TxError::TaprootError(e.to_string()))
+}
+
+/// Compute BIP342 script-path sighash for a Taproot input using real transaction outpoints.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_script_path_sighash(
+    tx: &Transaction,
+    input_index: usize,
+    prevouts: &[(u64, Vec<u8>)],
+    leaf_hash: &TapLeafHash,
+    key_version: u8,
+    codesep_pos: u32,
+    sighash_type: TaprootSighashType,
+) -> Result<[u8; 32]> {
+    let outpoints: Vec<TaprootOutPoint> = tx
+        .inputs
+        .iter()
+        .map(|i| TaprootOutPoint {
+            txid: i.txid,
+            vout: i.vout,
+        })
+        .collect();
+
+    let taproot_prevouts: Vec<TaprootTxOut> = prevouts
+        .iter()
+        .map(|(value, script)| TaprootTxOut {
+            value: *value,
+            script_pubkey: script.clone(),
+        })
+        .collect();
+
+    let taproot_outputs: Vec<TaprootTxOut> = tx
+        .outputs
+        .iter()
+        .map(|o| TaprootTxOut {
+            value: o.value,
+            script_pubkey: o.script_pubkey.clone(),
+        })
+        .collect();
+
+    let sequences: Vec<u32> = tx.inputs.iter().map(|i| i.sequence).collect();
+
+    compute_taproot_script_path_sighash(
+        tx.version,
+        tx.locktime,
+        &outpoints,
+        &taproot_prevouts,
+        input_index,
+        &sequences,
+        &taproot_outputs,
+        sighash_type,
+        None,
+        leaf_hash,
+        key_version,
+        codesep_pos,
+    )
+    .map_err(|e| TxError::TaprootError(e.to_string()))
 }
 
 /// Sign all P2TR inputs in a transaction
