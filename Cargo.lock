@@ -148,6 +148,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32637268377fc7b10a8c6d51de3e7fba1ce5dd371a96e342b34e6078db558e7f"
 
 [[package]]
+name = "bech32"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efbd3e1070bbdf4cd88a75264e18e8a26f7cb5c6949eadf0ceb85fb159cf08f8"
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -170,7 +176,7 @@ checksum = "1e499f9fc0407f50fe98af744ab44fa67d409f76b6772e1689ec8485eb0c0f66"
 dependencies = [
  "base58ck",
  "base64 0.21.7",
- "bech32",
+ "bech32 0.11.1",
  "bitcoin-internals",
  "bitcoin-io",
  "bitcoin-units",
@@ -544,7 +550,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1365,7 +1371,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1628,7 +1634,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1721,7 +1727,7 @@ dependencies = [
 name = "rustywallet-address"
 version = "0.3.0"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "bs58",
  "hex",
  "proptest",
@@ -1737,7 +1743,7 @@ dependencies = [
 name = "rustywallet-batch"
 version = "0.3.0"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "bs58",
  "k256",
  "memmap2",
@@ -1846,7 +1852,7 @@ version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "bech32",
+ "bech32 0.12.0",
  "bs58",
  "clap",
  "colored",
@@ -1878,7 +1884,7 @@ dependencies = [
 name = "rustywallet-descriptor"
 version = "0.2.0"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "bitcoin",
  "bs58",
  "hex",
@@ -2034,7 +2040,7 @@ dependencies = [
 name = "rustywallet-lightning"
 version = "0.2.1"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "hex",
  "proptest",
  "rand 0.8.8",
@@ -2093,7 +2099,7 @@ dependencies = [
 name = "rustywallet-multisig"
 version = "0.3.0"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "bitcoin",
  "bs58",
  "hex",
@@ -2206,7 +2212,7 @@ dependencies = [
 name = "rustywallet-silent"
 version = "0.1.0"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "hex",
  "proptest",
  "rustywallet-keys",
@@ -2220,7 +2226,7 @@ dependencies = [
 name = "rustywallet-taproot"
 version = "0.1.0"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "bitcoin",
  "hex",
  "proptest",
@@ -2245,7 +2251,7 @@ dependencies = [
 name = "rustywallet-tx"
 version = "0.4.0"
 dependencies = [
- "bech32",
+ "bech32 0.12.0",
  "bitcoin",
  "bs58",
  "hex",
@@ -2546,7 +2552,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

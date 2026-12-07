@@ -30,7 +30,7 @@ thiserror = "2.0"
 
 # Encoding
 bs58 = { version = "0.5", features = ["check"] }
-bech32 = "0.11"
+bech32 = "0.12"
 
 [dev-dependencies]
 proptest = "1.0"
