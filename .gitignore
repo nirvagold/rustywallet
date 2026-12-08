@@ -29,6 +29,7 @@ Thumbs.db
 addresses.txt
 *.txt
 !README.txt
+!crates/rustywallet-hd/src/slip39/wordlist.txt
 
 # Log files
 *.log
