@@ -1,13 +1,13 @@
 # `rustywallet` Documentation
 
-Welcome to the `rustywallet` documentation — a modular ecosystem of **28 Rust crates** and a **21-command developer CLI** for Bitcoin and cryptocurrency wallet engineering.
+Welcome to the `rustywallet` documentation — a modular ecosystem of **29 Rust crates**, a **22-command developer CLI & interactive TUI**, a **100% client-side [WebAssembly Bitcoin Playground](https://nirvagold.github.io/rustywallet/)**, and a **non-custodial AI agent MCP server**.
 
 ## Table of Contents
 
 ### Getting Started
 - [Installation](./getting-started/installation.md) — Umbrella feature bundles, individual crate versions, and MSRV (`1.85+`)
 - [Quick Start](./getting-started/quick-start.md) — Unified `Wallet` facade, addresses, Electrum, transactions, and import/export
-- [Choosing the Right Crate](./getting-started/choosing-crates.md) — Use-case matrix and Mermaid dependency graph across all 28 crates
+- [Choosing the Right Crate](./getting-started/choosing-crates.md) — Use-case matrix and Mermaid dependency graph across the workspace crates
 
 ### Guides
 - [Key Management](./guides/key-management.md) — `PrivateKey`, `PublicKey`, WIF, zeroization, constant-time ops
@@ -21,7 +21,7 @@ Welcome to the `rustywallet` documentation — a modular ecosystem of **28 Rust 
 - [Privacy](./guides/privacy.md) — BIP352 Silent Payments, CoinJoin, BIP78 PayJoin, and Bloom filters
 - [AI Agent MCP Server](./guides/mcp-server.md) — Non-custodial, policy-guarded Bitcoin MCP server (18 tools, Claude Code / Cursor / Antigravity configs)
 - [Air-Gapped Custody & Taproot Vaults](./guides/airgap-vaults.md) — Coldcard BBQr animated QRs, pure-Rust QR encoder, BIP-329 labels, encrypted vaults, Taproot policy compiler
-- [CLI Guide](./guides/cli.md) — Complete reference for the `rustywallet` 21-command Swiss-Army CLI
+- [CLI Guide](./guides/cli.md) — Complete reference for the `rustywallet` 22-command Swiss-Army CLI &amp; 5-tab `rustywallet tui`
 
 ### Advanced Topics
 - [High-Performance Batch Generation](./advanced/batch-generation.md) — CSPRNG `FastKeyGenerator`, EC `P += G` + Montgomery batch-inversion `BatchKeypairGenerator`, `BatchAddressGenerator`, mmap
@@ -35,6 +35,7 @@ Welcome to the `rustywallet` documentation — a modular ecosystem of **28 Rust 
 - [Security Policy](../SECURITY.md) — Vulnerability reporting, threat model, and 28-crate security scope
 
 ### External & Reference Links
+- [Live Web Playground (Client-Side WASM)](https://nirvagold.github.io/rustywallet/)
 - [API Reference (docs.rs)](https://docs.rs/rustywallet)
 - [Runnable Examples & Live Proofs](../examples/README.md)
 - [Roadmap](../ROADMAP.md) · [Changelog](../CHANGELOG.md)

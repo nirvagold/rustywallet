@@ -5,14 +5,16 @@
 <h1 align="center">rustywallet</h1>
 
 <p align="center">
-  <strong>Modular, batteries-included Bitcoin &amp; cryptography toolkit in Rust — 28 focused crates + 21-command Swiss-Army CLI + AI Agent MCP Server.</strong><br />
-  From BIP39, HD wallets, and Output Descriptors to Taproot Vault Policies, MuSig2, FROST, Silent Payments, PSBT v2, Coldcard BBQr QRs, BIP-329, Encrypted Vaults, BOLT12, and Electrum.
+  <strong>Modular, batteries-included Bitcoin &amp; cryptography toolkit in Rust — 29 focused crates + 22-command CLI &amp; Interactive TUI + WebAssembly Playground + AI Agent MCP Server.</strong><br />
+  From BIP39, HD wallets, and Output Descriptors to Taproot Vault Policies, MuSig2, FROST, Silent Payments, PSBT v2, Coldcard BBQr QRs, BIP-329, Encrypted Vaults, BOLT12, and Electrum.<br />
+  <strong>Try Live Web Playground (100% Client-Side Rust/WASM): <a href="https://nirvagold.github.io/rustywallet/">https://nirvagold.github.io/rustywallet/</a></strong>
 </p>
 
 <p align="center">
   <a href="https://crates.io/crates/rustywallet"><img src="https://img.shields.io/crates/v/rustywallet.svg" alt="Crates.io" /></a>
   <a href="https://docs.rs/rustywallet"><img src="https://docs.rs/rustywallet/badge.svg" alt="docs.rs" /></a>
   <a href="https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml"><img src="https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/nirvagold/rustywallet/actions/workflows/pages.yml"><img src="https://github.com/nirvagold/rustywallet/actions/workflows/pages.yml/badge.svg" alt="WASM Playground" /></a>
   <a href="https://github.com/nirvagold/rustywallet/actions/workflows/regtest.yml"><img src="https://github.com/nirvagold/rustywallet/actions/workflows/regtest.yml/badge.svg" alt="bitcoind -regtest Consensus CI" /></a>
   <a href="https://github.com/nirvagold/rustywallet/actions/workflows/security.yml"><img src="https://github.com/nirvagold/rustywallet/actions/workflows/security.yml/badge.svg" alt="Security Audit" /></a>
   <a href="https://crates.io/crates/rustywallet"><img src="https://img.shields.io/crates/d/rustywallet.svg" alt="Downloads" /></a>
@@ -26,8 +28,9 @@
 # Install the Rust SDK (fast offline core by default; opt into any crate bundle)
 cargo add rustywallet
 
-# Or install the 21-command Swiss-Army Bitcoin CLI (includes `rustywallet mcp`, BBQr QR, vaults & policies)
+# Or install the 22-command Bitcoin CLI + 5-tab Interactive TUI (`rustywallet tui`, `mcp`, BBQr QR, vaults & policies)
 cargo install rustywallet-cli
+rustywallet tui
 
 # Or install the standalone non-custodial Bitcoin MCP server for AI agents
 cargo install rustywallet-mcp
@@ -37,9 +40,10 @@ cargo install rustywallet-mcp
 
 Building a modern Bitcoin application in Rust usually means stitching together a dozen disparate crates with incompatible `Network` enums, hand-rolling BIP327 MuSig2 / FROST / BIP352 Silent Payments / BBQr QR / Taproot policy glue, and bolting on AI agent guardrails, Electrum, Mempool, and CLI tooling yourself.
 
-`rustywallet` ships **28 composable crates** and a **21-command zero-panic developer CLI** under one workspace:
+`rustywallet` ships **29 composable crates**, a **22-command zero-panic developer CLI + 5-tab Interactive TUI**, and a **100% client-side WebAssembly Bitcoin Playground** under one workspace:
 
-- **Ergonomic, Modular DX:** Start with the unified `Wallet` facade (`rustywallet`, default `core` is 100% offline with zero `tokio`) or depend directly on any single crate (`rustywallet-taproot`, `rustywallet-musig`, `rustywallet-frost`, `rustywallet-silent`, `rustywallet-psbt`, `rustywallet-airgap`, `rustywallet-mcp`, `rustywallet-electrum`, ...).
+- **Ergonomic, Modular DX:** Start with the unified `Wallet` facade (`rustywallet`, default `core` is 100% offline with zero `tokio`) or depend directly on any single crate (`rustywallet-taproot`, `rustywallet-musig`, `rustywallet-frost`, `rustywallet-silent`, `rustywallet-psbt`, `rustywallet-airgap`, `rustywallet-mcp`, `rustywallet-wasm`, `rustywallet-electrum`, ...).
+- **Interactive TUI & Client-Side Web Playground:** Launch `rustywallet tui` for a cross-platform 5-tab terminal workbench with a live animated Coldcard BBQr QR player, or try the zero-backend **[WebAssembly Playground](https://nirvagold.github.io/rustywallet/)** powered by `rustywallet-wasm` (`v0.1.0`) directly in your browser.
 - **Non-Custodial AI Agent MCP Server (`rustywallet-mcp`):** First modular, watch-only, policy-guarded Bitcoin Model Context Protocol server in Rust — 18 tools, rolling 24h spending budget, mainnet lock (`allow_mainnet = false` by default), allowlists, human-approval thresholds, and zero private-key exposure.
 - **Air-Gapped Custody & Taproot Vaults (`rustywallet-airgap`):** Coldcard/Sparrow **BBQr** animated QRs + pure-Rust ISO/IEC 18004 Unicode/SVG QR renderer, official **BIP-329** wallet labels, `scrypt` + ChaCha20 + constant-time `HMAC-SHA256` encrypted local vaults, and BIP-341/342 **Taproot Vault Policy Compiler** (Inheritance, Social Recovery `OP_CHECKSIGADD`, 2-leaf HTLC).
 - **Bitcoin Core `-regtest` Consensus Verified:** Official test vectors for **BIP32, BIP38, BIP39, BIP84, BIP85, BIP86, BIP143, BIP173, BIP174, BIP327, BIP329, BIP340, BIP341, BIP350, BIP352, BIP370, BIP371, BIP380, BIP386, BIP78, BOLT11, and BOLT12** — cross-validated byte-for-byte against `bitcoin 0.32` and mined into real `bitcoind -regtest` blocks in CI (`regtest.yml`) alongside >15,000 adversarial parser fuzz invocations.
@@ -52,9 +56,10 @@ Building a modern Bitcoin application in Rust usually means stitching together a
 
 ```mermaid
 flowchart TB
-    subgraph SDK["SDK, CLI & AI Agents"]
+    subgraph SDK["SDK, CLI, TUI, WASM & AI Agents"]
         RW["rustywallet (Umbrella + Wallet Facade)"]
-        CLI["rustywallet-cli (21-command CLI)"]
+        CLI["rustywallet-cli (22-cmd CLI + 5-tab TUI)"]
+        WASM["rustywallet-wasm (Client-Side Playground)"]
         MCP["rustywallet-mcp<br/>Non-Custodial AI MCP Server"]
     end
 
@@ -116,7 +121,7 @@ Honest positioning to help you pick the right tool for your stack:
 
 | Capability | `rustywallet` | `rust-bitcoin` | `bdk` (`bdk_wallet`) |
 | --- | --- | --- | --- |
-| **Primary focus** | Modular all-in-one wallet toolkit + 21-command CLI + air-gap &amp; AI agent MCP | Low-level Bitcoin consensus primitives &amp; script/tx types | Stateful descriptor wallet engine &amp; UTXO sync |
+| **Primary focus** | Modular all-in-one wallet toolkit + 22-command CLI &amp; 5-tab TUI + WASM playground + air-gap &amp; AI agent MCP | Low-level Bitcoin consensus primitives &amp; script/tx types | Stateful descriptor wallet engine &amp; UTXO sync |
 | **Ergonomic `Wallet` one-liner API** | Built-in (`Wallet::generate`, `address`, `descriptor`, `sign_schnorr`) | Manual assembly | Descriptor-centric stateful wallet |
 | **Non-Custodial AI Agent MCP Server** | Built-in (`rustywallet-mcp` / `rustywallet mcp`, 18 tools + `SpendingPolicy`) | None | None |
 | **Air-Gap BBQr QR + BIP-329 + Taproot Vaults** | Built-in (`rustywallet-airgap`: Coldcard BBQr, pure-Rust QR, encrypted vault, MAST policies) | Separate crates | External |
@@ -125,7 +130,7 @@ Honest positioning to help you pick the right tool for your stack:
 | **BOLT11 / BOLT12 Lightning utilities** | Built-in (`lightning`) | Separate (`ldk` / `lightning-invoice`) | Separate |
 | **Built-in Electrum (TLS pinning) + Mempool** | Built-in (`electrum`, `mempool`, `recovery`) | External | Optional chain crates (`bdk_electrum`, `bdk_esplora`) |
 | **High-speed EC batch, vanity &amp; Bloom filters** | Built-in (`batch`, `vanity`, `bloom`) | External | Not in scope |
-| **Swiss-Army Developer CLI** | Built-in (`rustywallet-cli` — 21 commands, `--json`, stdin, completions) | None | `bdk-cli` (wallet-focused) |
+| **Swiss-Army Developer CLI &amp; TUI** | Built-in (`rustywallet-cli` — 22 commands, 5-tab `tui`, `--json`, stdin, completions) | None | `bdk-cli` (wallet-focused) |
 | **Consensus cross-validation &amp; Regtest CI** | Cross-validated vs `bitcoin 0.32` + 10 real `bitcoind -regtest` CI tests | Reference implementation | Built on `rust-bitcoin` |
 | **Formal 3rd-party security audit** | Not yet audited (see [`SECURITY.md`](./SECURITY.md)) | Heavily battle-tested | Battle-tested |
 
@@ -344,6 +349,10 @@ rustywallet labels validate wallet-labels.jsonl --json
 rustywallet vault show ./treasury.vault.json --json
 rustywallet policy inheritance --owner <XONLY> --heir <XONLY> --csv-blocks 52560 --qr
 
+# Interactive 5-tab Terminal Workbench (HD Wallet, Inspector, Taproot Vaults, animated BBQr QR, Fees)
+rustywallet tui
+rustywallet tui --tab vault --network testnet
+
 # Non-custodial AI agent MCP server over stdio JSON-RPC 2.0
 rustywallet mcp --max-tx-sats 100000 --daily-limit-sats 500000
 
@@ -358,7 +367,7 @@ rustywallet mempool fees --network testnet4 --json
 rustywallet completions zsh > ~/.zfunc/_rustywallet
 ```
 
-See the complete [CLI Guide](./docs/guides/cli.md) for all 21 commands and flags.
+See the complete [CLI Guide](./docs/guides/cli.md) for all 22 commands, interactive TUI keybindings, and flags.
 
 ---
 
@@ -418,7 +427,7 @@ cargo bench -p rustywallet-keys -p rustywallet-batch -p rustywallet-vanity -p ru
 
 ---
 
-## Workspace Crates (28)
+## Workspace Crates (29)
 
 ### Umbrella Feature Bundles (`rustywallet`)
 
@@ -435,13 +444,14 @@ cargo bench -p rustywallet-keys -p rustywallet-batch -p rustywallet-vanity -p ru
 | `full` | All 21 offline/sync library crates (`core` + `tx-suite` + `advanced` + `io` + `perf` + `airgap`) | No |
 | `full-network` | All 26 library crates (`full` + `network` + `mcp`) | Yes |
 
-### All 28 Crates
+### All 29 Crates
 
 | Crate | Version | Umbrella Feature | Description |
 | --- | --- | --- | --- |
 | [`rustywallet`](./crates/rustywallet) | `0.3.0` | — | Umbrella SDK + unified `Wallet` facade &amp; `WalletNetwork` |
-| [`rustywallet-cli`](./crates/rustywallet-cli) | `0.3.0` | *(binary)* | 21-command Swiss-Army Bitcoin CLI (`--json`, stdin, completions, `mcp`, BBQr, vaults, policies) |
-| [`rustywallet-mcp`](./crates/rustywallet-mcp) | `0.1.0` | `mcp` | Non-custodial, policy-guarded Bitcoin MCP server (18 tools, rolling 24h budget, stdio JSON-RPC) |
+| [`rustywallet-cli`](./crates/rustywallet-cli) | `0.4.0` | *(binary)* | 22-command Bitcoin CLI + 5-tab interactive `tui` (`--json`, stdin, completions, `mcp`, BBQr, vaults, policies) |
+| [`rustywallet-wasm`](./crates/rustywallet-wasm) | `0.1.0` | *(wasm32)* | Zero-unsafe WebAssembly bindings powering the client-side [Bitcoin Playground](https://nirvagold.github.io/rustywallet/) |
+| [`rustywallet-mcp`](./crates/rustywallet-mcp) | `0.1.1` | `mcp` | Non-custodial, policy-guarded Bitcoin MCP server (18 tools, rolling 24h budget, MCP Registry ready) |
 | [`rustywallet-airgap`](./crates/rustywallet-airgap) | `0.1.0` | `airgap` | Coldcard BBQr animated QRs, pure-Rust QR encoder, BIP-329 labels, encrypted vaults, Taproot vault policies |
 | [`rustywallet-keys`](./crates/rustywallet-keys) | `0.2.0` | `keys` | Zeroizing `PrivateKey`, `PublicKey`, WIF, constant-time ops |
 | [`rustywallet-address`](./crates/rustywallet-address) | `0.4.1` | `address` | P2PKH, P2WPKH, BIP341-tweaked P2TR, BIP352 Silent Payment, Ethereum |
@@ -472,6 +482,7 @@ cargo bench -p rustywallet-keys -p rustywallet-batch -p rustywallet-vanity -p ru
 
 ## Documentation & Resources
 
+- **Live Web Playground:** [nirvagold.github.io/rustywallet](https://nirvagold.github.io/rustywallet/) (100% client-side Rust/WASM — zero backend)
 - **Guides & Reference:** [`docs/`](./docs/README.md) — [Installation](./docs/getting-started/installation.md) · [Quick Start](./docs/getting-started/quick-start.md) · [Choosing Crates](./docs/getting-started/choosing-crates.md) · [AI Agent MCP Server](./docs/guides/mcp-server.md) · [Air-Gap & Taproot Vaults](./docs/guides/airgap-vaults.md) · [Taproot, MuSig2 & FROST](./docs/guides/taproot-musig-frost.md) · [CLI Guide](./docs/guides/cli.md) · [Security Best Practices](./docs/advanced/security.md)
 - **Live Proofs & Examples:** [`examples/README.md`](./examples/README.md)
 - **API Docs:** [docs.rs/rustywallet](https://docs.rs/rustywallet)

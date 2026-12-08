@@ -585,7 +585,7 @@ fn coordinator_expiration_abort_and_shamir_hardening() {
     assert_eq!(combine_shares(&split_a[1..3]).unwrap(), secret);
     let dbg = format!("{:?}", split_a[0]);
     assert!(dbg.contains("[REDACTED]"));
-    assert!(!dbg.contains(&format!("{:02x}", split_a[0].data[0])));
+    assert!(!dbg.contains(&hex::encode(&split_a[0].data[..8])));
 
     // Malformed / non-ASCII UTF-8 / odd-length hex must never panic
     assert!(ShamirShare::from_hex("🚀🔥💎").is_err());

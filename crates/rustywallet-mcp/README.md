@@ -180,6 +180,10 @@ Build strictly offline without Electrum/Mempool networking crates:
 cargo build -p rustywallet-mcp --no-default-features
 ```
 
+## MCP Registry
+
+- Official MCP Registry name: `mcp-name: io.github.nirvagold/rustywallet-mcp`
+
 ## License
 
 MIT

@@ -1,8 +1,9 @@
 {
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.nirvagold/rustywallet-mcp",
   "title": "rustywallet Bitcoin MCP Server",
   "description": "Non-custodial, policy-guarded Bitcoin Model Context Protocol (MCP) server in Rust with 18 tools for address/descriptor/TX/PSBT inspection, unsigned PSBT building, Taproot tweaking, MuSig2/FROST coordination, Lightning BOLT11/12 decoding, and optional Electrum/Mempool queries.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "homepage": "https://github.com/nirvagold/rustywallet/tree/main/crates/rustywallet-mcp",
   "repository": {
@@ -12,9 +13,9 @@
   },
   "packages": [
     {
-      "registry_type": "cargo",
+      "registryType": "cargo",
       "identifier": "rustywallet-mcp",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "transport": {
         "type": "stdio"
       },

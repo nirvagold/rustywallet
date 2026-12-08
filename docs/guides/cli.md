@@ -1,15 +1,18 @@
 # CLI Guide (`rustywallet-cli`)
 
-`rustywallet-cli` installs the `rustywallet` binary — a fast, zero-panic 21-command Swiss-Army-Knife Bitcoin and cryptocurrency developer CLI.
+`rustywallet-cli` installs the `rustywallet` binary — a fast, zero-panic **22-command** Swiss-Army-Knife Bitcoin and cryptocurrency developer CLI + 5-tab Interactive Terminal Workbench (`rustywallet tui`).
 
 ## Installation
 
 ```bash
-# Full CLI (18 offline crypto/air-gap tools + Electrum, Mempool.space & AI Agent MCP server)
+# Full CLI (18 offline crypto/air-gap tools + 5-tab interactive TUI + Electrum, Mempool.space & AI Agent MCP server)
 cargo install rustywallet-cli
 
-# Air-gapped / offline-only build (18 offline commands incl. BBQr QR, BIP-329, Vault & Taproot Policy — zero tokio)
+# Air-gapped / offline-only build (18 offline commands incl. BBQr QR, BIP-329, Vault & Taproot Policy — zero tokio, zero TUI)
 cargo install rustywallet-cli --no-default-features
+
+# Air-gapped CLI + Interactive TUI only (zero tokio / zero network)
+cargo install rustywallet-cli --no-default-features --features tui
 ```
 
 ## Global Flags & Safe Secret Handling
@@ -248,7 +251,25 @@ rustywallet mempool height --network signet
 rustywallet mempool broadcast <raw_tx_hex> --network testnet4
 ```
 
-### 18. `completions` — Shell Autocomplete Scripts
+### 18. `tui` — Interactive 5-Tab Terminal Workbench *(default `tui` feature)*
+
+Launch a cross-platform (Linux, macOS, Windows), offline-first 5-tab terminal workbench with a live animated Coldcard BBQr QR player, Taproot MAST vault policy compiler, universal cryptographic inspector, ephemeral BIP39/84/86 HD wallet, and opt-in Mempool.space fee monitor:
+
+```bash
+# Launch on default Wallet & HD tab (mainnet)
+rustywallet tui
+
+# Jump directly to a tab or switch to testnet
+rustywallet tui --tab vault --network testnet
+rustywallet tui --tab qr
+rustywallet tui --tab inspect
+rustywallet tui --tab network
+```
+
+- **Tabs:** `[1] Wallet & HD`, `[2] Universal Inspector`, `[3] Taproot Vaults`, `[4] Air-Gap BBQr QR`, `[5] Network & Fees`
+- **Keys:** `1`–`5`/`Tab` switch tabs, `↑`/`↓`/`j`/`k` navigate, `r` regenerate/reset, `s` reveal secret / cycle samples, `e` edit inspector input, `n` mainnet/testnet, `m`/`+`/`-` vault template & CSV timelock, `g` send to BBQr QR tab, `Space`/`←`/`→`/`i` QR play/step/invert, `f` manual fee refresh, `?` help, `q`/`Ctrl+C` clean quit.
+
+### 19. `completions` — Shell Autocomplete Scripts
 
 ```bash
 rustywallet completions bash > ~/.local/share/bash-completion/completions/rustywallet

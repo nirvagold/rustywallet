@@ -8,6 +8,25 @@ Per-crate release notes also live in each crate's `crates/<crate>/CHANGELOG.md`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+Wave 3 expansion to **29 crates** and a **22-command CLI + Interactive TUI** (`rustywallet-wasm` `0.1.0`, `rustywallet-cli` `0.4.0`, `rustywallet-mcp` `0.1.1`, client-side WebAssembly Bitcoin Playground on GitHub Pages, and `.github/workflows/pages.yml`).
+
+### Added
+
+- **WebAssembly Bindings & Client-Side Bitcoin Playground (`rustywallet-wasm` `0.1.0`, `playground/`, `.github/workflows/pages.yml`):**
+  - New `#![forbid(unsafe_code)]`, zero-panic `rustywallet-wasm` crate exporting 9 browser-safe `#[wasm_bindgen]` functions (`generate_wallet`, `derive_xpub`, `inspect_address`, `inspect_descriptor`, `compile_vault_policy`, `inspect_psbt`, `inspect_tx`, `encode_bbqr_qr`, `decode_lightning`) with WASM-safe browser clock (`js_sys::Date::now()`), `getrandom 0.2/js`, and 16 integration/adversarial/doc tests.
+  - Zero-CDN, zero-backend 5-tab static Web Playground (`playground/`) deployed via `.github/workflows/pages.yml` to `https://nirvagold.github.io/rustywallet/`: Ephemeral HD Wallet, Universal Inspector, Interactive Taproot MAST Vault Visualizer (dynamic SVG tree), Animated Coldcard BBQr QR Studio, and MCP Policy Config Generator.
+- **Interactive 5-Tab Terminal Workbench (`rustywallet-cli` `0.4.0` — `rustywallet tui`):**
+  - Added cross-platform (Linux, macOS, Windows) `rustywallet tui [--tab <wallet|inspect|vault|qr|network>] [--network <mainnet|testnet>]` powered by `ratatui 0.23` + `crossterm 0.27` (MSRV 1.85 safe, zero `lru` / zero `cargo audit` advisories) behind optional default-on `tui` feature so `--no-default-features` stays 100% air-gapped with zero `tokio` or TUI dependencies.
+  - 5 tabs: `[1] Wallet & HD` (masked `Zeroizing` secrets), `[2] Universal Inspector`, `[3] Taproot Vaults` (live CSV timelock editing + `g` QR handoff), `[4] Air-Gap BBQr QR` (live animated Unicode half-block QR player with play/pause/step/FPS/invert), and `[5] Network & Fees` (opt-in non-blocking Mempool.space fee chart); RAII terminal + panic restoration, 4-shell completions updated, and headless `TestBackend` tests.
+- **Official MCP Registry Readiness (`rustywallet-mcp` `0.1.1`):**
+  - Updated `crates/rustywallet-mcp/server.json` to schema `2025-12-11` (`"$schema"` + camelCase `"registryType": "cargo"`) and added visible `mcp-name: io.github.nirvagold/rustywallet-mcp` ownership verification token to `crates/rustywallet-mcp/README.md` for native crates.io verification.
+
+### Fixed
+
+- **`rustywallet-multisig`:** Eliminated a ~2% random byte collision flake in `tests/coordinator_and_vectors.rs` (`ShamirShare` redacted `Debug` assertion now checks an 8-byte hex prefix rather than a single byte).
+
 ## [0.3.0] - 2026-12-08
 
 Wave 2 ecosystem expansion to **28 crates** and a **21-command CLI** (`rustywallet` `0.3.0`, `rustywallet-cli` `0.3.0`, `rustywallet-address` `0.4.1`, new `rustywallet-mcp` `0.1.0`, new `rustywallet-airgap` `0.1.0`, and new `examples/rustywallet-regtest-suite` + `.github/workflows/regtest.yml`).
