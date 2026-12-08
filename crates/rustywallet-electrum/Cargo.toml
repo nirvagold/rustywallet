@@ -15,7 +15,7 @@ readme = "README.md"
 
 [dependencies]
 # Async runtime
-tokio = { version = "1.0", features = ["net", "io-util", "time", "sync", "rt-multi-thread"] }
+tokio = { version = "1.0", features = ["net", "io-util", "time", "sync", "rt-multi-thread", "macros"] }
 
 # TLS (rustls 0.23 + webpki-roots 1.0.x — eMudhra leaked CA certificates excluded)
 tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "ring"] }
