@@ -30,10 +30,14 @@ Welcome to the `rustywallet` documentation — a modular ecosystem of **28 Rust 
 - [Shamir Secret Sharing](./advanced/shamir.md) — GF(256) secret splitting (`rustywallet-multisig`) and SLIP39 (`rustywallet-hd`)
 - [Security Best Practices](./advanced/security.md) — Memory zeroization, TLS pinning, fee/change verification, and threat model
 
+### Developing, Testing & Releasing
+- [Contributing & Developer Guide](../CONTRIBUTING.md) — Local setup, MSRV `1.85` checks, 28-crate architecture, coding standards, live `bitcoind -regtest` testing, benchmarks, and automated `crates.io` / GitHub release workflow
+- [Security Policy](../SECURITY.md) — Vulnerability reporting, threat model, and 28-crate security scope
+
 ### External & Reference Links
 - [API Reference (docs.rs)](https://docs.rs/rustywallet)
 - [Runnable Examples & Live Proofs](../examples/README.md)
-- [Roadmap](../ROADMAP.md) · [Changelog](../CHANGELOG.md) · [Security Policy](../SECURITY.md)
+- [Roadmap](../ROADMAP.md) · [Changelog](../CHANGELOG.md)
 
 ---
 
