@@ -10,7 +10,7 @@
 //!   to batch key/address generation from the sibling crates.
 
 use crate::error::{Result, TxError};
-use crate::fee::{estimate_fee, is_dust};
+use crate::fee::{estimate_fee_typed, is_dust, InputType, OutputType};
 use crate::rbf::sequence;
 use crate::types::{Transaction, TxInput, TxOutput, Utxo};
 
@@ -103,13 +103,31 @@ impl BatchBuilder {
             }
         }
 
-        let total: u64 = self.utxos.iter().map(|u| u.value).sum();
-        let out_sum: u64 = self.recipients.iter().map(|(v, _)| v).sum();
+        let total: u64 = self
+            .utxos
+            .iter()
+            .fold(0u64, |acc, u| acc.saturating_add(u.value));
+        let out_sum: u64 = self
+            .recipients
+            .iter()
+            .fold(0u64, |acc, (v, _)| acc.saturating_add(*v));
 
-        // Estimate with change included; if the change would be dust,
-        // absorb it into the fee instead of creating a dust output.
-        let fee_with_change =
-            estimate_fee(self.utxos.len(), self.recipients.len() + 1, self.fee_rate);
+        // Estimate with change included using concrete script types; if the
+        // change would be dust, absorb it into the fee instead of creating a
+        // dust output.
+        let input_types: Vec<InputType> = self
+            .utxos
+            .iter()
+            .map(|u| InputType::from_script_pubkey(&u.script_pubkey).unwrap_or(InputType::P2wpkh))
+            .collect();
+        let mut output_types: Vec<OutputType> = self
+            .recipients
+            .iter()
+            .map(|(_, s)| OutputType::from_script_pubkey(s).unwrap_or(OutputType::P2pkh))
+            .collect();
+        output_types
+            .push(OutputType::from_script_pubkey(&change_script).unwrap_or(OutputType::P2pkh));
+        let fee_with_change = estimate_fee_typed(&input_types, &output_types, self.fee_rate);
         let change_value = total
             .saturating_sub(out_sum)
             .saturating_sub(fee_with_change);
@@ -128,7 +146,7 @@ impl BatchBuilder {
 
         if out_sum.saturating_add(fee) > total {
             return Err(TxError::InsufficientFunds {
-                needed: out_sum + fee,
+                needed: out_sum.saturating_add(fee),
                 available: total,
             });
         }
@@ -159,8 +177,15 @@ pub fn consolidate(utxos: &[Utxo], destination: Vec<u8>, sat_per_vb: u64) -> Res
         return Err(TxError::InvalidTransaction("fee rate must be > 0".into()));
     }
 
-    let total: u64 = utxos.iter().map(|u| u.value).sum();
-    let fee = estimate_fee(utxos.len(), 1, sat_per_vb);
+    let total: u64 = utxos
+        .iter()
+        .fold(0u64, |acc, u| acc.saturating_add(u.value));
+    let input_types: Vec<InputType> = utxos
+        .iter()
+        .map(|u| InputType::from_script_pubkey(&u.script_pubkey).unwrap_or(InputType::P2wpkh))
+        .collect();
+    let dest_type = OutputType::from_script_pubkey(&destination).unwrap_or(OutputType::P2pkh);
+    let fee = estimate_fee_typed(&input_types, &[dest_type], sat_per_vb);
     let value = total.saturating_sub(fee);
 
     if is_dust(value, true) {

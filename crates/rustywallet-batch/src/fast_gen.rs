@@ -236,11 +236,15 @@ pub(crate) fn add_u128_to_bytes(bytes: &mut [u8; 32], offset: u128) {
     let lo = offset as u64;
     let hi = (offset >> 64) as u64;
 
-    let w3 = u64::from_be_bytes(bytes[24..32].try_into().unwrap());
+    let w3 = u64::from_be_bytes([
+        bytes[24], bytes[25], bytes[26], bytes[27], bytes[28], bytes[29], bytes[30], bytes[31],
+    ]);
     let (n3, c3) = w3.overflowing_add(lo);
     bytes[24..32].copy_from_slice(&n3.to_be_bytes());
 
-    let w2 = u64::from_be_bytes(bytes[16..24].try_into().unwrap());
+    let w2 = u64::from_be_bytes([
+        bytes[16], bytes[17], bytes[18], bytes[19], bytes[20], bytes[21], bytes[22], bytes[23],
+    ]);
     let (t2, c2a) = w2.overflowing_add(hi);
     let (n2, c2b) = t2.overflowing_add(c3 as u64);
     bytes[16..24].copy_from_slice(&n2.to_be_bytes());
@@ -251,7 +255,16 @@ pub(crate) fn add_u128_to_bytes(bytes: &mut [u8; 32], offset: u128) {
             break;
         }
         let off = limb_idx * 8;
-        let limb = u64::from_be_bytes(bytes[off..off + 8].try_into().unwrap());
+        let limb = u64::from_be_bytes([
+            bytes[off],
+            bytes[off + 1],
+            bytes[off + 2],
+            bytes[off + 3],
+            bytes[off + 4],
+            bytes[off + 5],
+            bytes[off + 6],
+            bytes[off + 7],
+        ]);
         let (nl, nc) = limb.overflowing_add(carry);
         bytes[off..off + 8].copy_from_slice(&nl.to_be_bytes());
         carry = nc as u64;
@@ -534,31 +547,30 @@ impl BatchKeypairGenerator {
 
     /// Generate `(PrivateKey, [u8; 33])` compressed public key pairs.
     pub fn generate_compressed(self) -> Vec<(PrivateKey, [u8; 33])> {
-        self.generate_map(|key_bytes, aff| {
-            let sk = PrivateKey::from_bytes(*key_bytes).expect("valid key");
-            (sk, affine_to_compressed(aff))
+        self.generate_filter_map(|key_bytes, aff| {
+            let sk = PrivateKey::from_bytes(*key_bytes).ok()?;
+            Some((sk, affine_to_compressed(aff)))
         })
     }
 
     /// Generate `(PrivateKey, PublicKey)` pairs.
     pub fn generate_keypairs(self) -> Vec<(PrivateKey, PublicKey)> {
-        self.generate_map(|key_bytes, aff| {
-            let sk = PrivateKey::from_bytes(*key_bytes).expect("valid key");
-            let pk = PublicKey::from_uncompressed(&affine_to_uncompressed(aff))
-                .expect("valid secp256k1 affine point");
-            (sk, pk)
+        self.generate_filter_map(|key_bytes, aff| {
+            let sk = PrivateKey::from_bytes(*key_bytes).ok()?;
+            let pk = PublicKey::from_uncompressed(&affine_to_uncompressed(aff)).ok()?;
+            Some((sk, pk))
         })
     }
 
     /// Generate only 33-byte compressed public keys (avoids constructing `PrivateKey` wrappers).
     pub fn generate_pubkeys_only(self) -> Vec<[u8; 33]> {
-        self.generate_map(|_, aff| affine_to_compressed(aff))
+        self.generate_filter_map(|_, aff| Some(affine_to_compressed(aff)))
     }
 
-    fn generate_map<T, F>(self, map_fn: F) -> Vec<T>
+    fn generate_filter_map<T, F>(self, map_fn: F) -> Vec<T>
     where
         T: Send,
-        F: Fn(&[u8; 32], &AffinePoint) -> T + Send + Sync,
+        F: Fn(&[u8; 32], &AffinePoint) -> Option<T> + Send + Sync,
     {
         if self.count == 0 {
             return Vec::new();
@@ -570,7 +582,10 @@ impl BatchKeypairGenerator {
 
         if !self.parallel || self.count <= batch_size {
             let base_key = match &self.start {
-                Some(b) => PrivateKey::from_bytes(**b).expect("valid start key"),
+                Some(b) => match PrivateKey::from_bytes(**b) {
+                    Ok(k) => k,
+                    Err(_) => return Vec::new(),
+                },
                 None => PrivateKey::random(),
             };
             let mut stepper = EcBatchStepper::from_key(&base_key, step, forward);
@@ -579,7 +594,9 @@ impl BatchKeypairGenerator {
             while remaining > 0 {
                 let n = remaining.min(batch_size);
                 stepper.next_batch_with(n, |k, aff| {
-                    out.push(map_fn(k, aff));
+                    if let Some(item) = map_fn(k, aff) {
+                        out.push(item);
+                    }
                     None::<()>
                 });
                 remaining -= n;
@@ -594,7 +611,7 @@ impl BatchKeypairGenerator {
         let chunk_size = self.count.div_ceil(num_workers).max(batch_size);
         let num_chunks = self.count.div_ceil(chunk_size);
         let total = self.count;
-        let start_opt = self.start.as_ref().map(|b| **b);
+        let start_opt = self.start.as_ref().map(|b| Zeroizing::new(**b));
 
         run_in_pool(self.threads, || {
             (0..num_chunks)
@@ -603,8 +620,9 @@ impl BatchKeypairGenerator {
                     let offset = chunk_idx * chunk_size;
                     let chunk_count = (total - offset).min(chunk_size);
 
-                    let chunk_base = match start_opt {
-                        Some(mut base_bytes) => {
+                    let chunk_base = match &start_opt {
+                        Some(start_bytes) => {
+                            let mut base_bytes = Zeroizing::new(**start_bytes);
                             let delta = (offset as u128) * (step as u128);
                             if forward {
                                 add_u128_to_bytes(&mut base_bytes, delta);
@@ -617,7 +635,10 @@ impl BatchKeypairGenerator {
                                     remaining_sub -= s as u128;
                                 }
                             }
-                            PrivateKey::from_bytes(base_bytes).expect("valid shifted key")
+                            match PrivateKey::from_bytes(*base_bytes) {
+                                Ok(k) => k,
+                                Err(_) => return Vec::new(),
+                            }
                         }
                         None => PrivateKey::random(),
                     };
@@ -628,7 +649,9 @@ impl BatchKeypairGenerator {
                     while remaining > 0 {
                         let n = remaining.min(batch_size);
                         stepper.next_batch_with(n, |k, aff| {
-                            local.push(map_fn(k, aff));
+                            if let Some(item) = map_fn(k, aff) {
+                                local.push(item);
+                            }
                             None::<()>
                         });
                         remaining -= n;
@@ -697,7 +720,9 @@ impl IncrementalKeyGenerator {
 
     /// Generate `(PrivateKey, PublicKey)` pairs using genuine EC point addition + Montgomery batch inversion.
     pub fn generate_keypairs(self) -> Vec<(PrivateKey, PublicKey)> {
-        let base = PrivateKey::from_bytes(*self.start).expect("valid start key");
+        let Ok(base) = PrivateKey::from_bytes(*self.start) else {
+            return Vec::new();
+        };
         BatchKeypairGenerator::from_key(&base, self.count)
             .step(self.step)
             .generate_keypairs()
@@ -705,7 +730,9 @@ impl IncrementalKeyGenerator {
 
     /// Generate `(PrivateKey, [u8; 33])` compressed public key pairs using EC point addition + batch inversion.
     pub fn generate_compressed(self) -> Vec<(PrivateKey, [u8; 33])> {
-        let base = PrivateKey::from_bytes(*self.start).expect("valid start key");
+        let Ok(base) = PrivateKey::from_bytes(*self.start) else {
+            return Vec::new();
+        };
         BatchKeypairGenerator::from_key(&base, self.count)
             .step(self.step)
             .generate_compressed()

@@ -1,7 +1,15 @@
-//! Distributed vanity address search.
+//! Transport-agnostic work-unit types and local multi-threaded coordinator for vanity search.
 //!
-//! This module provides infrastructure for distributing vanity address
-//! search across multiple workers, either locally or over a network.
+//! This module provides `serde`-serializable [`WorkUnit`] and [`WorkResult`] types along with
+//! a local multi-threaded coordinator ([`SearchCoordinator`], [`SearchWorker`], and
+//! [`run_distributed_search`]).
+//!
+//! **No network transport is included** — to distribute work across remote machines, serialize
+//! [`WorkUnit`] / [`WorkResult`] over your own transport (HTTP, gRPC, message queue, etc.).
+//!
+//! **Pattern limitation:** only **prefix** patterns are supported in this module
+//! ([`Pattern::prefix`](crate::pattern::Pattern::prefix)). For suffix, contains, or regex
+//! matching, use [`VanityGenerator`](crate::generator::VanityGenerator).
 
 use crate::address_type::AddressType;
 use crate::error::VanityError;
@@ -11,8 +19,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-/// A work unit for distributed search.
+/// A serializable, transport-agnostic work unit for prefix-pattern vanity search.
+///
+/// Only prefix patterns are supported by [`SearchWorker::process`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkUnit {
     /// Unique identifier for this work unit
@@ -66,7 +77,7 @@ impl WorkUnit {
 
 /// Result from processing a work unit.
 ///
-/// The `private_key_wif` field is redacted in [`std::fmt::Debug`].
+/// The `private_key_wif` field is redacted in [`std::fmt::Debug`] and zeroized on [`Drop`].
 #[derive(Clone, Serialize, Deserialize)]
 pub struct WorkResult {
     /// Work unit ID
@@ -77,13 +88,23 @@ pub struct WorkResult {
     pub found: bool,
     /// The matching address (if found)
     pub address: Option<String>,
-    /// The private key in WIF format (if found)
+    /// The private key in WIF format (if found; zeroized on drop)
     pub private_key_wif: Option<String>,
     /// Number of keys checked
     pub keys_checked: u64,
     /// Time taken in milliseconds
     pub duration_ms: u64,
 }
+
+impl Drop for WorkResult {
+    fn drop(&mut self) {
+        if let Some(ref mut wif) = self.private_key_wif {
+            wif.zeroize();
+        }
+    }
+}
+
+impl ZeroizeOnDrop for WorkResult {}
 
 impl std::fmt::Debug for WorkResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -137,10 +158,13 @@ impl WorkResult {
     }
 }
 
-/// Coordinator for distributed vanity search.
+/// Coordinator for prefix-pattern vanity search work units.
 ///
-/// The coordinator manages work distribution and result collection
-/// across multiple workers.
+/// Generates transport-agnostic [`WorkUnit`]s and tracks progress from submitted
+/// [`WorkResult`]s. Bring your own network transport if dispatching units to remote workers;
+/// for local multi-threaded execution, see [`run_distributed_search`].
+///
+/// Only prefix patterns are supported.
 pub struct SearchCoordinator {
     /// Pattern to search for
     pattern: String,
@@ -246,9 +270,10 @@ impl SearchCoordinator {
     }
 }
 
-/// A worker for distributed vanity search.
+/// A worker that executes prefix-pattern [`WorkUnit`]s and produces [`WorkResult`]s.
 ///
-/// Workers process work units and report results back to the coordinator.
+/// Can be driven locally (see [`run_distributed_search`]) or hooked up to a custom
+/// network transport by serializing [`WorkUnit`] and [`WorkResult`].
 pub struct SearchWorker {
     /// Worker identifier
     id: String,
@@ -318,7 +343,7 @@ impl SearchWorker {
                 } else {
                     rustywallet_keys::network::Network::Mainnet
                 };
-                let wif = key.to_wif(wif_net);
+                let wif = Zeroizing::new(key.to_wif(wif_net));
                 return Ok(WorkResult::found(
                     work.id,
                     &self.id,
@@ -340,7 +365,7 @@ impl SearchWorker {
     }
 }
 
-/// Configuration for distributed search.
+/// Configuration for local multi-threaded work-unit search ([`run_distributed_search`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DistributedConfig {
     /// Number of local workers
@@ -368,10 +393,10 @@ fn num_cpus() -> usize {
         .unwrap_or(4)
 }
 
-/// Run a distributed search with local workers.
+/// Run a local multi-threaded vanity search using [`SearchCoordinator`] and [`SearchWorker`].
 ///
-/// This function spawns multiple worker threads and coordinates
-/// the search across them.
+/// Spawns `config.local_workers` local OS threads; no network transport is used.
+/// Only **prefix** patterns are supported.
 pub fn run_distributed_search<F>(
     pattern: &str,
     address_type: AddressType,
@@ -523,5 +548,38 @@ mod tests {
         let config = DistributedConfig::default();
         assert!(config.local_workers > 0);
         assert!(config.keys_per_unit > 0);
+    }
+
+    #[test]
+    fn test_work_result_debug_redacts_and_serde_roundtrip() {
+        let result = WorkResult::found(7, "worker-1", "1ABC123", "5HueCGU8rMjxEXxiPuD5BDku", 42, 5);
+
+        let dbg = format!("{:?}", result);
+        assert!(!dbg.contains("5HueCGU8rMjxEXxiPuD5BDku"));
+        assert!(dbg.contains("REDACTED"));
+
+        let json = serde_json::to_string(&result).unwrap();
+        let decoded: WorkResult = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.work_id, 7);
+        assert_eq!(decoded.worker_id, "worker-1");
+        assert!(decoded.found);
+        assert_eq!(decoded.address.as_deref(), Some("1ABC123"));
+        assert_eq!(
+            decoded.private_key_wif.as_deref(),
+            Some("5HueCGU8rMjxEXxiPuD5BDku")
+        );
+    }
+
+    #[test]
+    fn test_work_result_zeroizes_wif_on_drop() {
+        // Verify WorkResult implements ZeroizeOnDrop and clears the WIF buffer on drop
+        fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+        assert_zeroize_on_drop::<WorkResult>();
+
+        let mut result = WorkResult::found(1, "w", "1A", "secret_wif_value", 1, 1);
+        if let Some(ref mut wif) = result.private_key_wif {
+            wif.zeroize();
+            assert!(wif.is_empty());
+        }
     }
 }

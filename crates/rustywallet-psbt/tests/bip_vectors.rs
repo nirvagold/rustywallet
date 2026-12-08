@@ -334,3 +334,133 @@ fn psbt_rejects_malformed_oom_duplicate_keys_and_bip174_violations() {
         let _ = Psbt::from_bytes(&dup_psbt[..len]);
     }
 }
+
+#[test]
+fn psbt_v2_p2tr_social_recovery_2of3_checksigadd_absent_signer_verified_by_bitcoin_crate() {
+    let secp = Secp256k1::new();
+    let owner = PrivateKey::from_bytes([0x61u8; 32]).unwrap();
+    let g0 = PrivateKey::from_bytes([0x62u8; 32]).unwrap();
+    let g1 = PrivateKey::from_bytes([0x63u8; 32]).unwrap();
+    let g2 = PrivateKey::from_bytes([0x64u8; 32]).unwrap();
+
+    let xonly =
+        |k: &PrivateKey| -> [u8; 32] { k.public_key().to_compressed()[1..33].try_into().unwrap() };
+    let owner_x = xonly(&owner);
+    let g0_x = xonly(&g0);
+    let g1_x = xonly(&g1);
+    let g2_x = xonly(&g2);
+
+    // Exact SocialRecovery leaf shape:
+    // <6> OP_CHECKSEQUENCEVERIFY OP_DROP <g0> OP_CHECKSIG <g1> OP_CHECKSIGADD <g2> OP_CHECKSIGADD <2> OP_NUMEQUAL
+    let mut recovery_script = vec![0x56, 0xb2, 0x75];
+    recovery_script.push(0x20);
+    recovery_script.extend_from_slice(&g0_x);
+    recovery_script.push(0xac); // OP_CHECKSIG
+    recovery_script.push(0x20);
+    recovery_script.extend_from_slice(&g1_x);
+    recovery_script.push(0xba); // OP_CHECKSIGADD
+    recovery_script.push(0x20);
+    recovery_script.extend_from_slice(&g2_x);
+    recovery_script.push(0xba); // OP_CHECKSIGADD
+    recovery_script.push(0x52); // OP_2
+    recovery_script.push(0x9c); // OP_NUMEQUAL
+
+    let owner_rw = XOnlyPublicKey::from_bytes(owner_x).unwrap();
+    let tap_leaf = TapLeaf::new(recovery_script.clone());
+    let tap_tree = TapTree::from_node(TapNode::Leaf(tap_leaf));
+    let tap_out = TaprootOutput::with_script_tree(owner_rw, &tap_tree).unwrap();
+    let cb =
+        ControlBlock::new(LeafVersion::TAPSCRIPT, tap_out.parity, owner_rw, vec![]).serialize();
+    let spk = tap_out.script_pubkey();
+
+    let mut base_psbt = Psbt::new_v2(1, 1);
+    base_psbt.inputs[0].previous_txid = Some([0x77u8; 32]);
+    base_psbt.inputs[0].output_index = Some(0);
+    base_psbt.inputs[0].sequence = Some(6);
+    base_psbt.inputs[0].witness_utxo = Some(TxOut::new(100_000, spk.clone()));
+    let mut script_and_ver = recovery_script.clone();
+    script_and_ver.push(0xc0);
+    base_psbt.inputs[0]
+        .tap_leaf_scripts
+        .insert(cb.clone(), script_and_ver);
+    base_psbt.outputs[0].amount = Some(98_500);
+    base_psbt.outputs[0].script = Some(spk.clone());
+
+    // Simulate airgapped signing: g0 and g2 sign independently, g1 is ABSENT
+    let mut psbt_g0 = base_psbt.clone();
+    let mut psbt_g2 = base_psbt;
+    assert!(psbt_g0
+        .sign_input(0, &g0, PsbtSighashType::Default)
+        .unwrap());
+    assert!(psbt_g2
+        .sign_input(0, &g2, PsbtSighashType::Default)
+        .unwrap());
+
+    let mut combined = Psbt::combine(&[psbt_g0, psbt_g2]).unwrap();
+    combined.finalize().unwrap();
+    let raw_tx = combined.extract_tx().unwrap();
+
+    // Cross-validate witness layout and Schnorr signatures in bitcoin 0.32
+    let btc_tx = BtcTx::consensus_decode(&mut raw_tx.as_slice()).unwrap();
+    assert_eq!(btc_tx.input[0].sequence.to_consensus_u32(), 6);
+    assert_eq!(btc_tx.input[0].witness.len(), 5);
+    assert_eq!(btc_tx.input[0].witness[0].len(), 64); // sig for g2
+    assert!(btc_tx.input[0].witness[1].is_empty()); // empty slot for absent g1
+    assert_eq!(btc_tx.input[0].witness[2].len(), 64); // sig for g0
+    assert_eq!(&btc_tx.input[0].witness[3], recovery_script.as_slice());
+    assert_eq!(&btc_tx.input[0].witness[4], cb.as_slice());
+
+    let btc_prevouts = vec![BtcTxOut {
+        value: Amount::from_sat(100_000),
+        script_pubkey: ScriptBuf::from_bytes(spk),
+    }];
+    let btc_leaf_hash = bitcoin::taproot::TapLeafHash::from_script(
+        &ScriptBuf::from_bytes(recovery_script),
+        bitcoin::taproot::LeafVersion::TapScript,
+    );
+    let mut cache = SighashCache::new(&btc_tx);
+    let sh = cache
+        .taproot_script_spend_signature_hash(
+            0,
+            &Prevouts::All(&btc_prevouts),
+            btc_leaf_hash,
+            TapSighashType::Default,
+        )
+        .unwrap();
+    let msg = BtcMessage::from_digest(*sh.as_byte_array());
+
+    let sig_g2 = schnorr::Signature::from_slice(&btc_tx.input[0].witness[0]).unwrap();
+    let sig_g0 = schnorr::Signature::from_slice(&btc_tx.input[0].witness[2]).unwrap();
+    secp.verify_schnorr(
+        &sig_g2,
+        &msg,
+        &UntweakedPublicKey::from_slice(&g2_x).unwrap(),
+    )
+    .expect("bitcoin 0.32 must verify g2 Schnorr signature");
+    secp.verify_schnorr(
+        &sig_g0,
+        &msg,
+        &UntweakedPublicKey::from_slice(&g0_x).unwrap(),
+    )
+    .expect("bitcoin 0.32 must verify g0 Schnorr signature");
+}
+
+#[test]
+fn psbt_v0_sha256_preimage_roundtrip_compat_with_bitcoin_crate() {
+    let preimage = b"atomic-swap-preimage-32bytes!!!!".to_vec();
+    let expected_hash: [u8; 32] = Sha256::digest(&preimage).into();
+    let out_spk = hex::decode("00141111111111111111111111111111111111111111").unwrap();
+    let unsigned = build_unsigned_tx([0x44u8; 32], 0, &[(80_000, &out_spk)]);
+    let mut psbt = Psbt::from_unsigned_tx(unsigned).unwrap();
+    let hash = psbt.inputs[0].add_sha256_preimage(preimage.clone());
+    assert_eq!(hash, expected_hash);
+
+    // bitcoin 0.32 MUST parse PSBT_IN_SHA256 (0x0b) cleanly
+    let b64 = psbt.to_base64();
+    let btc_psbt: BtcPsbt = b64.parse().expect("bitcoin 0.32 must parse PSBT_IN_SHA256");
+    let btc_hash = bitcoin::hashes::sha256::Hash::from_slice(&expected_hash).unwrap();
+    assert_eq!(
+        btc_psbt.inputs[0].sha256_preimages.get(&btc_hash),
+        Some(&preimage)
+    );
+}

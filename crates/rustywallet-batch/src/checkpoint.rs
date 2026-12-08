@@ -5,14 +5,15 @@
 
 use crate::error::BatchError;
 use crate::fast_gen::{add_u128_to_bytes, FastKeyGenerator, IncrementalKeyGenerator};
+use crate::mmap::open_secret_file;
 use rustywallet_keys::private_key::PrivateKey;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Checkpoint data for resumable batch generation.
 ///
@@ -52,6 +53,17 @@ impl fmt::Debug for Checkpoint {
             .field("start_key", &self.start_key.as_ref().map(|_| "[REDACTED]"))
             .field("current_position", &self.current_position)
             .finish()
+    }
+}
+
+impl Drop for Checkpoint {
+    fn drop(&mut self) {
+        if let Some(ref mut k) = self.last_key {
+            k.zeroize();
+        }
+        if let Some(ref mut k) = self.start_key {
+            k.zeroize();
+        }
     }
 }
 
@@ -132,11 +144,9 @@ impl Checkpoint {
         }
     }
 
-    /// Save checkpoint to file.
+    /// Save checkpoint to file (created with `0o600` permissions on Unix; refuses symlinks).
     pub fn save<P: AsRef<Path>>(&self, path: P) -> Result<(), BatchError> {
-        let file = File::create(path).map_err(|e| {
-            BatchError::io_error(format!("Failed to create checkpoint file: {}", e))
-        })?;
+        let file = open_secret_file(path.as_ref(), false, true, false)?;
         let writer = BufWriter::new(file);
         serde_json::to_writer_pretty(writer, self)
             .map_err(|e| BatchError::io_error(format!("Failed to write checkpoint: {}", e)))?;
@@ -264,11 +274,7 @@ impl ResumableBatchGenerator {
             return Ok(self.checkpoint.generated_count);
         }
 
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.checkpoint.output_path)
-            .map_err(|e| BatchError::io_error(format!("Failed to open output file: {}", e)))?;
+        let file = open_secret_file(Path::new(&self.checkpoint.output_path), false, false, true)?;
         let mut writer = BufWriter::new(file);
 
         let mut keys_since_checkpoint = 0usize;
@@ -450,5 +456,34 @@ mod tests {
 
         assert_eq!(checkpoint.mode, GenerationMode::Incremental);
         assert!(checkpoint.start_key.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_checkpoint_and_output_file_permissions_0600() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = tempdir().unwrap();
+        let output_path = dir.path().join("keys.txt");
+        let checkpoint_path = dir.path().join("checkpoint.json");
+
+        let mut generator = ResumableBatchGenerator::new(
+            "perm-job",
+            5,
+            output_path.to_str().unwrap(),
+            checkpoint_path.to_str().unwrap(),
+        )
+        .chunk_size(5)
+        .checkpoint_interval(5);
+        generator.generate().unwrap();
+
+        let out_mode = fs::metadata(&output_path).unwrap().permissions().mode() & 0o777;
+        let cp_mode = fs::metadata(&checkpoint_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(out_mode, 0o600);
+        assert_eq!(cp_mode, 0o600);
+
+        let cp_link = dir.path().join("cp_link.json");
+        symlink(&checkpoint_path, &cp_link).unwrap();
+        assert!(generator.progress().save(&cp_link).is_err());
     }
 }

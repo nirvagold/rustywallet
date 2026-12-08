@@ -119,7 +119,7 @@ use rustywallet_mempool::MempoolClient;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Electrum over TLS (port 50002, rustls + webpki-roots, no API rate limits)
+    // Electrum over TLS (port 50002, rustls + webpki-roots)
     let electrum = ElectrumClient::new("electrum.blockstream.info").await?;
     let addr = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
     let balance = electrum.get_balance(addr).await?;

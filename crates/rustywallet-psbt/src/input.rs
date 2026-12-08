@@ -1,7 +1,12 @@
 //! PSBT input map
 
 use crate::error::PsbtError;
-use crate::types::{KeySource, ProprietaryFields, PsbtSighashType, UnknownFields};
+use crate::types::{
+    KeySource, ProprietaryFields, PsbtSighashType, RawKey, UnknownFields, PSBT_IN_HASH160,
+    PSBT_IN_HASH256, PSBT_IN_RIPEMD160, PSBT_IN_SHA256,
+};
+use ripemd::Ripemd160;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 /// Transaction output (for witness_utxo)
@@ -224,6 +229,78 @@ impl InputMap {
             .map(|utxo| utxo.script_pubkey.as_slice())
     }
 
+    /// Add a BIP174 `PSBT_IN_SHA256` (0x0b) preimage and return its 32-byte SHA256 digest.
+    pub fn add_sha256_preimage(&mut self, preimage: Vec<u8>) -> [u8; 32] {
+        let hash: [u8; 32] = Sha256::digest(&preimage).into();
+        self.unknown
+            .insert(RawKey::new(PSBT_IN_SHA256, hash.to_vec()), preimage);
+        hash
+    }
+
+    /// Look up and verify a `PSBT_IN_SHA256` (0x0b) preimage for `hash`.
+    pub fn sha256_preimage(&self, hash: &[u8; 32]) -> Option<&[u8]> {
+        let preimage = self
+            .unknown
+            .get(&RawKey::new(PSBT_IN_SHA256, hash.to_vec()))?;
+        let actual: [u8; 32] = Sha256::digest(preimage).into();
+        (actual == *hash).then_some(preimage.as_slice())
+    }
+
+    /// Add a BIP174 `PSBT_IN_HASH256` (0x0d) preimage and return its 32-byte double-SHA256 digest.
+    pub fn add_hash256_preimage(&mut self, preimage: Vec<u8>) -> [u8; 32] {
+        let first = Sha256::digest(&preimage);
+        let hash: [u8; 32] = Sha256::digest(first).into();
+        self.unknown
+            .insert(RawKey::new(PSBT_IN_HASH256, hash.to_vec()), preimage);
+        hash
+    }
+
+    /// Look up and verify a `PSBT_IN_HASH256` (0x0d) preimage for `hash`.
+    pub fn hash256_preimage(&self, hash: &[u8; 32]) -> Option<&[u8]> {
+        let preimage = self
+            .unknown
+            .get(&RawKey::new(PSBT_IN_HASH256, hash.to_vec()))?;
+        let first = Sha256::digest(preimage);
+        let actual: [u8; 32] = Sha256::digest(first).into();
+        (actual == *hash).then_some(preimage.as_slice())
+    }
+
+    /// Add a BIP174 `PSBT_IN_RIPEMD160` (0x0a) preimage and return its 20-byte RIPEMD160 digest.
+    pub fn add_ripemd160_preimage(&mut self, preimage: Vec<u8>) -> [u8; 20] {
+        let hash: [u8; 20] = Ripemd160::digest(&preimage).into();
+        self.unknown
+            .insert(RawKey::new(PSBT_IN_RIPEMD160, hash.to_vec()), preimage);
+        hash
+    }
+
+    /// Look up and verify a `PSBT_IN_RIPEMD160` (0x0a) preimage for `hash`.
+    pub fn ripemd160_preimage(&self, hash: &[u8; 20]) -> Option<&[u8]> {
+        let preimage = self
+            .unknown
+            .get(&RawKey::new(PSBT_IN_RIPEMD160, hash.to_vec()))?;
+        let actual: [u8; 20] = Ripemd160::digest(preimage).into();
+        (actual == *hash).then_some(preimage.as_slice())
+    }
+
+    /// Add a BIP174 `PSBT_IN_HASH160` (0x0c) preimage and return its 20-byte HASH160 digest.
+    pub fn add_hash160_preimage(&mut self, preimage: Vec<u8>) -> [u8; 20] {
+        let sha = Sha256::digest(&preimage);
+        let hash: [u8; 20] = Ripemd160::digest(sha).into();
+        self.unknown
+            .insert(RawKey::new(PSBT_IN_HASH160, hash.to_vec()), preimage);
+        hash
+    }
+
+    /// Look up and verify a `PSBT_IN_HASH160` (0x0c) preimage for `hash`.
+    pub fn hash160_preimage(&self, hash: &[u8; 20]) -> Option<&[u8]> {
+        let preimage = self
+            .unknown
+            .get(&RawKey::new(PSBT_IN_HASH160, hash.to_vec()))?;
+        let sha = Sha256::digest(preimage);
+        let actual: [u8; 20] = Ripemd160::digest(sha).into();
+        (actual == *hash).then_some(preimage.as_slice())
+    }
+
     /// Clear non-final fields (called after finalization)
     pub fn clear_for_finalization(&mut self) {
         self.partial_sigs.clear();
@@ -237,6 +314,12 @@ impl InputMap {
         self.tap_bip32_derivation.clear();
         self.tap_internal_key = None;
         self.tap_merkle_root = None;
+        self.unknown.retain(|k, _| {
+            !matches!(
+                k.key_type,
+                PSBT_IN_RIPEMD160 | PSBT_IN_SHA256 | PSBT_IN_HASH160 | PSBT_IN_HASH256
+            )
+        });
     }
 }
 

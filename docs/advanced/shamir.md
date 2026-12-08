@@ -3,7 +3,7 @@
 `rustywallet` provides two threshold backup implementations:
 
 1. **Raw 32-Byte Secret Splitting (`rustywallet-multisig::shamir`)** — GF(256) Lagrange interpolation using OS CSPRNG (`OsRng`) for private keys and 32-byte secrets.
-2. **SLIP39 Mnemonic Shares (`rustywallet-hd::Slip39`)** — Single-group and multi-group Shamir sharing for arbitrary-length master secrets/seeds.
+2. **SLIP-0039 Mnemonic Shares (`rustywallet-hd::Slip39`)** — Spec-compliant SatoshiLabs SLIP-0039 (official 1024-word wordlist, RS1024 checksums, 4-round PBKDF2-HMAC-SHA256 Feistel passphrase encryption, verified against all 45 official Trezor test vectors) supporting single-group and multi-group policies.
 
 Both implementations zeroize intermediate polynomial coefficients and secret buffers on drop and redact `Debug` output.
 
@@ -52,9 +52,9 @@ println!(
 
 ---
 
-## 2. SLIP39 Single-Group & Multi-Group (`rustywallet-hd`)
+## 2. SLIP-0039 Single-Group & Multi-Group (`rustywallet-hd`)
 
-Use `Slip39` when splitting seeds or secrets of variable length, or `Slip39MultiGroup` for hierarchical policies (e.g., 2 of 3 groups, where each group has its own member threshold):
+Use `Slip39` when splitting even-length master secrets (`16..=1248` bytes, e.g. 128-bit or 256-bit seeds) into Trezor-compatible SLIP-0039 mnemonics, or `Slip39MultiGroup` for hierarchical policies. Note that real SLIP-0039 forbids `1-of-N` member thresholds for `N > 1` (use `1-of-1` for a single-share group) and returns `Zeroizing<Vec<u8>>` from `combine`/`combine_mnemonics`:
 
 ```rust
 use rustywallet_hd::{GroupConfig, Slip39, Slip39MultiGroup};
@@ -62,26 +62,36 @@ use rustywallet_hd::{GroupConfig, Slip39, Slip39MultiGroup};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let master_secret = [0x42u8; 16];
 
-    // Single-group 3-of-5
+    // Single-group 3-of-5 SLIP-0039 mnemonics with optional printable-ASCII passphrase
     let slip39 = Slip39::new(3, 5)?;
-    let shares = slip39.split(&master_secret)?;
-    let recovered = Slip39::combine(&shares[0..3])?;
-    assert_eq!(recovered, master_secret);
+    let mnemonics = slip39.split_to_mnemonics(&master_secret, "TREZOR")?;
+    let recovered = Slip39::combine_mnemonics(&mnemonics[0..3], "TREZOR")?;
+    assert_eq!(recovered.as_slice(), &master_secret);
 
-    // Multi-group: require 2 of 2 groups (Group A: 2-of-3, Group B: 1-of-2)
+    // Raw Slip39Share objects also round-trip directly
+    let shares = slip39.split(&master_secret)?;
+    let recovered_raw = Slip39::combine(&shares[0..3])?;
+    assert_eq!(recovered_raw.as_slice(), &master_secret);
+
+    // Multi-group: require 2 of 2 groups (Group A: 2-of-3, Group B: 1-of-1)
     let multi = Slip39MultiGroup::new(
         2,
-        vec![GroupConfig::new(2, 3)?, GroupConfig::new(1, 2)?],
+        vec![GroupConfig::new(2, 3)?, GroupConfig::new(1, 1)?],
     )?;
-    let grouped = multi.split(&master_secret)?;
-    let mut selected = Vec::new();
-    selected.extend_from_slice(&grouped[0][0..2]);
-    selected.push(grouped[1][0].clone());
-    assert_eq!(Slip39MultiGroup::combine(&selected)?, master_secret);
+    let grouped = multi.split_to_mnemonics(&master_secret, "")?;
+    let selected = vec![
+        grouped[0][0].as_str(),
+        grouped[0][1].as_str(),
+        grouped[1][0].as_str(),
+    ];
+    let recovered_multi = Slip39MultiGroup::combine_mnemonics(&selected, "")?;
+    assert_eq!(recovered_multi.as_slice(), &master_secret);
 
     Ok(())
 }
 ```
+
+> **Migration note:** Pre-`0.5.0` shares used a legacy non-SLIP-0039 format and must be recovered using the deprecated `rustywallet_hd::shamir_legacy` module.
 
 ---
 

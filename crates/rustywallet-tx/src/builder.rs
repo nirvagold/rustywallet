@@ -2,7 +2,7 @@
 
 use crate::coin_selection::select_coins;
 use crate::error::{Result, TxError};
-use crate::fee::{estimate_fee, is_dust, DUST_THRESHOLD_P2WPKH};
+use crate::fee::{estimate_fee_typed, is_dust, InputType, OutputType, DUST_THRESHOLD_P2WPKH};
 use crate::types::{Transaction, TxInput, TxOutput, Utxo};
 
 /// Transaction builder for creating unsigned transactions.
@@ -105,20 +105,48 @@ impl TxBuilder {
             }
         }
 
-        // Calculate totals
-        let input_total: u64 = self.inputs.iter().map(|(u, _)| u.value).sum();
-        let output_total: u64 = self.outputs.iter().map(|o| o.value).sum();
+        // Calculate totals (saturating to prevent overflow)
+        let input_total: u64 = self
+            .inputs
+            .iter()
+            .fold(0u64, |acc, (u, _)| acc.saturating_add(u.value));
+        let output_total: u64 = self
+            .outputs
+            .iter()
+            .fold(0u64, |acc, o| acc.saturating_add(o.value));
 
-        // Estimate fee
-        let num_outputs = if self.change_address.is_some() {
-            self.outputs.len() + 1
-        } else {
-            self.outputs.len()
-        };
-        let fee = estimate_fee(self.inputs.len(), num_outputs, self.fee_rate);
+        // Estimate fee using concrete input/output script types where known
+        let input_types: Vec<InputType> = self
+            .inputs
+            .iter()
+            .map(|(u, _)| {
+                InputType::from_script_pubkey(&u.script_pubkey).unwrap_or(InputType::P2wpkh)
+            })
+            .collect();
+        let mut output_types: Vec<OutputType> = self
+            .outputs
+            .iter()
+            .map(|o| OutputType::from_script_pubkey(&o.script_pubkey).unwrap_or(OutputType::P2pkh))
+            .collect();
+        if let Some(addr) = &self.change_address {
+            let change_type = address_to_script(addr)
+                .ok()
+                .and_then(|s| OutputType::from_script_pubkey(&s))
+                .unwrap_or(OutputType::P2pkh);
+            output_types.push(change_type);
+        }
+        let fee = estimate_fee_typed(&input_types, &output_types, self.fee_rate);
 
         // Check if we have enough
-        let needed = output_total.saturating_add(fee);
+        let needed = match output_total.checked_add(fee) {
+            Some(n) => n,
+            None => {
+                return Err(TxError::InsufficientFunds {
+                    needed: u64::MAX,
+                    available: input_total,
+                });
+            }
+        };
         if input_total < needed {
             return Err(TxError::InsufficientFunds {
                 needed,
@@ -146,7 +174,7 @@ impl TxBuilder {
         }
 
         // Add change output if needed
-        let change = input_total - output_total - fee;
+        let change = input_total.saturating_sub(output_total).saturating_sub(fee);
         if change > DUST_THRESHOLD_P2WPKH {
             if let Some(addr) = &self.change_address {
                 let script = address_to_script(addr)?;
@@ -163,7 +191,10 @@ impl TxBuilder {
 
     /// Build transaction with automatic coin selection.
     pub fn build_with_coin_selection(mut self, utxos: &[Utxo]) -> Result<UnsignedTx> {
-        let output_total: u64 = self.outputs.iter().map(|o| o.value).sum();
+        let output_total: u64 = self
+            .outputs
+            .iter()
+            .fold(0u64, |acc, o| acc.saturating_add(o.value));
 
         // Select coins
         let (selected, _) = select_coins(utxos, output_total, self.fee_rate)?;

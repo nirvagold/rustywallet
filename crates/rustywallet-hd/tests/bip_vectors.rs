@@ -261,7 +261,10 @@ fn bip85_official_test_vectors() {
 
 #[test]
 fn slip39_rejects_duplicate_and_mismatched_shares() {
-    let slip39 = Slip39::new(2, 3).unwrap();
+    let slip39 = Slip39::new(2, 3)
+        .unwrap()
+        .with_iteration_exponent(0)
+        .unwrap();
     let secret = [0x5au8; 32];
     let shares = slip39.split(&secret).unwrap();
 
@@ -273,7 +276,18 @@ fn slip39_rejects_duplicate_and_mismatched_shares() {
     ));
 
     // Mismatched length share must be rejected
-    let short_share = Slip39Share::new(shares[0].identifier, 0, 0, 1, 1, 1, 2, vec![0x11; 16]);
+    let short_share = Slip39Share::new(
+        shares[0].identifier(),
+        shares[0].extendable(),
+        shares[0].iteration_exponent(),
+        0,
+        1,
+        1,
+        1,
+        2,
+        vec![0x11; 16],
+    )
+    .unwrap();
     assert!(matches!(
         Slip39::combine(&[shares[0].clone(), short_share]),
         Err(HdError::Slip39ShareLengthMismatch)
@@ -281,7 +295,10 @@ fn slip39_rejects_duplicate_and_mismatched_shares() {
 
     // Multi-group duplicate member rejected
     let groups = vec![GroupConfig::new(2, 3).unwrap()];
-    let multi = Slip39MultiGroup::new(1, groups).unwrap();
+    let multi = Slip39MultiGroup::new(1, groups)
+        .unwrap()
+        .with_iteration_exponent(0)
+        .unwrap();
     let all = multi.split(&secret).unwrap();
     assert!(matches!(
         Slip39MultiGroup::combine(&[all[0][0].clone(), all[0][0].clone()]),

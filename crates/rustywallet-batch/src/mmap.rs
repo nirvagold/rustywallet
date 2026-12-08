@@ -8,9 +8,84 @@ use crate::error::BatchError;
 use crate::simd::encode_hex_into;
 use memmap2::MmapMut;
 use rustywallet_keys::private_key::PrivateKey;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::path::Path;
 use zeroize::Zeroizing;
+
+/// Open or create a file intended for sensitive key material.
+///
+/// - Refuses to follow or overwrite symbolic links (including dangling symlinks).
+/// - On Unix, creates the file with mode `0o600` (owner read/write only) and
+///   enforces `0o600` permissions on the opened descriptor even if the file
+///   already existed with looser permissions.
+pub(crate) fn open_secret_file(
+    path: &Path,
+    read: bool,
+    truncate: bool,
+    append: bool,
+) -> Result<File, BatchError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(BatchError::io_error(format!(
+                    "Refusing to write key material through symlink: {}",
+                    path.display()
+                )));
+            }
+            if !meta.file_type().is_file() {
+                return Err(BatchError::io_error(format!(
+                    "Target path is not a regular file: {}",
+                    path.display()
+                )));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(BatchError::io_error(format!(
+                "Failed to inspect target path: {}",
+                e
+            )));
+        }
+    }
+
+    let mut opts = OpenOptions::new();
+    opts.read(read).write(true).create(true);
+    if truncate {
+        opts.truncate(true);
+    }
+    if append {
+        opts.append(true);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+
+    let file = opts
+        .open(path)
+        .map_err(|e| BatchError::io_error(format!("Failed to create file: {}", e)))?;
+
+    let meta = file
+        .metadata()
+        .map_err(|e| BatchError::io_error(format!("Failed to inspect opened file: {}", e)))?;
+    if !meta.is_file() {
+        return Err(BatchError::io_error(format!(
+            "Opened path is not a regular file: {}",
+            path.display()
+        )));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| BatchError::io_error(format!("Failed to set 0600 permissions: {}", e)))?;
+    }
+
+    Ok(file)
+}
 
 /// Output format for memory-mapped file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +127,8 @@ impl OutputFormat {
 /// writer.finish().unwrap();
 /// ```
 pub struct MmapWriter {
+    /// Underlying file descriptor (kept open so `finish` truncates the same file)
+    file: File,
     /// Memory-mapped region (`None` when capacity == 0)
     mmap: Option<MmapMut>,
     /// Current write position
@@ -78,20 +155,14 @@ impl MmapWriter {
             .checked_mul(format.bytes_per_key())
             .ok_or_else(|| BatchError::invalid_config("mmap file size overflow"))?;
 
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&path)
-            .map_err(|e| BatchError::io_error(format!("Failed to create file: {}", e)))?;
+        let file = open_secret_file(path.as_ref(), true, true, false)?;
 
         file.set_len(file_size as u64)
             .map_err(|e| BatchError::io_error(format!("Failed to set file size: {}", e)))?;
 
         let mmap = if file_size > 0 {
-            // SAFETY: File is newly created and exclusively owned by this writer; we flush and
-            // drop the mapping before truncating in `finish`.
+            // SAFETY: File is newly created/truncated and exclusively owned by this writer; we
+            // flush and drop the mapping before truncating in `finish`.
             let m = unsafe {
                 MmapMut::map_mut(&file)
                     .map_err(|e| BatchError::io_error(format!("Failed to mmap file: {}", e)))?
@@ -102,6 +173,7 @@ impl MmapWriter {
         };
 
         Ok(Self {
+            file,
             mmap,
             position: 0,
             format,
@@ -194,14 +266,8 @@ impl MmapWriter {
             drop(mmap);
         }
 
-        let file = OpenOptions::new()
-            .write(true)
-            .open(&self.path)
-            .map_err(|e| {
-                BatchError::io_error(format!("Failed to open file for truncate: {}", e))
-            })?;
-
-        file.set_len(self.position as u64)
+        self.file
+            .set_len(self.position as u64)
             .map_err(|e| BatchError::io_error(format!("Failed to truncate file: {}", e)))?;
 
         Ok(self.written)
@@ -346,5 +412,38 @@ mod tests {
         let content = fs::read_to_string(&path).unwrap();
         let lines: Vec<_> = content.lines().collect();
         assert_eq!(lines.len(), 1000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_mmap_writer_sets_0600_and_rejects_symlinks() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("secret_keys.txt");
+
+        let mut writer = MmapWriter::create(&path, 2, OutputFormat::Hex).unwrap();
+        writer.write_key(&PrivateKey::random()).unwrap();
+        writer.finish().unwrap();
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "key file must be mode 0600, got {:o}", mode);
+
+        // Overwriting an existing world-readable file must tighten it to 0600
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let writer = MmapWriter::create(&path, 1, OutputFormat::Raw).unwrap();
+        writer.finish().unwrap();
+        let mode_after = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode_after, 0o600);
+
+        // Symlink target must be refused
+        let link_path = dir.path().join("symlink_keys.txt");
+        symlink(&path, &link_path).unwrap();
+        assert!(MmapWriter::create(&link_path, 1, OutputFormat::Hex).is_err());
+
+        // Dangling symlink must also be refused
+        let dangling_link = dir.path().join("dangling_keys.txt");
+        symlink(dir.path().join("nonexistent.txt"), &dangling_link).unwrap();
+        assert!(MmapWriter::create(&dangling_link, 1, OutputFormat::Hex).is_err());
     }
 }

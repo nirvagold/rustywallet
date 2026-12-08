@@ -70,7 +70,7 @@ compile what they need:
 | **Air-Gapped Custody & AI MCP** | `rustywallet-airgap` (BBQr QR, BIP-329, encrypted vault, Taproot policies), `rustywallet-mcp` (non-custodial Bitcoin MCP stdio server) |
 | **Network & Recovery** | `rustywallet-electrum`, `rustywallet-mempool`, `rustywallet-checker`, `rustywallet-recovery` |
 | **Performance & Utilities** | `rustywallet-batch`, `rustywallet-vanity`, `rustywallet-bloom`, `rustywallet-import`, `rustywallet-export`, `rustywallet-lightning` |
-| **SDK & CLI** | `rustywallet` (umbrella crate, 26 library crates), `rustywallet-cli` (21-command `rustywallet` binary) |
+| **SDK, CLI & WASM** | `rustywallet` (umbrella crate, 26 library crates), `rustywallet-cli` (22-command `rustywallet` binary + 5-tab TUI), `rustywallet-wasm` (browser WebAssembly bindings) |
 
 ### Layering Guidelines
 

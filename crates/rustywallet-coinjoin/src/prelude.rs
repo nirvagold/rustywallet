@@ -8,7 +8,8 @@
 
 pub use crate::builder::{CoinJoinBuilder, CoinJoinTransaction};
 pub use crate::coordinator::{
-    compute_commitment, verify_commitment, CoinJoinSession, JoinResponse, SessionAnnouncement,
+    compute_commitment, compute_commitment_with_salt, decode_witness_stack, encode_witness_stack,
+    verify_commitment, CoinJoinSession, JoinResponse, ParticipantCommitment, SessionAnnouncement,
     SessionState,
 };
 pub use crate::error::{CoinJoinError, Result};

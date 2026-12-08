@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.0] - 2026-12-08
+
+### Breaking Changes
+- Added `ElectrumError::Unsupported(String)` and `ElectrumError::TooManyInFlight(usize)` variants.
+- `SilentPaymentScanner::scan_block()` and `scan_blocks()` now return `Err(ElectrumError::Unsupported(_))` when no `BlockTxSource` is configured (previously silently returned `Ok(Vec::new())`).
+
+### Added
+- Connection-level JSON-RPC demultiplexer in `Transport`: background reader task routes responses by request ID and forwards server-initiated notifications (`method` without `id`) concurrently without breaking in-flight requests or batch requests.
+- Bounded in-flight request limit (`DEFAULT_MAX_IN_FLIGHT = 1024`, configurable via `Transport::set_max_in_flight`) alongside bounded response line size (`MAX_RESPONSE_BYTES = 16 MiB`).
+- End-to-end push notification wiring for `blockchain.scripthash.subscribe` and `blockchain.headers.subscribe` in `SubscriptionManager`, `SubscriptionClient`, and `AddressWatcher`, including `ConnectionStatus::Disconnected` propagation, immediate error delivery to pending requests on disconnect, manual `reconnect()`, and optional auto-reconnect + resubscribe via `ReconnectConfig`.
+- Pluggable `BlockTxSource` trait for `SilentPaymentScanner` (`with_block_tx_source` / `set_block_tx_source`), with `StaticBlockTxSource` (always available) and `EsploraBlockTxSource` (behind the optional `esplora` feature using `reqwest` with `rustls-tls`, calling `/api/block/:hash/txids`).
+- Pure BIP352 helpers: `block_hash_from_header_hex`, `extract_bip352_input_pubkey`, `is_segwit_v2_or_higher`, `scan_transaction_with_prevouts`, `BIP352_NUMS_H`, and `BIP352_K_MAX`.
+- Offline test suite covering all 31 official BIP352 `send_and_receive_test_vectors.json` test vectors and mock TCP/HTTP server tests for demultiplexing, interleaved notifications, disconnect/reconnect, prevout fetching, and Esplora block scanning.
+
+### Fixed
+- `SilentPaymentScanner::scan_transaction()` now fetches deduplicated prevout transactions via `blockchain.transaction.get` and enforces full BIP352 v0 input rules (Taproot output key from prevout `scriptPubKey`, BIP341 annex stripping, NUMS `H` script-path exclusion, P2WPKH, P2SH-P2WPKH, malleated P2PKH `scriptSig` scanning, skipping uncompressed keys, coinbase txs, and SegWit v2+ inputs, plus `K_max = 2323`).
+- `SilentPaymentScanner::get_block_hash()` now computes the real display-order block hash (`dSHA256(header)` reversed) instead of returning the raw 80-byte header hex.
+- Fixed `DetectedPayment::output_index` to report the real transaction `vout` index when non-P2TR outputs precede a Silent Payment output.
+- Propagated errors from `scan_block`, `scan_transactions`, and `scan_address_history` instead of silently swallowing scan failures.
+- Replaced `.unwrap()` in `ServerDiscovery::random_server()` with `ElectrumError::NoServersAvailable`.
+
+## [0.4.0] - 2026-06-01
+
+### Changed
+- Workspace v0.4.0 release with rustls 0.23 / webpki-roots 1.0.x TLS hardening, bounded response reads, strict JSON-RPC ID checking, and secret zeroization.
+
 ## [0.3.0] - 2026-01-03
 
 ### Added

@@ -1,6 +1,6 @@
 # HD Wallets Guide
 
-`rustywallet-mnemonic` and `rustywallet-hd` implement **BIP39** (5 languages), **BIP32** (16–64 byte seeds), **BIP44/49/84/86**, **BIP85** deterministic child entropy, and **SLIP39** Shamir secret sharing.
+`rustywallet-mnemonic` and `rustywallet-hd` implement **BIP39** (5 languages), **BIP32** (16–64 byte seeds), **BIP44/49/84/86**, **BIP85** deterministic child entropy, and spec-compliant **SLIP-0039** Shamir secret sharing (verified against all 45 official Trezor test vectors).
 
 ## Quick Start (`Wallet` Facade)
 
@@ -110,21 +110,23 @@ let child_master = bip85.derive_child_master(0, Network::Mainnet)?;
 println!("Child master xprv: {}", child_master.to_xprv());
 ```
 
-## SLIP39 Shamir Secret Sharing
+## SLIP-0039 Shamir Secret Sharing
 
 ```rust
 use rustywallet_hd::Slip39;
 
 let secret = [0x42u8; 16];
-let slip39 = Slip39::new(3, 5)?; // 3-of-5 threshold
-let shares = slip39.split(&secret)?;
-let recovered = Slip39::combine(&shares[0..3])?;
-assert_eq!(recovered, secret);
+let slip39 = Slip39::new(3, 5)?; // 3-of-5 threshold (Trezor-compatible SLIP-0039)
+let mnemonics = slip39.split_to_mnemonics(&secret, "optional-passphrase")?;
+let recovered = Slip39::combine_mnemonics(&mnemonics[0..3], "optional-passphrase")?;
+assert_eq!(recovered.as_slice(), &secret);
 ```
+
+See [Shamir Secret Sharing](../advanced/shamir.md) for multi-group SLIP-0039 policies and raw `Slip39Share` usage.
 
 ## Wallet Recovery with Gap Limit
 
-Use `rustywallet-recovery` (`ParallelRecoveryScanner`) to scan BIP44/49/84/86 paths and output descriptors in parallel against an Electrum backend with configurable gap limits.
+Use `rustywallet-recovery` (`ParallelRecoveryScanner`) to scan BIP44 (`P2PKH`), BIP49 (`P2SH-P2WPKH`), BIP84 (`P2WPKH`), BIP86 (`P2TR`), and output descriptors in parallel against an Electrum backend with configurable gap limits.
 
 ## Next Steps
 

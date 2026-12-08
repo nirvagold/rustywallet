@@ -11,8 +11,8 @@ The first modular, **non-custodial, policy-guarded Bitcoin Model Context Protoco
 | **Strictly Watch-Only** | Refuses `xprv`/`tprv`/`yprv`/`zprv`/`uprv`/`vprv` and WIF private keys on sight; never echoes secret inputs in errors or logs |
 | **Mainnet Guard** | `allow_mainnet = false` by default (safe on testnet, signet, and regtest out of the box) |
 | **Per-Transaction Cap** | `max_sats_per_tx = 100_000` sats (0.001 BTC) |
-| **Rolling 24h Budget** | `daily_limit_sats = 500_000` sats (0.005 BTC) tracked across a sliding 86,400-second window |
-| **Human Approval Gate** | `require_human_approval_above_sats = 50_000` flags spends above threshold for hardware-wallet operator review |
+| **Rolling 24h Budget** | `daily_limit_sats = 500_000` sats (0.005 BTC) persisted atomically across restarts (`0600` on Unix) with cross-process lockfile coordination |
+| **Human Approval Gate** | `require_human_approval_above_sats = 50_000` flags spends above threshold for hardware-wallet operator review and **conservatively reserves budget on emission** |
 | **Allowlist Enforcement** | Optional `require_allowlist = true` verifies **all** outputs (including change) against `allowed_destinations` |
 | **Fee Ceilings** | `max_fee_rate_sat_vb = 100` sat/vB and `max_fee_sats = 50_000` sats; PSBTs with unverifiable fees fail closed |
 | **Hardened Transport** | Bounded 4 MiB message limit, dual framing (newline JSON + `Content-Length`), zero `unsafe`, zero panics on malformed UTF-8/JSON |
@@ -50,8 +50,8 @@ The first modular, **non-custodial, policy-guarded Bitcoin Model Context Protoco
 ## MCP Resources & Prompts
 
 - **Resources**:
-  - `rustywallet://policy` — active `SpendingPolicy` JSON, rolling 24h spend total, and remaining daily budget
-  - `rustywallet://capabilities` — watch-only guarantees, enabled feature flags, and tool/resource/prompt catalog
+  - `rustywallet://policy` — active `SpendingPolicy` JSON, ledger persistence mode & path, rolling 24h spend total, and remaining daily budget
+  - `rustywallet://capabilities` — watch-only guarantees, ledger persistence mode & path, enabled feature flags, and tool/resource/prompt catalog
 - **Prompts**:
   - `audit_psbt` — structured pre-signing hardware-wallet audit workflow
   - `plan_fee_bump` — RBF / CPFP fee-bump planning workflow
@@ -69,14 +69,26 @@ Run directly over stdio (testnet-safe by default):
 rustywallet-mcp
 ```
 
-Run with a custom spending policy file or CLI overrides:
+Run with a custom spending policy file, explicit state file, or CLI overrides:
 
 ```bash
 rustywallet-mcp \
   --policy ./spending-policy.json \
+  --state-file ~/.local/state/rustywallet/mcp-ledger.json \
   --max-tx-sats 250000 \
   --daily-limit-sats 1000000
 ```
+
+### Persistent Spend Ledger & Fail-Closed Semantics
+
+Because MCP clients frequently re-spawn stdio servers (and may run multiple concurrent instances), `rustywallet-mcp` persists its rolling 24-hour spend ledger on disk by default:
+
+- **Path precedence**: `--state-file <PATH>` > `RUSTYWALLET_MCP_STATE` > `$XDG_STATE_HOME/rustywallet/mcp-ledger.json` > `~/.local/state/rustywallet/mcp-ledger.json` (Unix/macOS) or `%LOCALAPPDATA%\rustywallet\mcp-ledger.json` (Windows).
+- **Atomic & private**: versioned JSON (`version = 1`), capped at 4 MiB, written via same-directory temporary file (`0600` on Unix) -> `fsync` -> atomic `rename`. Entries older than 24 hours are pruned on load and on write.
+- **Cross-process locking**: every budget check-and-record acquires an exclusive lockfile (`<state_file>.lock` via `create_new` with stale-lock PID/age reclamation), re-reads the ledger from disk, re-checks `daily_limit_sats`, and atomically appends — preventing concurrent server processes from double-spending the budget.
+- **Fail closed**: unreadable, corrupt, oversized, symlinked, or unsupported-version ledger files cause the server to refuse to start with a clear error until the operator explicitly passes `--reset-ledger`. Backward clock skew cannot bypass the cap because future-dated entries are retained and still count toward the 24h total.
+- **Conservative reservation for `RequiresHumanApproval` PSBTs**: every emitted unsigned PSBT — whether `Allowed` or `RequiresHumanApproval` — immediately reserves its external spend amount in the 24h ledger. This prevents an AI agent from flooding an operator's approval queue with unbounded aggregate value exceeding `daily_limit_sats` (e.g., emitting ten 90k-sat approval-gated PSBTs under a 500k daily cap). If the human rejects a PSBT, its reservation expires naturally after 24 hours (or can be cleared explicitly with `--reset-ledger`).
+- **Ephemeral opt-out**: pass `--ephemeral-ledger` only for disposable dev/testing sessions. Ephemeral mode is printed loudly on `stderr`, in `initialize` instructions, in `rustywallet://policy` and `rustywallet://capabilities`, and in policy tool outputs.
 
 Enable mainnet explicitly only after reviewing all limits:
 
@@ -158,7 +170,7 @@ rustywallet-mcp --policy ./mainnet-policy.json --allow-mainnet
 ## Library Usage
 
 ```rust,no_run
-use rustywallet_mcp::{McpServer, SpendingPolicy};
+use rustywallet_mcp::{LedgerConfig, McpServer, SpendingPolicy};
 
 #[tokio::main]
 async fn main() -> Result<(), rustywallet_mcp::McpError> {
@@ -169,7 +181,7 @@ async fn main() -> Result<(), rustywallet_mcp::McpError> {
         ..SpendingPolicy::default()
     };
 
-    let mut server = McpServer::new(policy);
+    let mut server = McpServer::with_ledger(policy, LedgerConfig::from_env()?)?;
     server.run_stdio().await
 }
 ```

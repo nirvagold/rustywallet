@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-08
+
+### Added
+- **Real Async WebSocket Transport (`MempoolWsClient`)**:
+  - Replaced the stub/simulation-only WebSocket client with a real async transport built on `tokio-tungstenite` 0.30 + `tokio-rustls` 0.26 + `rustls` 0.23 (`ring`) + `webpki-roots` 1.0.12 (no OpenSSL, no `webpki-roots` 0.26 / RUSTSEC-2026-0381).
+  - Full Mempool.space WebSocket protocol support: `{"action":"want","data":["blocks","stats","mempool-blocks"]}`, `{"action":"init"}`, `{"action":"ping"}`, `track-address` / `track-addresses`, and `track-tx` / `track-txs`.
+  - Real parsing of `block`, `blocks`, `fees` (including fractional sat/vB rates), `mempoolInfo` (BTC-to-satoshi conversion), `mempool-blocks`, `address-transactions`, `block-transactions`, `multi-address-transactions`, `txConfirmed`, `txReplaced`, `rbfTransaction`, and `tracked-txs`.
+  - Added `connect()`, `disconnect()`, `is_connected()`, `request_init()`, `send_ping()`, `testnet4()`, `TESTNET4_WS_URL`, `WsConfig`, `MempoolBlockEvent`, `TxReplacedEvent`, `WsEvent::MempoolBlocks`, `WsEvent::TxReplaced`, `WsSubscription::mempool_blocks` / `.with_mempool_blocks()`, `DEFAULT_MAX_MESSAGE_SIZE`, and `DEFAULT_MAX_FRAME_SIZE`.
+  - Implemented live `WsConnectionStatus` transitions, keepalive pings with pong timeout, bounded exponential-backoff reconnection that automatically re-sends active subscriptions, bounded max message/frame sizes, and graceful shutdown.
+  - Added `#![forbid(unsafe_code)]`, offline local mock-server WebSocket tests (protocol parsing, reconnect subscription re-send, oversized-frame rejection, malformed JSON, ping/pong timeout, unreachable failure), and an `#[ignore]` live test against `wss://mempool.space/api/v1/ws`.
+
+### Changed
+- **Breaking:** Marked `WsEvent` as `#[non_exhaustive]` and added `WsEvent::MempoolBlocks` and `WsEvent::TxReplaced`; added `mempool_blocks: bool` to `WsSubscription`.
+
 ## [0.2.1] - 2026-12-07
 
 ### Changed

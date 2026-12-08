@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-coinjoin"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Rustywallet Contributors"]
@@ -15,8 +15,10 @@ readme = "README.md"
 [dependencies]
 rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
 rustywallet-psbt = { path = "../rustywallet-psbt", version = "0.3" }
+bitcoin = "0.32"
 secp256k1 = { workspace = true }
 sha2 = { workspace = true }
+subtle = "2.6"
 rand = { workspace = true }
 hex = "0.4"
 thiserror = { workspace = true }

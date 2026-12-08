@@ -8,7 +8,7 @@
 //! parent is not RBF-signalled or already signed/broadcast.
 
 use crate::error::{Result, TxError};
-use crate::fee::{estimate_vsize, is_dust};
+use crate::fee::{estimate_vsize_typed, is_dust, InputType, OutputType};
 use crate::rbf::sequence;
 use crate::types::{Transaction, TxInput, TxOutput};
 
@@ -29,11 +29,11 @@ pub fn effective_fee_rate(
     child_vsize: usize,
     child_fee: u64,
 ) -> u64 {
-    let total_vsize = (parent_vsize + child_vsize) as u64;
+    let total_vsize = (parent_vsize as u64).saturating_add(child_vsize as u64);
     if total_vsize == 0 {
         return 0;
     }
-    let total_fee = parent_fee + child_fee;
+    let total_fee = parent_fee.saturating_add(child_fee);
     total_fee.div_ceil(total_vsize)
 }
 
@@ -47,7 +47,8 @@ pub fn required_child_fee(
     child_vsize: usize,
     target_rate: u64,
 ) -> u64 {
-    let package_needed = target_rate * ((parent_vsize + child_vsize) as u64);
+    let total_vsize = (parent_vsize as u64).saturating_add(child_vsize as u64);
+    let package_needed = target_rate.saturating_mul(total_vsize);
     package_needed.saturating_sub(parent_fee).max(1)
 }
 
@@ -59,24 +60,46 @@ pub fn required_child_fee(
 /// the fee (sweep), keeping the child minimal. The parent output's
 /// script_pubkey is not stored on the transaction; it is passed to the
 /// signer alongside the value (see [`crate::sign_p2wpkh`]).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CpfpBuilder {
     parent_txid: Option<[u8; 32]>,
     parent_vout: u32,
     parent_value: u64,
     parent_fee: u64,
     parent_vsize: usize,
+    input_type: InputType,
     destination: Option<Vec<u8>>,
     target_rate: u64,
 }
 
+impl Default for CpfpBuilder {
+    fn default() -> Self {
+        Self {
+            parent_txid: None,
+            parent_vout: 0,
+            parent_value: 0,
+            parent_fee: 0,
+            parent_vsize: 0,
+            input_type: InputType::P2wpkh,
+            destination: None,
+            target_rate: 0,
+        }
+    }
+}
+
 impl CpfpBuilder {
-    /// Create a new CPFP builder (rate defaults to 1 sat/vB).
+    /// Create a new CPFP builder (rate defaults to 1 sat/vB, input type defaults to P2WPKH).
     pub fn new() -> Self {
         Self {
             target_rate: 1,
             ..Self::default()
         }
+    }
+
+    /// Override the expected input type for the spent parent output (defaults to P2WPKH).
+    pub fn input_type(mut self, input_type: InputType) -> Self {
+        self.input_type = input_type;
+        self
     }
 
     /// The parent output this child spends (must be one we control).
@@ -126,8 +149,9 @@ impl CpfpBuilder {
             ));
         }
 
-        // Child: 1 P2WPKH input + 1 output
-        let child_vsize = estimate_vsize(0, 1, 1);
+        // Child: 1 input (default P2WPKH) + 1 output classified from destination script
+        let output_type = OutputType::from_script_pubkey(&destination).unwrap_or(OutputType::P2pkh);
+        let child_vsize = estimate_vsize_typed(&[self.input_type], &[output_type]);
         let child_fee = required_child_fee(
             self.parent_vsize,
             self.parent_fee,
@@ -202,7 +226,7 @@ mod tests {
 
         // Package-rate property: effective rate must reach the target
         let child_fee = 90_000 - child.outputs[0].value;
-        let child_vsize = estimate_vsize(0, 1, 1);
+        let child_vsize = estimate_vsize_typed(&[InputType::P2wpkh], &[OutputType::P2wpkh]);
         let rate = effective_fee_rate(141, 1_000, child_vsize, child_fee);
         assert!(rate >= 20, "package rate {rate} below target 20");
     }

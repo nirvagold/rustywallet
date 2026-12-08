@@ -40,6 +40,15 @@ impl ShamirShare {
         if index == 0 {
             return Err(MultisigError::InvalidShareIndex(index));
         }
+        if threshold == 0 || threshold > total {
+            return Err(MultisigError::InvalidThreshold {
+                m: threshold,
+                n: total,
+            });
+        }
+        if index > total {
+            return Err(MultisigError::InvalidShareIndex(index));
+        }
         Ok(Self {
             index,
             threshold,
@@ -65,16 +74,15 @@ impl ShamirShare {
                 .map_err(|_| MultisigError::ShamirError("Invalid hex".to_string()))?,
         );
 
-        if bytes.len() != 35 {
-            return Err(MultisigError::ShamirError(
-                "Invalid share length".to_string(),
-            ));
-        }
+        let raw: &[u8; 35] = bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| MultisigError::ShamirError("Invalid share length".to_string()))?;
 
-        let mut data = [0u8; 32];
-        data.copy_from_slice(&bytes[3..35]);
+        let [index, threshold, total, rest @ ..] = raw;
+        let data: [u8; 32] = *rest;
 
-        Self::new(bytes[0], bytes[1], bytes[2], data)
+        Self::new(*index, *threshold, *total, data)
     }
 }
 
@@ -101,32 +109,30 @@ pub fn split_secret(secret: &[u8; 32], threshold: u8, total: u8) -> Result<Vec<S
         return Err(MultisigError::ShamirError("Total must be > 0".to_string()));
     }
 
-    let mut shares = Vec::with_capacity(total as usize);
+    let mut shares: Vec<ShamirShare> = (1..=total)
+        .map(|index| ShamirShare {
+            index,
+            threshold,
+            total,
+            data: [0u8; 32],
+        })
+        .collect();
     let mut coefficients = Zeroizing::new(vec![0u8; threshold as usize]);
 
     // For each byte position
     for (byte_idx, &secret_byte) in secret.iter().enumerate() {
         // Generate cryptographically secure random coefficients for polynomial:
         // f(x) = secret + a1*x + a2*x^2 + ... + a(m-1)*x^(m-1)
-        coefficients[0] = secret_byte;
-        if threshold > 1 {
-            OsRng.fill_bytes(&mut coefficients[1..]);
+        if let Some((first, rest)) = coefficients.split_first_mut() {
+            *first = secret_byte;
+            if !rest.is_empty() {
+                OsRng.fill_bytes(rest);
+            }
         }
 
         // Evaluate polynomial at x = 1, 2, ..., N
-        for share_idx in 0..total {
-            let x = share_idx + 1;
-            let y = evaluate_polynomial(&coefficients, x);
-
-            if byte_idx == 0 {
-                shares.push(ShamirShare {
-                    index: x,
-                    threshold,
-                    total,
-                    data: [0u8; 32],
-                });
-            }
-            shares[share_idx as usize].data[byte_idx] = y;
+        for share in &mut shares {
+            share.data[byte_idx] = evaluate_polynomial(&coefficients, share.index);
         }
 
         coefficients.as_mut_slice().zeroize();
@@ -143,15 +149,15 @@ pub fn split_secret(secret: &[u8; 32], threshold: u8, total: u8) -> Result<Vec<S
 /// # Returns
 /// The reconstructed 32-byte secret
 pub fn combine_shares(shares: &[ShamirShare]) -> Result<[u8; 32]> {
-    if shares.is_empty() {
+    let Some(first) = shares.first() else {
         return Err(MultisigError::ShamirError("No shares provided".to_string()));
-    }
+    };
 
-    let threshold = shares[0].threshold;
-    if threshold == 0 {
+    let threshold = first.threshold;
+    if threshold == 0 || threshold > first.total {
         return Err(MultisigError::InvalidThreshold {
-            m: 0,
-            n: shares[0].total,
+            m: threshold,
+            n: first.total,
         });
     }
     if shares.len() < threshold as usize {
@@ -357,8 +363,40 @@ mod tests {
         let result = split_secret(&secret, 0, 3);
         assert!(result.is_err());
 
+        // total = 0
+        let result = split_secret(&secret, 0, 0);
+        assert!(result.is_err());
+
         // threshold > total
         let result = split_secret(&secret, 5, 3);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_share_validation_and_max_total_255() {
+        assert!(ShamirShare::new(0, 2, 3, [0u8; 32]).is_err());
+        assert!(ShamirShare::new(1, 0, 3, [0u8; 32]).is_err());
+        assert!(ShamirShare::new(1, 4, 3, [0u8; 32]).is_err());
+        assert!(ShamirShare::new(4, 2, 3, [0u8; 32]).is_err());
+
+        assert!(combine_shares(&[]).is_err());
+        let bad_threshold = ShamirShare {
+            index: 1,
+            threshold: 4,
+            total: 3,
+            data: [0u8; 32],
+        };
+        assert!(combine_shares(&[bad_threshold]).is_err());
+
+        // Boundary: total = 255 must not overflow u8 share index
+        let secret = [0x5a; 32];
+        let shares = split_secret(&secret, 2, 255).unwrap();
+        assert_eq!(shares.len(), 255);
+        assert_eq!(shares[0].index, 1);
+        assert_eq!(shares[254].index, 255);
+        assert_eq!(
+            combine_shares(&[shares[0].clone(), shares[254].clone()]).unwrap(),
+            secret
+        );
     }
 }

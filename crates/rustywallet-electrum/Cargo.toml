@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-electrum"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version.workspace = true
 authors = ["NirvaGold"]
@@ -40,9 +40,13 @@ rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
 secp256k1 = "0.29"
 zeroize = { workspace = true }
 
+# Optional Esplora / Mempool REST BlockTxSource (uses rustls, no OpenSSL)
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+
 [dev-dependencies]
 tokio = { version = "1.0", features = ["full", "test-util"] }
 proptest = "1.0"
 
 [features]
 default = []
+esplora = ["dep:reqwest"]

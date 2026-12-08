@@ -48,37 +48,30 @@ impl MultisigPsbtBuilder {
         value: u64,
         script_pubkey: Vec<u8>,
     ) -> Result<()> {
-        if input_index >= self.witness_utxos.len() {
-            return Err(MultisigError::InvalidSignature {
+        let slot = self.witness_utxos.get_mut(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
                 index: input_index,
                 reason: "Input index out of bounds".to_string(),
-            });
-        }
-        self.witness_utxos[input_index] = Some((value, script_pubkey));
+            }
+        })?;
+        *slot = Some((value, script_pubkey));
         Ok(())
     }
 
     /// Set non-witness UTXO for an input
     pub fn set_non_witness_utxo(&mut self, input_index: usize, prev_tx: Vec<u8>) -> Result<()> {
-        if input_index >= self.non_witness_utxos.len() {
-            return Err(MultisigError::InvalidSignature {
+        let slot = self.non_witness_utxos.get_mut(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
                 index: input_index,
                 reason: "Input index out of bounds".to_string(),
-            });
-        }
-        self.non_witness_utxos[input_index] = Some(prev_tx);
+            }
+        })?;
+        *slot = Some(prev_tx);
         Ok(())
     }
 
     /// Add a partial signature for an input
     pub fn add_signature(&mut self, input_index: usize, sig: PsbtPartialSig) -> Result<()> {
-        if input_index >= self.input_signatures.len() {
-            return Err(MultisigError::InvalidSignature {
-                index: input_index,
-                reason: "Input index out of bounds".to_string(),
-            });
-        }
-
         // Verify pubkey is in the multisig
         if !self.wallet.config.contains_key(&sig.pubkey) {
             return Err(MultisigError::InvalidPublicKey(
@@ -86,18 +79,22 @@ impl MultisigPsbtBuilder {
             ));
         }
 
+        let input_sigs = self.input_signatures.get_mut(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
+                index: input_index,
+                reason: "Input index out of bounds".to_string(),
+            }
+        })?;
+
         // Check for duplicate
-        if self.input_signatures[input_index]
-            .iter()
-            .any(|s| s.pubkey == sig.pubkey)
-        {
+        if input_sigs.iter().any(|s| s.pubkey == sig.pubkey) {
             return Err(MultisigError::InvalidSignature {
                 index: input_index,
                 reason: "Duplicate signature for this pubkey".to_string(),
             });
         }
 
-        self.input_signatures[input_index].push(sig);
+        input_sigs.push(sig);
         Ok(())
     }
 
@@ -138,10 +135,10 @@ impl MultisigPsbtBuilder {
 
     /// Check if an input has enough signatures
     pub fn input_is_complete(&self, input_index: usize) -> bool {
-        if input_index >= self.input_signatures.len() {
-            return false;
-        }
-        self.input_signatures[input_index].len() >= self.wallet.config.threshold() as usize
+        self.input_signatures
+            .get(input_index)
+            .map(|sigs| sigs.len() >= self.wallet.config.threshold() as usize)
+            .unwrap_or(false)
     }
 
     /// Check if all inputs have enough signatures
@@ -169,10 +166,16 @@ impl MultisigPsbtBuilder {
 
     /// Build final witness for a P2WSH input
     pub fn build_witness(&self, input_index: usize) -> Result<Vec<Vec<u8>>> {
-        if !self.input_is_complete(input_index) {
+        let Some(input_sigs) = self.input_signatures.get(input_index) else {
             return Err(MultisigError::NotEnoughSignatures {
                 need: self.wallet.config.threshold() as usize,
-                got: self.signature_count(input_index),
+                got: 0,
+            });
+        };
+        if input_sigs.len() < self.wallet.config.threshold() as usize {
+            return Err(MultisigError::NotEnoughSignatures {
+                need: self.wallet.config.threshold() as usize,
+                got: input_sigs.len(),
             });
         }
 
@@ -182,7 +185,7 @@ impl MultisigPsbtBuilder {
         witness.push(Vec::new());
 
         // Sort signatures by key index and add with sighash byte
-        let mut sigs: Vec<_> = self.input_signatures[input_index]
+        let mut sigs: Vec<_> = input_sigs
             .iter()
             .filter_map(|sig| {
                 self.wallet
@@ -207,10 +210,16 @@ impl MultisigPsbtBuilder {
 
     /// Build final scriptSig for a P2SH input
     pub fn build_script_sig(&self, input_index: usize) -> Result<Vec<u8>> {
-        if !self.input_is_complete(input_index) {
+        let Some(input_sigs) = self.input_signatures.get(input_index) else {
             return Err(MultisigError::NotEnoughSignatures {
                 need: self.wallet.config.threshold() as usize,
-                got: self.signature_count(input_index),
+                got: 0,
+            });
+        };
+        if input_sigs.len() < self.wallet.config.threshold() as usize {
+            return Err(MultisigError::NotEnoughSignatures {
+                need: self.wallet.config.threshold() as usize,
+                got: input_sigs.len(),
             });
         }
 
@@ -220,7 +229,7 @@ impl MultisigPsbtBuilder {
         script_sig.push(0x00);
 
         // Sort signatures by key index
-        let mut sigs: Vec<_> = self.input_signatures[input_index]
+        let mut sigs: Vec<_> = input_sigs
             .iter()
             .filter_map(|sig| {
                 self.wallet
@@ -234,11 +243,11 @@ impl MultisigPsbtBuilder {
         for (_, sig) in sigs.iter().take(self.wallet.config.threshold() as usize) {
             let mut sig_with_sighash = sig.signature.clone();
             sig_with_sighash.push(0x01); // SIGHASH_ALL
-            push_data(&mut script_sig, &sig_with_sighash);
+            push_data(&mut script_sig, &sig_with_sighash)?;
         }
 
         // Redeem script
-        push_data(&mut script_sig, &self.wallet.redeem_script);
+        push_data(&mut script_sig, &self.wallet.redeem_script)?;
 
         Ok(script_sig)
     }
@@ -248,10 +257,9 @@ impl MultisigPsbtBuilder {
 impl From<PartialSignature> for PsbtPartialSig {
     fn from(sig: PartialSignature) -> Self {
         // Remove sighash byte if present
-        let signature = if sig.signature.last() == Some(&0x01) {
-            sig.signature[..sig.signature.len() - 1].to_vec()
-        } else {
-            sig.signature
+        let signature = match sig.signature.split_last() {
+            Some((&0x01, rest)) => rest.to_vec(),
+            _ => sig.signature,
         };
 
         Self {
@@ -262,7 +270,7 @@ impl From<PartialSignature> for PsbtPartialSig {
 }
 
 /// Push data with length prefix
-fn push_data(script: &mut Vec<u8>, data: &[u8]) {
+fn push_data(script: &mut Vec<u8>, data: &[u8]) -> Result<()> {
     let len = data.len();
     if len < 76 {
         script.push(len as u8);
@@ -273,10 +281,14 @@ fn push_data(script: &mut Vec<u8>, data: &[u8]) {
         script.push(0x4d); // OP_PUSHDATA2
         script.extend_from_slice(&(len as u16).to_le_bytes());
     } else {
+        let len_u32 = u32::try_from(len).map_err(|_| {
+            MultisigError::InvalidRedeemScript("Script data push exceeds u32::MAX".to_string())
+        })?;
         script.push(0x4e); // OP_PUSHDATA4
-        script.extend_from_slice(&(len as u32).to_le_bytes());
+        script.extend_from_slice(&len_u32.to_le_bytes());
     }
     script.extend_from_slice(data);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -373,5 +385,32 @@ mod tests {
 
         let result = builder.sign_input(0, &sighash, &wrong_key);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_out_of_bounds_and_empty_partial_sig_no_panic() {
+        let (wallet, key1, _, _) = create_test_wallet();
+        let mut builder = MultisigPsbtBuilder::new(wallet, 1);
+
+        assert!(builder.set_witness_utxo(5, 1000, vec![]).is_err());
+        assert!(builder.set_non_witness_utxo(5, vec![]).is_err());
+        assert!(builder.sign_input(5, &[0u8; 32], &key1).is_err());
+        assert!(builder.build_witness(5).is_err());
+        assert!(builder.build_script_sig(5).is_err());
+        assert!(!builder.input_is_complete(5));
+
+        let empty_partial = PartialSignature {
+            pubkey: key1.public_key().to_compressed(),
+            signature: vec![],
+            key_index: 0,
+        };
+        assert!(PsbtPartialSig::from(empty_partial).signature.is_empty());
+
+        let flag_only_partial = PartialSignature {
+            pubkey: key1.public_key().to_compressed(),
+            signature: vec![0x01],
+            key_index: 0,
+        };
+        assert!(PsbtPartialSig::from(flag_only_partial).signature.is_empty());
     }
 }

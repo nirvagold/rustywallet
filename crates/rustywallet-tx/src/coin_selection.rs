@@ -1,8 +1,41 @@
 //! Coin selection algorithms.
 
 use crate::error::{Result, TxError};
-use crate::fee::estimate_fee;
+use crate::fee::{
+    calculate_fee, estimate_vsize_counts, estimate_vsize_typed, InputType, OutputType,
+};
 use crate::types::Utxo;
+use rand::rngs::OsRng;
+use rand::seq::SliceRandom;
+
+#[inline]
+fn input_type_index(t: InputType) -> usize {
+    match t {
+        InputType::P2pkh => 0,
+        InputType::P2shP2wpkh => 1,
+        InputType::P2wpkh => 2,
+        InputType::P2trKeyPath => 3,
+    }
+}
+
+#[inline]
+fn utxo_input_type(utxo: &Utxo) -> InputType {
+    InputType::from_script_pubkey(&utxo.script_pubkey).unwrap_or(InputType::P2wpkh)
+}
+
+#[inline]
+fn fee_for_input_counts(counts: [usize; 4], sat_per_vb: u64) -> u64 {
+    let vsize = estimate_vsize_counts(
+        &[
+            (InputType::P2pkh, counts[0]),
+            (InputType::P2shP2wpkh, counts[1]),
+            (InputType::P2wpkh, counts[2]),
+            (InputType::P2trKeyPath, counts[3]),
+        ],
+        &[(OutputType::P2pkh, 2)],
+    );
+    calculate_fee(vsize, sat_per_vb)
+}
 
 /// Select coins using largest-first algorithm.
 ///
@@ -30,14 +63,15 @@ pub fn select_coins(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<(Vec
 
     let mut selected = Vec::new();
     let mut total = 0u64;
+    let mut counts = [0usize; 4];
 
     for utxo in sorted {
+        total = total.saturating_add(utxo.value);
+        counts[input_type_index(utxo_input_type(&utxo))] += 1;
         selected.push(utxo);
-        total += selected.last().unwrap().value;
 
-        // Estimate fee with current number of inputs
-        // Assume 2 outputs (recipient + change)
-        let fee = estimate_fee(selected.len(), 2, sat_per_vb);
+        // Estimate fee with current input types and 2 outputs (recipient + change)
+        let fee = fee_for_input_counts(counts, sat_per_vb);
         let needed = target.saturating_add(fee);
 
         if total >= needed {
@@ -46,16 +80,18 @@ pub fn select_coins(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<(Vec
     }
 
     // Not enough funds
-    let fee = estimate_fee(selected.len(), 2, sat_per_vb);
+    let fee = fee_for_input_counts(counts, sat_per_vb);
     Err(TxError::InsufficientFunds {
-        needed: target + fee,
+        needed: target.saturating_add(fee),
         available: total,
     })
 }
 
-/// Calculate total value of UTXOs.
+/// Calculate total value of UTXOs (saturating on overflow).
 pub fn total_value(utxos: &[Utxo]) -> u64 {
-    utxos.iter().map(|u| u.value).sum()
+    utxos
+        .iter()
+        .fold(0u64, |acc, u| acc.saturating_add(u.value))
 }
 
 /// Select coins using Branch-and-Bound (single-input attempt).
@@ -91,15 +127,25 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
         });
     }
 
-    // Longest-first attempt: sort descending, and cap the candidate set
-    // at inputs that can matter (guard against pathological tiny-value noise).
+    // Longest-first attempt: sort descending.
     let mut sorted: Vec<Utxo> = utxos.to_vec();
     sorted.sort_by_key(|a| std::cmp::Reverse(a.value));
 
-    let total_available: u64 = sorted.iter().map(|u| u.value).sum();
+    let total_available: u64 = total_value(&sorted);
     let max_inputs = sorted.len();
-    // Minimum fee: at least 1 input, 2 outputs
-    let min_needed = target.saturating_add(estimate_fee(1, 2, sat_per_vb));
+    let input_types: Vec<InputType> = sorted.iter().map(utxo_input_type).collect();
+
+    // Cheapest possible 1-input fee among the available UTXOs (lower bound).
+    let cheapest_type = input_types
+        .iter()
+        .copied()
+        .min_by_key(|t| t.weight())
+        .unwrap_or(InputType::P2wpkh);
+    let min_single_input_fee = calculate_fee(
+        estimate_vsize_typed(&[cheapest_type], &[OutputType::P2pkh, OutputType::P2pkh]),
+        sat_per_vb,
+    );
+    let min_needed = target.saturating_add(min_single_input_fee);
     if total_available < min_needed {
         return Err(TxError::InsufficientFunds {
             needed: min_needed,
@@ -110,7 +156,7 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
     // Remaining-value suffix sums for pruning: remaining[i] = sum of values at [i..]
     let mut remaining = vec![0u64; max_inputs + 1];
     for i in (0..max_inputs).rev() {
-        remaining[i] = remaining[i + 1] + sorted[i].value;
+        remaining[i] = remaining[i + 1].saturating_add(sorted[i].value);
     }
 
     struct Best {
@@ -121,6 +167,7 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
     let mut best: Option<Best> = None;
     let mut budget: usize = BNB_NODE_BUDGET;
     let mut current: Vec<usize> = Vec::with_capacity(max_inputs);
+    let mut counts = [0usize; 4];
 
     // DFS over include/exclude decisions
     #[allow(clippy::too_many_arguments)]
@@ -128,9 +175,12 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
         i: usize,
         total: u64,
         sorted: &[Utxo],
+        input_types: &[InputType],
         remaining: &[u64],
         target: u64,
         sat_per_vb: u64,
+        min_single_input_fee: u64,
+        counts: &mut [usize; 4],
         current: &mut Vec<usize>,
         best: &mut Option<Best>,
         budget: &mut usize,
@@ -141,10 +191,14 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
         }
         *budget -= 1;
 
-        let n = current.len();
-        let needed = target.saturating_add(estimate_fee(n.max(1), 2, sat_per_vb));
+        let fee = if current.is_empty() {
+            min_single_input_fee
+        } else {
+            fee_for_input_counts(*counts, sat_per_vb)
+        };
+        let needed = target.saturating_add(fee);
 
-        if total >= needed {
+        if !current.is_empty() && total >= needed {
             // Feasible: record if better, and never extend a feasible node
             let excess = total - needed;
             let better = match best {
@@ -172,18 +226,24 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
         }
 
         // Include sorted[i]
+        let t_idx = input_type_index(input_types[i]);
         current.push(i);
+        counts[t_idx] += 1;
         let ok = dfs(
             i + 1,
             total.saturating_add(sorted[i].value),
             sorted,
+            input_types,
             remaining,
             target,
             sat_per_vb,
+            min_single_input_fee,
+            counts,
             current,
             best,
             budget,
         );
+        counts[t_idx] -= 1;
         current.pop();
         if !ok {
             return false;
@@ -194,9 +254,12 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
             i + 1,
             total,
             sorted,
+            input_types,
             remaining,
             target,
             sat_per_vb,
+            min_single_input_fee,
+            counts,
             current,
             best,
             budget,
@@ -207,9 +270,12 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
         0,
         0,
         &sorted,
+        &input_types,
         &remaining,
         target,
         sat_per_vb,
+        min_single_input_fee,
+        &mut counts,
         &mut current,
         &mut best,
         &mut budget,
@@ -218,13 +284,11 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
     match best {
         Some(b) if ok => {
             let selected: Vec<Utxo> = b.indices.iter().map(|&i| sorted[i].clone()).collect();
-            let total: u64 = selected.iter().map(|u| u.value).sum();
+            let total: u64 = total_value(&selected);
             Ok((selected, total))
         }
         _ => {
             // Budget exhausted (or no solution found in-budget): greedy fallback.
-            // The remaining-value prune guarantees a solution exists when
-            // total_available >= min_needed, so this only triggers on budget.
             select_coins(utxos, target, sat_per_vb)
         }
     }
@@ -232,11 +296,11 @@ pub fn select_coins_bnb(utxos: &[Utxo], target: u64, sat_per_vb: u64) -> Result<
 
 /// Select coins in random order (accumulate until covered).
 ///
-/// A random accumulation pass: UTXOs are shuffled, then taken in that
-/// order until `target + fee` is covered. Cheaper than B&B and
-/// decorrelates spending patterns from wallet value structure
-/// (privacy-friendly: avoids always spending the same largest-first
-/// sequence).
+/// A random accumulation pass: UTXOs are shuffled using `OsRng`
+/// (cryptographically secure OS entropy), then taken in that order until
+/// `target + fee` is covered. Cheaper than B&B and decorrelates spending
+/// patterns from wallet value structure (privacy-friendly: avoids always
+/// spending the same largest-first sequence).
 pub fn select_coins_random(
     utxos: &[Utxo],
     target: u64,
@@ -250,35 +314,23 @@ pub fn select_coins_random(
     }
 
     let mut shuffled: Vec<Utxo> = utxos.to_vec();
-    // Fisher-Yates with a cheap PRNG seeded per call (no dependency churn:
-    // xorshift passes randomness quality requirements far beyond coin shuffling)
-    let mut state: u64 = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0x9E3779B97F4A7C15)
-        ^ (utxos.len() as u64).wrapping_mul(0xBF58476D1CE4E5B9)
-        ^ target.wrapping_mul(0x94D049BB133111EB);
-    for i in (1..shuffled.len()).rev() {
-        // xorshift64*
-        state ^= state >> 12;
-        state ^= state << 25;
-        state ^= state >> 27;
-        let r = state.wrapping_mul(0x2545F4914F6CDD1D) % ((i + 1) as u64);
-        shuffled.swap(i, r as usize);
-    }
+    shuffled.shuffle(&mut OsRng);
 
     let mut selected = Vec::new();
     let mut total = 0u64;
+    let mut counts = [0usize; 4];
+
     for utxo in shuffled {
+        total = total.saturating_add(utxo.value);
+        counts[input_type_index(utxo_input_type(&utxo))] += 1;
         selected.push(utxo);
-        total += selected.last().unwrap().value;
-        let fee = estimate_fee(selected.len(), 2, sat_per_vb);
+        let fee = fee_for_input_counts(counts, sat_per_vb);
         if total >= target.saturating_add(fee) {
             return Ok((selected, total));
         }
     }
 
-    let fee = estimate_fee(selected.len(), 2, sat_per_vb);
+    let fee = fee_for_input_counts(counts, sat_per_vb);
     Err(TxError::InsufficientFunds {
         needed: target.saturating_add(fee),
         available: total,
@@ -288,6 +340,7 @@ pub fn select_coins_random(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fee::estimate_fee;
 
     fn make_utxo(value: u64) -> Utxo {
         Utxo {
@@ -435,10 +488,77 @@ mod tests {
     }
 
     #[test]
+    fn test_random_selection_shuffles_with_osrng() {
+        let utxos: Vec<Utxo> = (1..=12).map(|i| make_utxo(i * 10_000)).collect();
+        let mut first_values = std::collections::HashSet::new();
+        for _ in 0..32 {
+            let (selected, _) = select_coins_random(&utxos, 100_000, 1).unwrap();
+            first_values.insert(selected[0].value);
+        }
+        // Probability of picking the same first UTXO 32 times out of 12 is (1/12)^31 ~ 0.
+        assert!(
+            first_values.len() > 1,
+            "OsRng shuffle should vary first selected UTXO across calls"
+        );
+    }
+
+    #[test]
     fn test_random_insufficient() {
         let utxos = vec![make_utxo(1_000)];
         assert!(matches!(
             select_coins_random(&utxos, 100_000, 10),
+            Err(TxError::InsufficientFunds { .. })
+        ));
+    }
+
+    #[test]
+    fn test_saturating_sums_no_overflow() {
+        let utxos = vec![make_utxo(u64::MAX - 10), make_utxo(100)];
+        assert_eq!(total_value(&utxos), u64::MAX);
+        // Should not panic on overflow
+        let (_, total) = select_coins(&utxos, 1_000, 1).unwrap();
+        assert!(total >= 1_000);
+        let (_, total_rand) = select_coins_random(&utxos, u64::MAX - 1, 100).unwrap_or_else(|_| {
+            // Even InsufficientFunds must not panic on target + fee
+            (vec![], u64::MAX)
+        });
+        assert!(total_rand > 0);
+        let _ = select_coins(&utxos, u64::MAX, u64::MAX);
+        let _ = select_coins_bnb(&utxos, u64::MAX, u64::MAX);
+        let _ = select_coins_random(&utxos, u64::MAX, u64::MAX);
+    }
+
+    #[test]
+    fn test_typed_utxo_fee_difference() {
+        // A P2PKH input costs 148 vB vs P2TR 57.5 vB (~90 vB difference).
+        // At 10 sat/vB, P2PKH needs ~900 sats more fee than P2TR.
+        let mut p2pkh_spk = vec![0x76, 0xa9, 0x14];
+        p2pkh_spk.extend_from_slice(&[0x11u8; 20]);
+        p2pkh_spk.extend_from_slice(&[0x88, 0xac]);
+
+        let mut p2tr_spk = vec![0x51, 0x20];
+        p2tr_spk.extend_from_slice(&[0x22u8; 32]);
+
+        let p2pkh_utxo = Utxo {
+            txid: [0u8; 32],
+            vout: 0,
+            value: 11_800,
+            script_pubkey: p2pkh_spk,
+            address: String::new(),
+        };
+        let p2tr_utxo = Utxo {
+            txid: [0u8; 32],
+            vout: 0,
+            value: 11_800,
+            script_pubkey: p2tr_spk,
+            address: String::new(),
+        };
+        // target = 10_000, rate = 10 sat/vB:
+        // P2TR 1-in + 2 P2PKH outs = 136 vB -> fee 1360 -> needed 11_360 <= 11_800 (Ok)
+        // P2PKH 1-in + 2 P2PKH outs = 226 vB -> fee 2260 -> needed 12_260 > 11_800 (Err)
+        assert!(select_coins(&[p2tr_utxo], 10_000, 10).is_ok());
+        assert!(matches!(
+            select_coins(&[p2pkh_utxo], 10_000, 10),
             Err(TxError::InsufficientFunds { .. })
         ));
     }

@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-08
+
+### Breaking Changes
+- **Real SLIP-0039 Implementation (`slip39`)**: Replaced the pre-0.5.0 homemade GF(256) Shamir scheme with a full specification-compliant SLIP-0039 implementation interoperable with Trezor and standard SLIP-0039 wallets:
+  - Official 1024-word English wordlist (`satoshilabs/slips`, SHA-256 verified)
+  - RS1024 Reed-Solomon checksum with `"shamir"` and `"shamir_extendable"` customization strings
+  - Extendable backup flag (`ext`), 15-bit identifier (`id`), and 4-bit iteration exponent (`e`)
+  - Two-level GF(256) Shamir Secret Sharing with secret at index `255` and HMAC-SHA256 digest share at index `254`
+  - 4-round Luby-Rackoff Feistel cipher using PBKDF2-HMAC-SHA256 with printable-ASCII passphrase support
+  - `Slip39Share` mnemonic encode/decode, `EncryptedMasterSecret` (`split_ems`/`recover_ems`), and strict SLIP-0039 validation (including rejecting `1-of-N` member shares and odd secret lengths)
+  - Secrets returned in `Zeroizing<Vec<u8>>` / `Zeroizing<String>` with redacted `Debug`
+- **Legacy Module**: Moved the pre-0.5.0 homemade GF(256) Shamir format to `#[deprecated] pub mod shamir_legacy` (explicitly documented as NOT SLIP-0039 compatible) for recovering legacy shares.
+
+### Added
+- Official SLIP-0039 test vector suite (`tests/data/vectors.json` from `trezor/python-shamir-mnemonic`): all 45 vectors (15 valid with master secret + BIP32 `xprv` cross-checked against `bitcoin 0.32`, and 30 invalid cases).
+
 ## [0.3.0] - 2026-01-04
 
 ### Added

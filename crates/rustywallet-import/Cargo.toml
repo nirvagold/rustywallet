@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-import"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 rust-version.workspace = true
 authors = ["NirvaGold"]
@@ -17,7 +17,7 @@ readme = "README.md"
 # Internal crates
 rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
 rustywallet-mnemonic = { version = "0.3", path = "../rustywallet-mnemonic" }
-rustywallet-hd = { version = "0.4", path = "../rustywallet-hd" }
+rustywallet-hd = { version = "0.5", path = "../rustywallet-hd" }
 rustywallet-address = { version = "0.4", path = "../rustywallet-address" }
 rustywallet-descriptor = { version = "0.3", path = "../rustywallet-descriptor" }
 

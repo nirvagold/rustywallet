@@ -221,8 +221,13 @@ rustywallet policy htlc --receiver <RECV_HEX> --refund <REFUND_HEX> \
 ### 16. `mcp` — Non-Custodial Bitcoin MCP Server *(default `mcp` feature)*
 
 ```bash
-# Launch the watch-only, policy-guarded MCP stdio server for Claude Code / Cursor / Antigravity
+# Launch the watch-only, policy-guarded MCP stdio server (persistent rolling 24h ledger by default)
 rustywallet mcp --max-tx-sats 100000 --daily-limit-sats 500000
+
+# Custom spend-ledger path, explicit reset after corruption, or ephemeral opt-out (parity with `rustywallet-mcp`)
+rustywallet mcp --state-file ./mcp-ledger.json --daily-limit-sats 500000
+rustywallet mcp --reset-ledger
+rustywallet mcp --ephemeral-ledger
 
 # Load a custom SpendingPolicy JSON file (mainnet disabled unless --allow-mainnet is explicit)
 rustywallet mcp --policy ./spending-policy.json
@@ -233,7 +238,7 @@ See the [AI Agent MCP Server Guide](./mcp-server.md) for host JSON configs and f
 ### 17. `electrum` & `mempool` — Live Network Clients *(default `network` feature)*
 
 ```bash
-# Electrum TLS queries (no API rate limits)
+# Electrum TLS queries (rustls + webpki-roots)
 rustywallet electrum balance bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4 --json
 rustywallet electrum utxo bc1q...
 rustywallet electrum history bc1q...

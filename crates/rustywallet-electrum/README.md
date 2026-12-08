@@ -1,20 +1,28 @@
 # rustywallet-electrum
 
-Electrum protocol client for Bitcoin balance checking and UTXO fetching.
+Async Electrum 1.4 protocol client for Bitcoin balance checking, UTXO fetching, real-time push subscriptions, and BIP352 Silent Payment scanning.
 
 ## Features
 
-- **Balance checking** - Get confirmed and unconfirmed balance for any address
-- **Batch queries** - Check multiple addresses efficiently in a single request
-- **UTXO listing** - Get unspent outputs for transaction building
-- **Transaction operations** - Get raw transactions and broadcast signed ones
-- **TLS support** - Secure connections to Electrum servers
-- **Certificate pinning** - Enhanced security with SSL certificate pinning
-- **Server discovery** - DNS-based server discovery with latency testing
-- **Connection pooling** - Efficient connection management for high throughput
-- **Real-time subscriptions** - Address and header change notifications
-- **Silent Payment scanning** - BIP352 Silent Payment detection via Electrum (v0.3)
-- **No rate limits** - Unlike public APIs, Electrum has no rate limiting
+- **Balance checking** — Confirmed and unconfirmed balance for any Bitcoin address
+- **Batch queries** — JSON-RPC batch requests with strict ID matching and response reordering
+- **UTXO listing** — Unspent outputs for transaction building
+- **Transaction operations** — Raw transaction lookup (`blockchain.transaction.get`), history, and broadcast
+- **TLS & Certificate pinning** — `rustls` (ring) TLS with WebPKI roots and optional SHA-256 certificate pinning
+- **Server discovery** — Built-in public server list with latency probing
+- **Connection pooling** — Bounded reusable Electrum connection pool
+- **Real-time push subscriptions** — Connection-level demultiplexer delivering server-initiated `blockchain.scripthash.subscribe` and `blockchain.headers.subscribe` push events (safe when interleaved with requests), disconnect notifications, and optional auto-reconnect with resubscription
+- **BIP352 Silent Payment scanning** — Spec-compliant BIP352 input eligibility and key extraction (fetching prevout scripts via `blockchain.transaction.get`), verified against all 31 official BIP352 test vectors, plus a pluggable `BlockTxSource` trait for block scanning (with optional `esplora` feature)
+
+## Installation
+
+```toml
+[dependencies]
+rustywallet-electrum = "0.5"
+
+# Optional: enable Esplora / Mempool.space REST BlockTxSource for scan_block()/scan_blocks()
+# rustywallet-electrum = { version = "0.5", features = ["esplora"] }
+```
 
 ## Quick Start
 
@@ -23,238 +31,153 @@ use rustywallet_electrum::{ElectrumClient, ClientConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Connect to a public Electrum server
+    // Connect to a public Electrum server over TLS
     let client = ElectrumClient::new("electrum.blockstream.info").await?;
-    
+
     // Check balance for an address
     let balance = client.get_balance("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa").await?;
     println!("Confirmed: {} sats", balance.confirmed);
     println!("Unconfirmed: {} sats", balance.unconfirmed);
-    
+
     // Batch check multiple addresses
     let addresses = vec![
         "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
         "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
     ];
     let balances = client.get_balances(&addresses).await?;
-    
+    for (addr, bal) in addresses.iter().zip(balances.iter()) {
+        println!("{}: {} sats", addr, bal.confirmed);
+    }
+
     Ok(())
 }
 ```
 
-## Server Discovery
+## Real-Time Subscriptions
 
-Find the best server automatically:
-
-```rust
-use rustywallet_electrum::discovery::ServerDiscovery;
-
-let discovery = ServerDiscovery::new();
-let best = discovery.best_server().await?;
-println!("Best server: {} ({}ms)", best.hostname, best.latency_ms.unwrap_or(0));
-
-let client = ElectrumClient::with_config(best.to_ssl_config()).await?;
-```
-
-## Connection Pooling
-
-Manage multiple connections efficiently:
+`Transport` runs a background connection-level demultiplexer (with bounded line size `MAX_RESPONSE_BYTES` = 16 MiB and bounded in-flight request limit `DEFAULT_MAX_IN_FLIGHT` = 1024) that routes JSON-RPC responses by ID to awaiting requests and forwards server-initiated notifications (`method` without `id`) to `SubscriptionManager` / `SubscriptionClient` / `AddressWatcher`.
 
 ```rust
-use rustywallet_electrum::{ClientConfig, pool::{ConnectionPool, PoolConfig}};
+use rustywallet_electrum::{
+    ClientConfig, ConnectionStatus, ReconnectConfig, SubscriptionClient, SubscriptionEvent,
+};
+use std::time::Duration;
 
-let config = ClientConfig::ssl("electrum.blockstream.info");
-let pool = ConnectionPool::new(config, PoolConfig::default());
-pool.initialize().await?;
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let reconnect = ReconnectConfig::enabled()
+        .with_retry_delay(Duration::from_secs(2))
+        .with_max_attempts(Some(5));
 
-// Acquire connection from pool
-let client = pool.acquire().await?;
-let balance = client.get_balance("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa").await?;
-// Connection automatically returned when dropped
-```
+    let client = SubscriptionClient::with_reconnect(ClientConfig::default(), reconnect).await?;
+    let mut rx = client.subscribe();
 
-## Batch Requests
+    // Subscribe to address status changes and new block headers
+    let _initial_status = client.subscribe_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa").await?;
+    let tip = client.subscribe_headers().await?;
+    println!("Current tip height: {}", tip.height);
 
-Efficiently query multiple addresses:
-
-```rust
-use rustywallet_electrum::BatchRequest;
-
-let response = BatchRequest::new(&client)
-    .balances(["addr1", "addr2", "addr3"])
-    .utxos(["addr1", "addr2"])
-    .execute()
-    .await?;
-
-println!("Total confirmed: {} sats", response.total_confirmed());
-println!("Funded addresses: {:?}", response.funded_addresses());
-```
-
-## Real-time Subscriptions
-
-Monitor addresses for changes:
-
-```rust
-use rustywallet_electrum::{SubscriptionClient, ClientConfig};
-
-let client = SubscriptionClient::new(ClientConfig::default()).await?;
-
-// Subscribe to address
-let status = client.subscribe_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa").await?;
-
-// Subscribe to new blocks
-let header = client.subscribe_headers().await?;
-println!("Current height: {}", header.height);
-
-// Listen for events
-let mut rx = client.subscribe();
-while let Ok(event) = rx.recv().await {
-    match event {
-        SubscriptionEvent::AddressStatus(e) => println!("Address {} changed", e.address),
-        SubscriptionEvent::BlockHeader(e) => println!("New block: {}", e.height),
-        _ => {}
+    // Receive live server push events (also safe while calling client.ping() or other RPCs)
+    while let Ok(event) = rx.recv().await {
+        match event {
+            SubscriptionEvent::AddressStatus(e) => {
+                println!("Address {} status -> {:?}", e.address, e.status);
+            }
+            SubscriptionEvent::BlockHeader(h) => {
+                println!("New block header at height {}", h.height);
+            }
+            SubscriptionEvent::ConnectionStatus(ConnectionStatus::Disconnected) => {
+                println!("Disconnected from server");
+            }
+            SubscriptionEvent::ConnectionStatus(ConnectionStatus::Reconnecting) => {
+                println!("Reconnecting and resubscribing...");
+            }
+            SubscriptionEvent::ConnectionStatus(ConnectionStatus::Connected) => {
+                println!("Reconnected");
+            }
+        }
     }
+
+    Ok(())
 }
 ```
 
-## Certificate Pinning
+## Silent Payment Scanning (BIP352)
 
-Enhanced security with certificate pinning:
+`SilentPaymentScanner` fetches each transaction and its spent prevout transactions via `blockchain.transaction.get` so input eligibility and public key extraction follow BIP352 v0 rules:
+
+- **P2TR**: extracts the 32-byte x-only output key from the prevout `scriptPubKey` (lifted to even Y), strips any BIP341 annex (`0x50`) before checking script-path spends, and skips script-path spends whose control block internal key equals the BIP341 NUMS point `H`.
+- **P2WPKH** and **P2SH-P2WPKH**: verifies `HASH160` commitments and extracts the 33-byte compressed public key from the witness stack (uncompressed keys are skipped).
+- **P2PKH**: scans `scriptSig` backwards for a 33-byte compressed public key matching the prevout `HASH160` (handles third-party malleated `scriptSig`s; uncompressed keys are skipped).
+- **SegWit v2+ & limits**: skips transactions spending any SegWit version > 1 prevout, skips coinbase transactions, uses all transaction outpoints for `BIP0352/Inputs`, and enforces `K_max = 2323`.
+
+### Block Scanning Limitation & `BlockTxSource`
+
+The standard Electrum 1.4 protocol does **not** have an RPC method to list all transaction IDs in a block.
+
+- **Transaction scanning** (`scan_transaction`, `scan_transactions`, `scan_address_history`) works directly over any standard Electrum server.
+- **Block scanning** (`scan_block`, `scan_blocks`) requires configuring a [`BlockTxSource`] via `SilentPaymentScanner::with_block_tx_source(...)`:
+  - `StaticBlockTxSource` — supply txid lists from your own source (e.g. Bitcoin Core RPC, compact filters, or tests).
+  - `EsploraBlockTxSource` (behind the optional `esplora` feature) — fetches `/api/block/:hash/txids` from an Esplora / Mempool.space REST API using the block hash computed as reversed `dSHA256(header)` from `blockchain.block.header`.
+  - Calling `scan_block` / `scan_blocks` **without** a `BlockTxSource` returns `Err(ElectrumError::Unsupported(...))` (never an empty `Ok(vec![])`).
 
 ```rust
-use rustywallet_electrum::pinning::{CertFingerprint, PinningConfigBuilder};
-
-let tls_config = PinningConfigBuilder::new()
-    .pin_hex("electrum.blockstream.info", "abc123...")?
-    .allow_unpinned(false)
-    .build();
-```
-
-## Silent Payment Scanning (v0.3)
-
-Scan for BIP352 Silent Payments using Electrum backend:
-
-```rust
-use rustywallet_electrum::{ElectrumClient, SilentPaymentScanner, SilentPaymentScanKey};
+use std::sync::Arc;
+use rustywallet_electrum::{
+    ElectrumClient, SilentPaymentScanKey, SilentPaymentScanner, StaticBlockTxSource,
+};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = ElectrumClient::new("electrum.blockstream.info").await?;
-    
-    // Create scan key from your private keys
-    let scan_key = SilentPaymentScanKey::new(
-        scan_privkey,   // 32-byte scan private key
-        spend_privkey,  // 32-byte spend private key
-    )?;
-    
-    // Create scanner
+    let scan_key = SilentPaymentScanKey::new(scan_privkey, spend_privkey)?;
+
     let mut scanner = SilentPaymentScanner::new(client, scan_key);
-    
-    // Add labels for multiple addresses (optional)
-    scanner.add_labels(5); // Scan labels 0-4
-    
-    // Scan a transaction for payments
-    let payments = scanner.scan_transaction("txid...", 800000).await?;
-    
+    scanner.add_labels(5); // Optional: scan labels 0..5
+
+    // Scan known txids directly over standard Electrum:
+    let payments = scanner.scan_transactions(&["<txid>"], 850_000).await?;
     for payment in payments {
-        println!("Found payment: {} sats", payment.amount);
-        println!("  Output: {}:{}", payment.txid, payment.output_index);
-        println!("  Label: {:?}", payment.label);
-        // Use payment.spending_key to spend the output
+        println!(
+            "Found payment: {} sats at {} (label: {:?})",
+            payment.amount,
+            payment.outpoint(),
+            payment.label
+        );
     }
-    
+
+    // Or attach a BlockTxSource (StaticBlockTxSource, or EsploraBlockTxSource with `esplora` feature):
+    let source = Arc::new(
+        StaticBlockTxSource::new().with_block_height(850_000, vec!["<txid>".to_string()]),
+    );
+    let scanner = scanner.with_block_tx_source(source);
+    let _block_payments = scanner.scan_blocks(850_000, 850_000).await?;
+
     Ok(())
 }
 ```
 
-### Silent Payment Features
+## Server Discovery, Pooling, Batching, and Pinning
 
-- **Transaction scanning** - Scan individual transactions for Silent Payments
-- **Block scanning** - Scan entire blocks for payments
-- **Address history scanning** - Scan all transactions for a P2TR address
-- **Label support** - Detect payments to labeled addresses
-- **Spending key derivation** - Get the private key to spend detected outputs
+- `ServerDiscovery` — probe built-in/custom Electrum servers for latency (`best_server`, `reachable_servers`)
+- `ConnectionPool` — bounded connection pool with health checks and idle expiration
+- `BatchRequest` / `ParallelBatchExecutor` / `GapLimitScanner` — batched balance/UTXO/history/tx queries
+- `CertPinStore` / `PinningVerifier` / `PinningConfigBuilder` — SHA-256 TLS certificate pinning
+
+## Known Limitations
+
+- Public Electrum servers impose per-IP connection, bandwidth, and subscription limits; run your own Electrum server (e.g. Fulcrum or electrs) for heavy scanning or production workloads.
+- Standard Electrum 1.4 cannot enumerate block transactions; `scan_block` / `scan_blocks` require a `BlockTxSource` (e.g. `EsploraBlockTxSource` with `--features esplora` or `StaticBlockTxSource`).
+- `scan_transaction` fetches each unique prevout transaction via `blockchain.transaction.get` for transactions containing P2TR outputs; scanning full blocks over public servers can be slow without a local Electrum server.
 
 ## Address Support
 
-All Bitcoin address types are supported:
-- P2PKH (1...)
-- P2SH (3...)
-- P2WPKH (bc1q...)
-- P2WSH (bc1q... longer)
-- P2TR (bc1p...)
-
-## Custom Configuration
-
-```rust
-use rustywallet_electrum::ClientConfig;
-use std::time::Duration;
-
-let config = ClientConfig::ssl("electrum.blockstream.info")
-    .with_port(50002)
-    .with_timeout(Duration::from_secs(60))
-    .with_retry(5, Duration::from_secs(2));
-
-let client = ElectrumClient::with_config(config).await?;
-```
-
-## Public Servers
-
-Built-in list of public Electrum servers:
-- `electrum.blockstream.info:50002` (SSL)
-- `electrum1.bluewallet.io:443` (SSL)
-- `bitcoin.aranguren.org:50002` (SSL)
-
-## API Reference
-
-### Balance Methods
-- `get_balance(address)` - Get balance for single address
-- `get_balances(addresses)` - Batch balance check
-
-### UTXO Methods
-- `list_unspent(address)` - List UTXOs for address
-
-### Transaction Methods
-- `get_transaction(txid)` - Get raw transaction
-- `broadcast(raw_tx)` - Broadcast signed transaction
-- `get_history(address)` - Get transaction history
-
-### Server Methods
-- `server_version()` - Get server version
-- `ping()` - Check connection
-- `get_block_height()` - Get current block height
-- `estimate_fee(blocks)` - Estimate fee rate
-
-### Discovery (v0.2)
-- `ServerDiscovery::new()` - Create discovery service
-- `best_server()` - Find lowest latency server
-- `reachable_servers()` - Get all reachable servers
-
-### Pooling (v0.2)
-- `ConnectionPool::new()` - Create connection pool
-- `acquire()` - Get connection from pool
-- `stats()` - Get pool statistics
-
-### Subscriptions (v0.2)
-- `subscribe_address(address)` - Subscribe to address changes
-- `subscribe_headers()` - Subscribe to new blocks
-- `subscribe()` - Get event receiver
-
-### Batch (v0.2)
-- `BatchRequest::new()` - Create batch builder
-- `GapLimitScanner` - Scan with gap limit
-
-### Silent Payments (v0.3)
-- `SilentPaymentScanner::new()` - Create Silent Payment scanner
-- `SilentPaymentScanKey::new()` - Create scan key from private keys
-- `SilentPaymentLabel::new()` - Create label for scanning
-- `scan_blocks()` - Scan block range for payments
-- `scan_block()` - Scan single block
-- `scan_transaction()` - Scan single transaction
-- `scan_transactions()` - Scan multiple transactions
-- `scan_address_history()` - Scan address transaction history
-- `add_label()` / `add_labels()` - Add labels for scanning
-- `DetectedPayment` - Detected payment with spending key
+All standard Bitcoin address types are supported:
+- P2PKH (`1...`, `m...`/`n...`)
+- P2SH (`3...`, `2...`)
+- P2WPKH (`bc1q...`, `tb1q...`)
+- P2WSH (`bc1q...`, `tb1q...`)
+- P2TR (`bc1p...`, `tb1p...`)
 
 ## License
 

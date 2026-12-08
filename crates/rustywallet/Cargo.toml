@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -59,43 +59,43 @@ thiserror.workspace = true
 
 # Core offline wallet crates
 rustywallet-keys = { path = "../rustywallet-keys", version = "0.2", optional = true }
-rustywallet-address = { path = "../rustywallet-address", version = "0.4", optional = true }
+rustywallet-address = { path = "../rustywallet-address", version = "0.4.2", optional = true }
 rustywallet-mnemonic = { path = "../rustywallet-mnemonic", version = "0.3", optional = true }
-rustywallet-hd = { path = "../rustywallet-hd", version = "0.4", optional = true }
+rustywallet-hd = { path = "../rustywallet-hd", version = "0.5", optional = true }
 rustywallet-signer = { path = "../rustywallet-signer", version = "0.3", optional = true }
 
 # Transaction, PSBT, Descriptor & Taproot suite
-rustywallet-tx = { path = "../rustywallet-tx", version = "0.5", optional = true }
-rustywallet-psbt = { path = "../rustywallet-psbt", version = "0.3", optional = true }
-rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.2", optional = true }
-rustywallet-descriptor = { path = "../rustywallet-descriptor", version = "0.3", optional = true }
+rustywallet-tx = { path = "../rustywallet-tx", version = "0.5.1", optional = true }
+rustywallet-psbt = { path = "../rustywallet-psbt", version = "0.3.1", optional = true }
+rustywallet-taproot = { path = "../rustywallet-taproot", version = "0.2.1", optional = true }
+rustywallet-descriptor = { path = "../rustywallet-descriptor", version = "0.3.1", optional = true }
 
 # Advanced cryptographic & privacy protocols
 rustywallet-musig = { path = "../rustywallet-musig", version = "0.2", optional = true }
 rustywallet-frost = { path = "../rustywallet-frost", version = "0.2", optional = true }
-rustywallet-multisig = { path = "../rustywallet-multisig", version = "0.4", optional = true }
+rustywallet-multisig = { path = "../rustywallet-multisig", version = "0.4.1", optional = true }
 rustywallet-silent = { path = "../rustywallet-silent", version = "0.2", optional = true }
-rustywallet-lightning = { path = "../rustywallet-lightning", version = "0.3", optional = true }
-rustywallet-coinjoin = { path = "../rustywallet-coinjoin", version = "0.3", optional = true }
+rustywallet-lightning = { path = "../rustywallet-lightning", version = "0.3.1", optional = true }
+rustywallet-coinjoin = { path = "../rustywallet-coinjoin", version = "0.4", optional = true }
 
 # Import / Export
-rustywallet-import = { path = "../rustywallet-import", version = "0.3", optional = true }
+rustywallet-import = { path = "../rustywallet-import", version = "0.3.1", optional = true }
 rustywallet-export = { path = "../rustywallet-export", version = "0.3", optional = true }
 
 # High-throughput utilities
-rustywallet-batch = { path = "../rustywallet-batch", version = "0.4", optional = true }
-rustywallet-vanity = { path = "../rustywallet-vanity", version = "0.4", optional = true }
+rustywallet-batch = { path = "../rustywallet-batch", version = "0.4.1", optional = true }
+rustywallet-vanity = { path = "../rustywallet-vanity", version = "0.4.1", optional = true }
 rustywallet-bloom = { path = "../rustywallet-bloom", version = "0.3", optional = true }
 
 # Air-gapped custody, BBQr QR, BIP-329 labels, encrypted vaults & Taproot policies (sync / offline)
 rustywallet-airgap = { path = "../rustywallet-airgap", version = "0.1", optional = true }
 
 # Async network, blockchain backends & AI agent MCP server (tokio)
-rustywallet-electrum = { path = "../rustywallet-electrum", version = "0.4", optional = true }
-rustywallet-mempool = { path = "../rustywallet-mempool", version = "0.3", optional = true }
-rustywallet-checker = { path = "../rustywallet-checker", version = "0.3", optional = true }
-rustywallet-recovery = { path = "../rustywallet-recovery", version = "0.3", optional = true }
-rustywallet-mcp = { path = "../rustywallet-mcp", version = "0.1", optional = true }
+rustywallet-electrum = { path = "../rustywallet-electrum", version = "0.5", optional = true }
+rustywallet-mempool = { path = "../rustywallet-mempool", version = "0.4", optional = true }
+rustywallet-checker = { path = "../rustywallet-checker", version = "0.3.1", optional = true }
+rustywallet-recovery = { path = "../rustywallet-recovery", version = "0.3.1", optional = true }
+rustywallet-mcp = { path = "../rustywallet-mcp", version = "0.1.2", optional = true }
 
 [dev-dependencies]
 sha2 = "0.10"

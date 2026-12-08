@@ -582,7 +582,12 @@ impl CoordinatorSession {
                 agg_nonce,
                 ..
             } => {
-                let idx = signer_id as usize;
+                let idx = usize::try_from(signer_id).map_err(|_| {
+                    MultisigError::CoordinatorError(format!(
+                        "MuSig2 signer index {} overflows usize",
+                        signer_id
+                    ))
+                })?;
                 if idx >= key_agg.num_signers() {
                     return Err(MultisigError::CoordinatorError(format!(
                         "Unknown MuSig2 signer index {}",
@@ -598,7 +603,7 @@ impl CoordinatorSession {
                 let pub_nonce = match PublicNonce::from_bytes(commitment_bytes) {
                     Ok(n) => n,
                     Err(e) => {
-                        self.blamed_signers.push(signer_id);
+                        self.record_blame(signer_id);
                         return Err(MultisigError::MaliciousSigner {
                             signer_id,
                             reason: format!("Invalid MuSig2 public nonce: {}", e),
@@ -644,7 +649,7 @@ impl CoordinatorSession {
                 let parsed = match SigningCommitments::from_bytes(commitment_bytes) {
                     Ok(c) => c,
                     Err(e) => {
-                        self.blamed_signers.push(signer_id);
+                        self.record_blame(signer_id);
                         return Err(MultisigError::MaliciousSigner {
                             signer_id,
                             reason: format!("Invalid FROST signing commitments: {}", e),
@@ -657,12 +662,15 @@ impl CoordinatorSession {
                     *locked_commitments = commitments
                         .iter()
                         .map(|(&sid, comm)| {
-                            CommitmentShare::new(
-                                Identifier::new(sid).expect("validated FROST identifier"),
-                                comm.clone(),
-                            )
+                            let id = Identifier::new(sid).map_err(|e| {
+                                MultisigError::CoordinatorError(format!(
+                                    "Invalid FROST identifier {}: {}",
+                                    sid, e
+                                ))
+                            })?;
+                            Ok(CommitmentShare::new(id, comm.clone()))
                         })
-                        .collect();
+                        .collect::<Result<Vec<_>>>()?;
                     self.state = SessionState::CollectingSignatures;
                 }
                 Ok(())
@@ -693,12 +701,15 @@ impl CoordinatorSession {
                 *locked_commitments = commitments
                     .iter()
                     .map(|(&sid, comm)| {
-                        CommitmentShare::new(
-                            Identifier::new(sid).expect("validated FROST identifier"),
-                            comm.clone(),
-                        )
+                        let id = Identifier::new(sid).map_err(|e| {
+                            MultisigError::CoordinatorError(format!(
+                                "Invalid FROST identifier {}: {}",
+                                sid, e
+                            ))
+                        })?;
+                        Ok(CommitmentShare::new(id, comm.clone()))
                     })
-                    .collect();
+                    .collect::<Result<Vec<_>>>()?;
                 self.state = SessionState::CollectingSignatures;
                 Ok(())
             }
@@ -733,7 +744,12 @@ impl CoordinatorSession {
                 partial_sigs,
                 ..
             } => {
-                let idx = signer_id as usize;
+                let idx = usize::try_from(signer_id).map_err(|_| {
+                    MultisigError::CoordinatorError(format!(
+                        "ECDSA signer index {} overflows usize",
+                        signer_id
+                    ))
+                })?;
                 let pubkey = *wallet.config.public_keys().get(idx).ok_or_else(|| {
                     MultisigError::CoordinatorError(format!("Unknown ECDSA signer index {}", idx))
                 })?;
@@ -745,10 +761,15 @@ impl CoordinatorSession {
                 }
 
                 // Accept either DER + trailing sighash byte OR raw DER (append SIGHASH_ALL)
-                let (der_slice, full_sig) = if sig_bytes.len() >= 2
-                    && verify_der_ecdsa(sighash, &pubkey, &sig_bytes[..sig_bytes.len() - 1])
-                {
-                    (&sig_bytes[..sig_bytes.len() - 1], sig_bytes.to_vec())
+                let verified_with_flag = sig_bytes.split_last().and_then(|(_, der)| {
+                    if !der.is_empty() && verify_der_ecdsa(sighash, &pubkey, der) {
+                        Some((der, sig_bytes.to_vec()))
+                    } else {
+                        None
+                    }
+                });
+                let (der_slice, full_sig) = if let Some(pair) = verified_with_flag {
+                    pair
                 } else if verify_der_ecdsa(sighash, &pubkey, sig_bytes) {
                     let mut with_flag = sig_bytes.to_vec();
                     with_flag.push(sighash_type::ALL as u8);
@@ -790,7 +811,12 @@ impl CoordinatorSession {
                 agg_nonce,
                 partial_sigs,
             } => {
-                let idx = signer_id as usize;
+                let idx = usize::try_from(signer_id).map_err(|_| {
+                    MultisigError::CoordinatorError(format!(
+                        "MuSig2 signer index {} overflows usize",
+                        signer_id
+                    ))
+                })?;
                 if idx >= key_agg.num_signers() {
                     return Err(MultisigError::CoordinatorError(format!(
                         "Unknown MuSig2 signer index {}",

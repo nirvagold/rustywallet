@@ -162,8 +162,18 @@ pub fn compute_taproot_script_path_sighash(
 
 /// Compute BIP341 signature hash for key path spending.
 ///
-/// Note: Prefer [`compute_taproot_key_path_sighash`] which accepts transaction [`OutPoint`]s.
-/// This compatibility wrapper uses zeroed outpoints when outpoints are not supplied.
+/// # Deprecated
+///
+/// This function silently substitutes all-zero outpoints (`[0u8; 32]:0`),
+/// producing a consensus-invalid signature hash for any real Bitcoin
+/// transaction, and cannot report input validation errors (returning
+/// `[0u8; 32]` on invalid inputs instead of panicking).
+///
+/// Use [`compute_taproot_key_path_sighash`] instead.
+#[deprecated(
+    since = "0.2.1",
+    note = "uses zeroed outpoints (consensus-invalid) and hides validation errors; use compute_taproot_key_path_sighash instead"
+)]
 #[allow(clippy::too_many_arguments)]
 pub fn taproot_key_path_sighash(
     tx_version: i32,
@@ -190,13 +200,23 @@ pub fn taproot_key_path_sighash(
         0,
         0,
     )
-    .expect("valid sighash inputs")
+    .unwrap_or([0u8; 32])
 }
 
 /// Compute BIP341 signature hash for script path spending.
 ///
-/// Note: Prefer [`compute_taproot_script_path_sighash`] which accepts transaction [`OutPoint`]s.
-/// This compatibility wrapper uses zeroed outpoints when outpoints are not supplied.
+/// # Deprecated
+///
+/// This function silently substitutes all-zero outpoints (`[0u8; 32]:0`),
+/// producing a consensus-invalid signature hash for any real Bitcoin
+/// transaction, and cannot report input validation errors (returning
+/// `[0u8; 32]` on invalid inputs instead of panicking).
+///
+/// Use [`compute_taproot_script_path_sighash`] instead.
+#[deprecated(
+    since = "0.2.1",
+    note = "uses zeroed outpoints (consensus-invalid) and hides validation errors; use compute_taproot_script_path_sighash instead"
+)]
 #[allow(clippy::too_many_arguments)]
 pub fn taproot_script_path_sighash(
     tx_version: i32,
@@ -226,7 +246,7 @@ pub fn taproot_script_path_sighash(
         key_version,
         codesep_pos,
     )
-    .expect("valid sighash inputs")
+    .unwrap_or([0u8; 32])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -321,12 +341,15 @@ fn compute_sighash(
         data.extend_from_slice(spk);
         data.extend_from_slice(&sequences[input_index].to_le_bytes());
     } else {
-        data.extend_from_slice(&(input_index as u32).to_le_bytes());
+        let input_index_u32 = u32::try_from(input_index).map_err(|_| {
+            TaprootError::InvalidScript(format!("Input index {} exceeds u32::MAX", input_index))
+        })?;
+        data.extend_from_slice(&input_index_u32.to_le_bytes());
     }
 
     // Annex hash if present: SHA256(compact_size(len(annex)) || annex)
     if let Some(annex_data) = annex {
-        let mut annex_buf = Vec::with_capacity(9 + annex_data.len());
+        let mut annex_buf = Vec::with_capacity(annex_data.len().saturating_add(9));
         write_compact_size(&mut annex_buf, annex_data.len());
         annex_buf.extend_from_slice(annex_data);
         data.extend_from_slice(&sha256(&annex_buf));
@@ -348,7 +371,7 @@ fn compute_sighash(
 }
 
 fn hash_prevouts(outpoints: &[OutPoint]) -> [u8; 32] {
-    let mut data = Vec::with_capacity(outpoints.len() * 36);
+    let mut data = Vec::with_capacity(outpoints.len().saturating_mul(36));
     for op in outpoints {
         data.extend_from_slice(&op.txid);
         data.extend_from_slice(&op.vout.to_le_bytes());
@@ -357,7 +380,7 @@ fn hash_prevouts(outpoints: &[OutPoint]) -> [u8; 32] {
 }
 
 fn hash_amounts(prevouts: &[TxOut]) -> [u8; 32] {
-    let mut data = Vec::with_capacity(prevouts.len() * 8);
+    let mut data = Vec::with_capacity(prevouts.len().saturating_mul(8));
     for prevout in prevouts {
         data.extend_from_slice(&prevout.value.to_le_bytes());
     }
@@ -374,7 +397,7 @@ fn hash_scriptpubkeys(prevouts: &[TxOut]) -> [u8; 32] {
 }
 
 fn hash_sequences(sequences: &[u32]) -> [u8; 32] {
-    let mut data = Vec::with_capacity(sequences.len() * 4);
+    let mut data = Vec::with_capacity(sequences.len().saturating_mul(4));
     for seq in sequences {
         data.extend_from_slice(&seq.to_le_bytes());
     }
@@ -516,5 +539,30 @@ mod tests {
             None,
         );
         assert!(res.is_err());
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn test_deprecated_sighash_wrappers_do_not_panic_on_invalid_input() {
+        let leaf = TapLeafHash::from_script(0xc0, &[0x51]);
+        // Out-of-bounds input index with empty slices
+        let h_kp =
+            taproot_key_path_sighash(2, 0, &[], 0, &[], &[], TaprootSighashType::Default, None);
+        assert_eq!(h_kp, [0u8; 32]);
+
+        let h_sp = taproot_script_path_sighash(
+            2,
+            0,
+            &[],
+            0,
+            &[],
+            &[],
+            TaprootSighashType::Single,
+            Some(&[0x51]), // invalid annex prefix
+            &leaf,
+            0,
+            0xffff_ffff,
+        );
+        assert_eq!(h_sp, [0u8; 32]);
     }
 }

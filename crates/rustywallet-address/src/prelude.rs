@@ -6,7 +6,7 @@
 
 pub use crate::address::{Address, AddressFormat};
 pub use crate::bitcoin::{
-    BitcoinAddress, BitcoinAddressType, P2PKHAddress, P2TRAddress, P2WPKHAddress,
+    BitcoinAddress, BitcoinAddressType, P2PKHAddress, P2SHAddress, P2TRAddress, P2WPKHAddress,
 };
 pub use crate::error::AddressError;
 pub use crate::ethereum::EthereumAddress;

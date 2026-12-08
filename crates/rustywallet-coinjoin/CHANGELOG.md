@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-08
+
+### Changed (Breaking)
+- `CoinJoinSession::submit_signature` (plus new `submit_input_witness`, `submit_p2wpkh_signature`, `submit_p2tr_signature`, and `extract_signed_tx`) now cryptographically verifies every submitted witness against BIP143 (P2WPKH ECDSA + `HASH160(pubkey)`) or BIP341 (P2TR key-path Schnorr over all prevouts) via `bitcoin 0.32`, attaches verified witnesses to `CoinJoinTransaction::witnesses`, rejects unverified/garbage bytes, and transitions to `SessionState::Complete` only when every input has a verified witness.
+- `compute_commitment` now blinds participant commitments with a fresh 32-byte `OsRng` salt and returns `ParticipantCommitment { commitment, salt }`; `verify_commitment` takes the salt and compares digests in constant time via `subtle::ConstantTimeEq`.
+
+### Fixed
+- Removed non-test `.unwrap()` calls (including `coordinator.rs` `build_transaction` and shuffle key extraction) and hardened amount/fee arithmetic with checked/saturating operations.
+- Clarified in README and crate docs that no network transport (BIP78 HTTP client/server, Tor, or coordinator/P2P networking) is included.
+
 ## [0.2.1] - 2026-12-07
 
 ### Changed

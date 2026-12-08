@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-hd"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["RustyWallet Contributors"]
@@ -15,8 +15,10 @@ categories = ["cryptography", "authentication"]
 [dependencies]
 rustywallet-keys = { version = "0.2", path = "../rustywallet-keys" }
 hmac = "0.12"
+pbkdf2 = "0.12"
 sha2 = "0.10"
 ripemd = "0.1"
+subtle = "2.6"
 bs58 = { version = "0.5", features = ["check"] }
 secp256k1 = { workspace = true }
 zeroize = { version = "1.9", features = ["derive"] }
@@ -28,3 +30,4 @@ hex = "0.4"
 proptest = "1.4"
 rustywallet-mnemonic = { version = "0.3", path = "../rustywallet-mnemonic" }
 bitcoin = "0.32"
+serde_json = "1.0"

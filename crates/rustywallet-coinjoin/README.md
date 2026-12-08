@@ -1,21 +1,31 @@
 # rustywallet-coinjoin
 
-CoinJoin and PayJoin (BIP78) utilities for rustywallet.
+Offline CoinJoin and PayJoin (BIP78) transaction utilities for rustywallet.
 
 ## Features
 
-- **PayJoin (BIP78)**: Sender and receiver PayJoin protocol
-- **CoinJoin Building**: Create CoinJoin transactions with equal outputs
+- **PayJoin (BIP78)**: Local sender/receiver proposal construction and BIP78 anti-theft verification
+- **CoinJoin Building**: Create CoinJoin transactions with equal outputs and independently shuffled inputs/outputs
 - **Output Mixing**: Shuffle and equalize outputs for privacy
-- **Coordinator-less**: P2P CoinJoin without central coordinator
+- **Coordinator-less Session State Machine**: Local session management with BIP143 (P2WPKH) and BIP341 (P2TR key-path) signature verification, witness attachment, and salted commitments
 - **PSBT Workflow**: Build CoinJoin transactions as PSBTs for hardware wallet compatibility
 - **PSBT PayJoin**: BIP78 PayJoin with PSBT support
+
+## Scope & Limitations (No Network Transport)
+
+This crate implements **offline / local transaction construction, PSBT handling, salted commitments, and cryptographic signature verification** only. **No network transport is included**:
+
+- No BIP78 HTTP/HTTPS client or server endpoint is included.
+- No Tor/onion routing, P2P peer discovery, or coordinator networking/message-passing layer is included.
+- No Chaumian blind-signature coordinator protocol (e.g., WabiSabi / ZeroLink) is implemented.
+
+Callers must supply their own transport layer (such as BIP78 HTTP over Tor, Nostr, or a custom coordinator channel) to exchange PSBTs, commitments, and signatures between participants.
 
 ## Installation
 
 ```toml
 [dependencies]
-rustywallet-coinjoin = "0.2"
+rustywallet-coinjoin = "0.4"
 ```
 
 ## Quick Start
@@ -92,24 +102,29 @@ builder.set_output_amount(50_000);
 let coinjoin_tx = builder.build()?;
 ```
 
-### Coordinator-less Session
+### Coordinator-less Session (Local State Machine)
 
 ```rust
 use rustywallet_coinjoin::prelude::*;
 
-// Create session
+// Create local session state machine (participants exchange messages over your own transport)
 let mut session = CoinJoinSession::new(50_000);
 
-// Participants join
+// Participants join with inputs that include their prevout script_pubkey (P2WPKH or P2TR)
 session.join(Participant::new("alice", inputs1, output1))?;
 session.join(Participant::new("bob", inputs2, output2))?;
 
-// Build transaction
-let tx = session.build_transaction()?;
+// Build transaction (inputs/outputs are independently shuffled)
+let _tx = session.build_transaction()?;
 
-// Collect signatures
-session.submit_signature("alice", alice_sig)?;
-session.submit_signature("bob", bob_sig)?;
+// Each participant signs their shuffled input index(es) against BIP143 (P2WPKH) or BIP341 (P2TR)
+// sighashes, and submits verified witnesses:
+session.submit_p2wpkh_signature("alice", alice_idx, alice_der_sig_with_sighash, alice_pubkey)?;
+session.submit_p2tr_signature("bob", bob_idx, bob_schnorr_sig)?;
+
+// Session reaches Complete ONLY once every input has a verified, attached witness
+assert!(session.is_complete());
+let signed_tx_bytes = session.extract_signed_tx()?;
 ```
 
 ## PSBT Workflow Benefits

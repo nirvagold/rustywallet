@@ -13,7 +13,7 @@ Add `rustywallet` to your `Cargo.toml` (default `core` features are fast, offlin
 
 ```toml
 [dependencies]
-rustywallet = "0.3"
+rustywallet = "0.4"
 ```
 
 ### High-Level `Wallet` Facade
@@ -52,13 +52,13 @@ Pick a meta-bundle or cherry-pick individual crates with `default-features = fal
 
 ```toml
 # Offline full Bitcoin stack (21 crates incl. airgap BBQr/vaults/policies, zero tokio)
-rustywallet = { version = "0.3", features = ["full"] }
+rustywallet = { version = "0.4", features = ["full"] }
 
 # Everything including async Electrum, Mempool, Checker, Recovery & AI Agent MCP (26 crates)
-rustywallet = { version = "0.3", features = ["full-network"] }
+rustywallet = { version = "0.4", features = ["full-network"] }
 
 # Minimal: keys + addresses only
-rustywallet = { version = "0.3", default-features = false, features = ["keys", "address"] }
+rustywallet = { version = "0.4", default-features = false, features = ["keys", "address"] }
 ```
 
 ### Meta-Bundles
@@ -81,9 +81,9 @@ rustywallet = { version = "0.3", default-features = false, features = ["keys", "
 | Feature | Module | Underlying Crate | Description |
 |---------|--------|------------------|-------------|
 | `keys` | `rustywallet::keys` | `rustywallet-keys` | secp256k1 private/public key management |
-| `address` | `rustywallet::address` | `rustywallet-address` | Bitcoin (P2PKH/P2WPKH/P2TR) & Ethereum addresses |
+| `address` | `rustywallet::address` | `rustywallet-address` | Bitcoin (P2PKH/P2SH/P2WPKH/P2TR/SP) & Ethereum addresses |
 | `mnemonic` | `rustywallet::mnemonic` | `rustywallet-mnemonic` | BIP39 mnemonic phrases & seeds |
-| `hd` | `rustywallet::hd` | `rustywallet-hd` | BIP32/44/84/86/85 HD derivation & SLIP39 |
+| `hd` | `rustywallet::hd` | `rustywallet-hd` | BIP32/44/49/84/86/85 HD derivation & spec-compliant SLIP-0039 |
 | `signer` | `rustywallet::signer` | `rustywallet-signer` | ECDSA, BIP-137, EIP-191 & BIP340 Schnorr signing |
 | `tx` | `rustywallet::tx` | `rustywallet-tx` | Transaction builder, coin selection, RBF/CPFP & signing |
 | `psbt` | `rustywallet::psbt` | `rustywallet-psbt` | BIP174 / BIP370 PSBT creation, signing, combining & extraction |
@@ -94,18 +94,18 @@ rustywallet = { version = "0.3", default-features = false, features = ["keys", "
 | `multisig` | `rustywallet::multisig` | `rustywallet-multisig` | M-of-N P2SH/P2WSH/Taproot multisig & Shamir secret sharing |
 | `silent` | `rustywallet::silent` | `rustywallet-silent` | BIP352 Silent Payments address, sender & scanner |
 | `lightning` | `rustywallet::lightning` | `rustywallet-lightning` | BOLT11 invoices, BOLT12 offers & node identity |
-| `coinjoin` | `rustywallet::coinjoin` | `rustywallet-coinjoin` | CoinJoin coordination & BIP78 PayJoin |
+| `coinjoin` | `rustywallet::coinjoin` | `rustywallet-coinjoin` | Local verified CoinJoin sessions & BIP78 PayJoin PSBT logic (no network transport) |
 | `import` | `rustywallet::import` | `rustywallet-import` | Auto-detect WIF, hex, mini-key, BIP38, descriptors & wallet files |
 | `export` | `rustywallet::export` | `rustywallet-export` | Export WIF, hex, JSON, CSV, paper wallets, BIP21, descriptors & PSBTs |
 | `batch` | `rustywallet::batch` | `rustywallet-batch` | High-throughput parallel key & address batch generation |
 | `vanity` | `rustywallet::vanity` | `rustywallet-vanity` | Multi-threaded vanity address search & difficulty estimator |
 | `bloom` | `rustywallet::bloom` | `rustywallet-bloom` | Fast Bloom & Counting Bloom filters |
 | `airgap` | `rustywallet::airgap` | `rustywallet-airgap` | Coldcard BBQr animated QRs, pure-Rust QR encoder, BIP-329 labels, encrypted vaults & Taproot policies |
-| `electrum` | `rustywallet::electrum` | `rustywallet-electrum` | Async Electrum client with TLS pinning, pooling & subscriptions |
-| `mempool` | `rustywallet::mempool` | `rustywallet-mempool` | Async Mempool.space API & WebSocket client |
+| `electrum` | `rustywallet::electrum` | `rustywallet-electrum` | Async Electrum client with TLS pinning, pooling, demultiplexed push subscriptions & BIP352 scanner |
+| `mempool` | `rustywallet::mempool` | `rustywallet-mempool` | Async Mempool.space REST & `rustls` WebSocket client |
 | `checker` | `rustywallet::checker` | `rustywallet-checker` | Async BTC & ETH balance checker |
-| `recovery` | `rustywallet::recovery` | `rustywallet-recovery` | Async HD & descriptor wallet recovery scanner |
-| `mcp` | `rustywallet::mcp` | `rustywallet-mcp` | Non-custodial, policy-guarded Bitcoin MCP server for AI agents |
+| `recovery` | `rustywallet::recovery` | `rustywallet-recovery` | Async HD (BIP44/49/84/86) & descriptor wallet recovery scanner |
+| `mcp` | `rustywallet::mcp` | `rustywallet-mcp` | Non-custodial, policy-guarded Bitcoin MCP server with persistent 24h spend ledger |
 
 ## License
 

@@ -6,7 +6,7 @@ publish = false
 description = "Live-data testbed: real UTXOs through coin selection (B&B vs greedy vs random), CPFP sizing with live fees, and serialization cross-validation against the reference bitcoin crate."
 
 [dependencies]
-rustywallet-electrum = { path = "../../crates/rustywallet-electrum", version = "0.4" }
+rustywallet-electrum = { path = "../../crates/rustywallet-electrum", version = "0.5" }
 rustywallet-tx = { path = "../../crates/rustywallet-tx", version = "0.5" }
 bitcoin = "0.32"
 hex = "0.4"

@@ -5,11 +5,11 @@ use std::time::Duration;
 fn main() {
     println!("=== rustywallet-vanity Demo ===\n");
 
-    // 0. Test 1NirvaGoldST2010
-    println!("0. Difficulty Estimation for '1NirvaGoldST2010'");
-    let gen = VanityGenerator::new().pattern("1NirvaGoldST2010");
+    // 0. Difficulty estimation for a long, impractical pattern
+    println!("0. Difficulty Estimation for '1RustyWalletDemo'");
+    let gen = VanityGenerator::new().pattern("1RustyWalletDemo");
     let est = &gen.estimate_difficulty()[0];
-    println!("   Pattern: 1NirvaGoldST2010 (15 chars after '1')");
+    println!("   Pattern: 1RustyWalletDemo (15 chars after '1')");
     println!("   Difficulty: {}", est.difficulty_level);
     println!("   Expected attempts: {:.2e}", est.expected_attempts as f64);
     println!("   Estimated time: {:?}", est.estimated_time);
@@ -20,7 +20,7 @@ fn main() {
 
     // Try shorter prefix
     println!("   Trying shorter prefixes:");
-    for prefix in ["1N", "1Ni", "1Nir", "1Nirv", "1Nirva"] {
+    for prefix in ["1R", "1Ru", "1Rus", "1Rust"] {
         let gen = VanityGenerator::new().pattern(prefix);
         let est = &gen.estimate_difficulty()[0];
         println!(
@@ -30,13 +30,13 @@ fn main() {
     }
     println!();
 
-    // Actually search for 1Nirva (6 chars = ~380M attempts)
-    println!("   Searching for '1Nirva' (case-insensitive)...");
+    // Actually search for a short prefix (3 chars, case-insensitive: seconds)
+    println!("   Searching for '1Rus' (case-insensitive)...");
     let result = VanityGenerator::new()
-        .pattern("1Nirva")
+        .pattern("1Rus")
         .case_insensitive()
-        .max_attempts(50_000_000)
-        .timeout(Duration::from_secs(120))
+        .max_attempts(5_000_000)
+        .timeout(Duration::from_secs(30))
         .search_with_progress(|p| {
             print!(
                 "\r   Checked {} keys ({:.0} keys/sec)...",

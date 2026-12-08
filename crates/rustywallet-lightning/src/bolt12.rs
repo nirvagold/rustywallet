@@ -87,19 +87,41 @@ impl OfferAmount {
     }
 }
 
-/// A blinded path for receiver privacy.
-#[derive(Debug, Clone)]
+/// A single hop within a BOLT4/BOLT12 [`BlindedPath`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlindedHop {
+    /// Blinded node public key (33-byte compressed secp256k1 pubkey)
+    pub blinded_node_id: PublicKey,
+    /// Encrypted recipient data payload for this hop
+    pub encrypted_recipient_data: Vec<u8>,
+}
+
+impl BlindedHop {
+    /// Create a new blinded hop.
+    pub fn new(blinded_node_id: PublicKey, encrypted_recipient_data: Vec<u8>) -> Self {
+        Self {
+            blinded_node_id,
+            encrypted_recipient_data,
+        }
+    }
+}
+
+/// A blinded path for receiver privacy (BOLT4 / BOLT12 TLV 16 `offer_paths`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlindedPath {
-    /// Introduction node public key
+    /// Introduction node public key (`first_node_id`, 33-byte compressed pubkey)
     pub introduction_node: PublicKey,
-    /// Blinding point
+    /// Blinding point (`first_path_key`, 33-byte compressed pubkey)
     pub blinding_point: PublicKey,
-    /// Encrypted path data
+    /// BOLT4 encoded hop list (`num_hops: u8` followed by `num_hops` hops of
+    /// `33-byte blinded_node_id || u16 len || encrypted_recipient_data`), or an
+    /// opaque payload when constructed directly via [`BlindedPath::new`].
     pub encrypted_data: Vec<u8>,
 }
 
 impl BlindedPath {
-    /// Create a new blinded path.
+    /// Create a new blinded path from an introduction node, blinding point, and
+    /// encoded hop list (or opaque encrypted hop payload).
     pub fn new(
         introduction_node: PublicKey,
         blinding_point: PublicKey,
@@ -110,6 +132,74 @@ impl BlindedPath {
             blinding_point,
             encrypted_data,
         }
+    }
+
+    /// Create a spec-compliant BOLT4/BOLT12 blinded path from structured [`BlindedHop`] entries.
+    pub fn from_hops(
+        introduction_node: PublicKey,
+        blinding_point: PublicKey,
+        hops: &[BlindedHop],
+    ) -> Result<Self, LightningError> {
+        if hops.is_empty() {
+            return Err(LightningError::InvalidFormat(
+                "Blinded path must contain at least one hop".into(),
+            ));
+        }
+        let num_hops = u8::try_from(hops.len()).map_err(|_| {
+            LightningError::InvalidFormat("Blinded path exceeds maximum of 255 hops".into())
+        })?;
+
+        let mut encoded_hops = Vec::new();
+        encoded_hops.push(num_hops);
+        for hop in hops {
+            let data_len = u16::try_from(hop.encrypted_recipient_data.len()).map_err(|_| {
+                LightningError::InvalidFormat(
+                    "Blinded hop encrypted_recipient_data exceeds 65535 bytes".into(),
+                )
+            })?;
+            encoded_hops.extend_from_slice(&hop.blinded_node_id.serialize());
+            encoded_hops.extend_from_slice(&data_len.to_be_bytes());
+            encoded_hops.extend_from_slice(&hop.encrypted_recipient_data);
+        }
+
+        Ok(Self {
+            introduction_node,
+            blinding_point,
+            encrypted_data: encoded_hops,
+        })
+    }
+
+    /// Parse the BOLT4/BOLT12 hop list stored in `encrypted_data`.
+    pub fn hops(&self) -> Result<Vec<BlindedHop>, LightningError> {
+        let (hops, consumed) = parse_blinded_hops(&self.encrypted_data)?;
+        if consumed != self.encrypted_data.len() {
+            return Err(LightningError::InvalidFormat(
+                "Trailing bytes in blinded path hop data".into(),
+            ));
+        }
+        Ok(hops)
+    }
+
+    /// Encode this blinded path into BOLT4/BOLT12 TLV 16 wire format.
+    fn encode_into(&self, out: &mut Vec<u8>) -> Result<(), LightningError> {
+        out.extend_from_slice(&self.introduction_node.serialize());
+        out.extend_from_slice(&self.blinding_point.serialize());
+
+        if self.hops().is_ok() {
+            out.extend_from_slice(&self.encrypted_data);
+        } else {
+            let data_len = u16::try_from(self.encrypted_data.len()).map_err(|_| {
+                LightningError::InvalidFormat(
+                    "Blinded path encrypted_data exceeds 65535 bytes".into(),
+                )
+            })?;
+            out.push(1); // 1 hop
+            out.extend_from_slice(&self.introduction_node.serialize());
+            out.extend_from_slice(&data_len.to_be_bytes());
+            out.extend_from_slice(&self.encrypted_data);
+        }
+
+        Ok(())
     }
 }
 
@@ -125,6 +215,8 @@ pub struct Bolt12Offer {
     amount: Option<OfferAmount>,
     /// Human-readable description
     description: String,
+    /// BOLT9 feature bitfield (TLV 12 `offer_features`)
+    features: Vec<u8>,
     /// Absolute expiry time (Unix timestamp)
     expiry: Option<u64>,
     /// Issuer name/identifier
@@ -215,6 +307,7 @@ impl Bolt12Offer {
             offer_id: [0u8; 32],
             amount: None,
             description: String::new(),
+            features: Vec::new(),
             expiry: None,
             issuer: None,
             node_id: None,
@@ -289,15 +382,16 @@ impl Bolt12Offer {
                     offer.description = String::from_utf8_lossy(value).to_string();
                 }
                 12 => {
-                    // features (ignored for now)
+                    // offer_features (BOLT9 big-endian feature bitfield)
+                    offer.features = value.to_vec();
                 }
                 14 => {
                     // absolute_expiry
                     offer.expiry = Some(read_tu64(value)?);
                 }
                 16 => {
-                    // paths (blinded paths)
-                    // Simplified parsing - just store raw data
+                    // offer_paths (BOLT4/BOLT12 blinded paths)
+                    offer.paths = parse_blinded_paths(value)?;
                 }
                 18 => {
                     // issuer
@@ -335,8 +429,8 @@ impl Bolt12Offer {
 
     /// Encode the offer to a BOLT12 checksumless bech32 string (`lno1...`).
     pub fn encode(&self) -> String {
-        let hrp = bech32::Hrp::parse("lno").unwrap();
-        bech32::encode::<bech32::NoChecksum>(hrp, &self.raw_tlv)
+        const LNO_HRP: bech32::Hrp = bech32::Hrp::parse_unchecked("lno");
+        bech32::encode::<bech32::NoChecksum>(LNO_HRP, &self.raw_tlv)
             .unwrap_or_else(|_| String::from("lno1invalid"))
     }
 
@@ -358,6 +452,24 @@ impl Bolt12Offer {
     /// Get the description.
     pub fn description(&self) -> &str {
         &self.description
+    }
+
+    /// Get the raw BOLT9 feature bitfield bytes (TLV 12 `offer_features`).
+    pub fn features(&self) -> &[u8] {
+        &self.features
+    }
+
+    /// Check whether a specific BOLT9 feature bit is set in `offer_features`.
+    ///
+    /// Bit `0` is the least-significant bit of the rightmost byte (big-endian bit numbering).
+    pub fn has_feature(&self, bit: usize) -> bool {
+        let byte_from_right = bit / 8;
+        let bit_in_byte = bit % 8;
+        if byte_from_right >= self.features.len() {
+            return false;
+        }
+        let idx = self.features.len() - 1 - byte_from_right;
+        (self.features[idx] & (1u8 << bit_in_byte)) != 0
     }
 
     /// Get the expiry timestamp.
@@ -469,6 +581,7 @@ impl std::str::FromStr for Bolt12Offer {
 pub struct OfferBuilder {
     amount: Option<OfferAmount>,
     description: String,
+    features: Vec<u8>,
     expiry: Option<u64>,
     issuer: Option<String>,
     node_id: Option<PublicKey>,
@@ -488,6 +601,12 @@ impl OfferBuilder {
     /// Set the description.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
+        self
+    }
+
+    /// Set the BOLT9 feature bitfield (TLV 12 `offer_features`).
+    pub fn features(mut self, features: impl Into<Vec<u8>>) -> Self {
+        self.features = features.into();
         self
     }
 
@@ -598,9 +717,23 @@ impl OfferBuilder {
         // description (type 10)
         write_tlv(&mut tlv, 10, self.description.as_bytes());
 
+        // features (type 12)
+        if !self.features.is_empty() {
+            write_tlv(&mut tlv, 12, &self.features);
+        }
+
         // absolute_expiry (type 14)
         if let Some(expiry) = self.expiry {
             write_tlv(&mut tlv, 14, &encode_tu64(expiry));
+        }
+
+        // paths (type 16)
+        if !self.paths.is_empty() {
+            let mut path_data = Vec::new();
+            for path in &self.paths {
+                path.encode_into(&mut path_data)?;
+            }
+            write_tlv(&mut tlv, 16, &path_data);
         }
 
         // issuer (type 18)
@@ -624,6 +757,7 @@ impl OfferBuilder {
             offer_id,
             amount: self.amount,
             description: self.description,
+            features: self.features,
             expiry: self.expiry,
             issuer: self.issuer,
             node_id: self.node_id,
@@ -664,6 +798,93 @@ impl OfferBuilder {
 }
 
 // Helper functions
+
+/// Parse a BOLT4/BOLT12 hop list starting at `data[0]` (`num_hops: u8` followed by `num_hops`
+/// `onionmsg_hop` entries). Returns `(hops, bytes_consumed)`.
+fn parse_blinded_hops(data: &[u8]) -> Result<(Vec<BlindedHop>, usize), LightningError> {
+    if data.is_empty() {
+        return Err(LightningError::InvalidFormat(
+            "Truncated blinded path (missing hop count)".into(),
+        ));
+    }
+
+    let num_hops = data[0] as usize;
+    if num_hops == 0 {
+        return Err(LightningError::InvalidFormat(
+            "Blinded path must contain at least one hop".into(),
+        ));
+    }
+
+    let mut pos = 1usize;
+    let mut hops = Vec::with_capacity(num_hops);
+    for _ in 0..num_hops {
+        if data.len().saturating_sub(pos) < 35 {
+            return Err(LightningError::InvalidFormat(
+                "Truncated blinded hop header".into(),
+            ));
+        }
+        let blinded_node_id = PublicKey::from_slice(&data[pos..pos + 33]).map_err(|e| {
+            LightningError::InvalidFormat(format!("Invalid blinded_node_id pubkey: {}", e))
+        })?;
+        let enc_len = u16::from_be_bytes([data[pos + 33], data[pos + 34]]) as usize;
+        pos += 35;
+
+        let hop_end = pos
+            .checked_add(enc_len)
+            .ok_or_else(|| LightningError::InvalidFormat("Blinded hop length overflow".into()))?;
+        if hop_end > data.len() {
+            return Err(LightningError::InvalidFormat(
+                "Truncated blinded hop encrypted_recipient_data".into(),
+            ));
+        }
+
+        hops.push(BlindedHop {
+            blinded_node_id,
+            encrypted_recipient_data: data[pos..hop_end].to_vec(),
+        });
+        pos = hop_end;
+    }
+
+    Ok((hops, pos))
+}
+
+/// Parse one or more concatenated BOLT4/BOLT12 `blinded_path` records from TLV 16 (`offer_paths`).
+fn parse_blinded_paths(data: &[u8]) -> Result<Vec<BlindedPath>, LightningError> {
+    if data.is_empty() {
+        return Err(LightningError::InvalidFormat(
+            "Empty offer_paths TLV".into(),
+        ));
+    }
+
+    let mut paths = Vec::new();
+    let mut pos = 0usize;
+    while pos < data.len() {
+        if data.len().saturating_sub(pos) < 67 {
+            return Err(LightningError::InvalidFormat(
+                "Truncated blinded path header".into(),
+            ));
+        }
+        let introduction_node = PublicKey::from_slice(&data[pos..pos + 33]).map_err(|e| {
+            LightningError::InvalidFormat(format!("Invalid introduction_node pubkey: {}", e))
+        })?;
+        let blinding_point = PublicKey::from_slice(&data[pos + 33..pos + 66]).map_err(|e| {
+            LightningError::InvalidFormat(format!("Invalid blinding_point pubkey: {}", e))
+        })?;
+
+        let hops_start = pos + 66;
+        let (_hops, hops_len) = parse_blinded_hops(&data[hops_start..])?;
+        let path_end = hops_start + hops_len;
+
+        paths.push(BlindedPath {
+            introduction_node,
+            blinding_point,
+            encrypted_data: data[hops_start..path_end].to_vec(),
+        });
+        pos = path_end;
+    }
+
+    Ok(paths)
+}
 
 /// Read a BigSize value from bytes.
 fn read_bigsize(data: &[u8]) -> Result<(u64, usize), LightningError> {
@@ -900,5 +1121,135 @@ mod tests {
 
         // Empty chains means Bitcoin mainnet only
         assert!(offer.supports_bitcoin_mainnet());
+    }
+
+    fn test_pubkey(byte: u8) -> PublicKey {
+        let sk = SecretKey::from_slice(&[byte; 32]).unwrap();
+        PublicKey::from_secret_key(SECP256K1, &sk)
+    }
+
+    #[test]
+    fn test_bolt12_features_tlv12_roundtrip() {
+        // Set feature bits 0 (LSB of rightmost byte) and 9 (bit 1 of second byte from right)
+        let features = vec![0b0000_0010, 0b0000_0001];
+        let offer = OfferBuilder::new()
+            .description("Feature offer")
+            .features(features.clone())
+            .build()
+            .unwrap();
+
+        assert_eq!(offer.features(), features.as_slice());
+        assert!(offer.has_feature(0));
+        assert!(!offer.has_feature(1));
+        assert!(offer.has_feature(9));
+        assert!(!offer.has_feature(8));
+        assert!(!offer.has_feature(64));
+
+        let encoded = offer.encode();
+        let decoded = Bolt12Offer::parse(&encoded).unwrap();
+        assert_eq!(decoded.features(), features.as_slice());
+        assert!(decoded.has_feature(0));
+        assert!(decoded.has_feature(9));
+        assert!(!decoded.has_feature(1));
+        assert_eq!(decoded.offer_id(), offer.offer_id());
+    }
+
+    #[test]
+    fn test_bolt12_blinded_paths_tlv16_roundtrip_and_signed() {
+        let intro1 = test_pubkey(0x11);
+        let blind1 = test_pubkey(0x22);
+        let hop1a = BlindedHop::new(test_pubkey(0x33), vec![0xaa, 0xbb, 0xcc]);
+        let hop1b = BlindedHop::new(test_pubkey(0x44), vec![0xde, 0xad, 0xbe, 0xef]);
+        let path1 =
+            BlindedPath::from_hops(intro1, blind1, &[hop1a.clone(), hop1b.clone()]).unwrap();
+
+        let intro2 = test_pubkey(0x55);
+        let blind2 = test_pubkey(0x66);
+        let hop2 = BlindedHop::new(test_pubkey(0x77), vec![0x01, 0x02]);
+        let path2 = BlindedPath::from_hops(intro2, blind2, std::slice::from_ref(&hop2)).unwrap();
+
+        let sk = SecretKey::from_slice(&[0x88; 32]).unwrap();
+        let offer = OfferBuilder::new()
+            .description("Blinded offer")
+            .amount_msats(42_000)
+            .features(vec![0x01, 0x04])
+            .add_path(path1.clone())
+            .add_path(path2.clone())
+            .build_signed(&sk)
+            .unwrap();
+
+        assert!(offer.validate_signature());
+
+        let encoded = offer.encode();
+        let decoded = Bolt12Offer::parse(&encoded).unwrap();
+
+        assert!(decoded.validate_signature());
+        assert_eq!(decoded.offer_id(), offer.offer_id());
+        assert_eq!(decoded.features(), &[0x01, 0x04]);
+        assert_eq!(decoded.paths().len(), 2);
+
+        assert_eq!(decoded.paths()[0], path1);
+        assert_eq!(decoded.paths()[0].hops().unwrap(), vec![hop1a, hop1b]);
+        assert_eq!(decoded.paths()[1], path2);
+        assert_eq!(decoded.paths()[1].hops().unwrap(), vec![hop2]);
+    }
+
+    #[test]
+    fn test_bolt12_blinded_path_legacy_new_roundtrip() {
+        let intro = test_pubkey(0x12);
+        let blind = test_pubkey(0x34);
+        let path = BlindedPath::new(intro, blind, vec![0x99, 0x88, 0x77]);
+
+        let offer = OfferBuilder::new()
+            .description("Legacy path")
+            .add_path(path)
+            .build()
+            .unwrap();
+
+        let decoded = Bolt12Offer::parse(&offer.encode()).unwrap();
+        assert_eq!(decoded.paths().len(), 1);
+        assert_eq!(decoded.paths()[0].introduction_node, intro);
+        assert_eq!(decoded.paths()[0].blinding_point, blind);
+        let hops = decoded.paths()[0].hops().unwrap();
+        assert_eq!(hops.len(), 1);
+        assert_eq!(hops[0].encrypted_recipient_data, vec![0x99, 0x88, 0x77]);
+    }
+
+    #[test]
+    fn test_bolt12_malformed_paths_tlv16_rejected() {
+        let make_offer_with_tlv16 = |tlv16_val: &[u8]| -> Result<Bolt12Offer, LightningError> {
+            let mut tlv = Vec::new();
+            write_tlv(&mut tlv, 10, b"Bad paths");
+            write_tlv(&mut tlv, 16, tlv16_val);
+            Bolt12Offer::parse_tlv(&tlv)
+        };
+
+        // Empty TLV 16
+        assert!(make_offer_with_tlv16(&[]).is_err());
+
+        // Truncated header (< 67 bytes)
+        assert!(make_offer_with_tlv16(&[0u8; 40]).is_err());
+
+        // Invalid introduction pubkey
+        let mut bad_intro = vec![0u8; 67];
+        bad_intro[66] = 1;
+        assert!(make_offer_with_tlv16(&bad_intro).is_err());
+
+        // Valid pubkeys but num_hops == 0
+        let mut zero_hops = Vec::new();
+        zero_hops.extend_from_slice(&test_pubkey(0x01).serialize());
+        zero_hops.extend_from_slice(&test_pubkey(0x02).serialize());
+        zero_hops.push(0);
+        assert!(make_offer_with_tlv16(&zero_hops).is_err());
+
+        // Valid header, num_hops == 1, truncated encrypted data
+        let mut trunc_hop = Vec::new();
+        trunc_hop.extend_from_slice(&test_pubkey(0x01).serialize());
+        trunc_hop.extend_from_slice(&test_pubkey(0x02).serialize());
+        trunc_hop.push(1);
+        trunc_hop.extend_from_slice(&test_pubkey(0x03).serialize());
+        trunc_hop.extend_from_slice(&10u16.to_be_bytes()); // claims 10 bytes
+        trunc_hop.extend_from_slice(&[0xaa, 0xbb]); // only 2 bytes present
+        assert!(make_offer_with_tlv16(&trunc_hop).is_err());
     }
 }

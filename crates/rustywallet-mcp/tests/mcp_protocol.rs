@@ -907,8 +907,8 @@ async fn test_policy_enforcement_allow_approve_deny_and_rolling_budget() {
         engine.evaluate_spend_at(&spend_40k, t0),
         PolicyDecision::Allowed
     );
-    engine.record_spend_at(40_000, t0, None);
-    engine.record_spend_at(40_000, t0 + 100, None);
+    engine.try_record_spend_at(40_000, t0, None).unwrap();
+    engine.try_record_spend_at(40_000, t0 + 100, None).unwrap();
     assert_eq!(engine.remaining_daily_budget_at(t0 + 200), 20_000);
     // Third 40k spend within 24h exceeds 100k daily limit -> Denied
     assert!(engine.evaluate_spend_at(&spend_40k, t0 + 200).is_denied());
@@ -1314,6 +1314,12 @@ fn test_cli_binary_stdio_and_policy_flags() {
     )
     .unwrap();
 
+    let tmp_ledger = std::env::temp_dir().join(format!(
+        "rustywallet_mcp_ledger_cli_test_{}.json",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&tmp_ledger);
+
     let mut child = Command::new(bin)
         .args([
             "--policy",
@@ -1321,6 +1327,8 @@ fn test_cli_binary_stdio_and_policy_flags() {
             "--allow-mainnet",
             "--max-tx-sats",
             "88888",
+            "--state-file",
+            tmp_ledger.to_str().unwrap(),
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1342,6 +1350,7 @@ fn test_cli_binary_stdio_and_policy_flags() {
 
     let output = child.wait_with_output().unwrap();
     let _ = std::fs::remove_file(&tmp_policy);
+    let _ = std::fs::remove_file(&tmp_ledger);
     assert!(
         output.status.success(),
         "stderr: {}",
@@ -1365,4 +1374,6 @@ fn test_cli_binary_stdio_and_policy_flags() {
     assert_eq!(policy_json["policy"]["allow_mainnet"], true);
     assert_eq!(policy_json["policy"]["max_sats_per_tx"], 88_888);
     assert_eq!(policy_json["policy"]["daily_limit_sats"], 333_333);
+    assert_eq!(policy_json["ledger_mode"], "persistent");
+    assert_eq!(policy_json["ledger_path"], tmp_ledger.to_str().unwrap());
 }

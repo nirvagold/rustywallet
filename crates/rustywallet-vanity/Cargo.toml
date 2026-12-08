@@ -2,7 +2,7 @@
 name = "rustywallet-vanity"
 description = "Vanity address generator for Bitcoin and Ethereum"
 readme = "README.md"
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -21,6 +21,7 @@ rayon = "1.10"
 regex = "1.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+zeroize.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

@@ -2,6 +2,10 @@
 //!
 //! PayJoin is a privacy technique where the receiver contributes inputs
 //! to a transaction, breaking the common-input-ownership heuristic.
+//!
+//! **Note:** This module handles local proposal construction and verification only.
+//! No network transport (BIP78 HTTP client/server or Tor routing) is included;
+//! callers must transport PSBTs and proposals over their own HTTP/network layer.
 
 use crate::error::{CoinJoinError, Result};
 use crate::types::{InputRef, OutputDef};
@@ -49,9 +53,11 @@ impl PayJoinRequest {
         self.min_fee_rate = Some(rate);
     }
 
-    /// Total receiver input amount.
+    /// Total receiver input amount (saturating on overflow).
     pub fn receiver_input_total(&self) -> u64 {
-        self.receiver_inputs.iter().map(|i| i.amount).sum()
+        self.receiver_inputs
+            .iter()
+            .fold(0u64, |acc, i| acc.saturating_add(i.amount))
     }
 }
 
@@ -106,10 +112,11 @@ impl PayJoinReceiver {
 
         // Receiver's output (payment + contributed inputs)
         let receiver_total = request.receiver_input_total();
-        let receiver_output = OutputDef::new(
-            self.expected_amount + receiver_total,
-            self.output_script.clone(),
-        );
+        let output_amount = self
+            .expected_amount
+            .checked_add(receiver_total)
+            .ok_or_else(|| CoinJoinError::InvalidAmount("PayJoin output amount overflow".into()))?;
+        let receiver_output = OutputDef::new(output_amount, self.output_script.clone());
         request.outputs.push(receiver_output);
 
         Ok(request)
@@ -256,14 +263,18 @@ pub struct PayJoinProposal {
 }
 
 impl PayJoinProposal {
-    /// Total input amount.
+    /// Total input amount (saturating on overflow).
     pub fn total_input(&self) -> u64 {
-        self.inputs.iter().map(|i| i.amount).sum()
+        self.inputs
+            .iter()
+            .fold(0u64, |acc, i| acc.saturating_add(i.amount))
     }
 
-    /// Total output amount.
+    /// Total output amount (saturating on overflow).
     pub fn total_output(&self) -> u64 {
-        self.outputs.iter().map(|o| o.amount).sum()
+        self.outputs
+            .iter()
+            .fold(0u64, |acc, o| acc.saturating_add(o.amount))
     }
 
     /// Implied fee.

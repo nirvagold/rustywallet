@@ -144,16 +144,30 @@ impl PsbtCoinJoinBuilder {
             .output_amount
             .ok_or_else(|| CoinJoinError::InvalidAmount("Output amount not set".into()))?;
 
+        if !self.fee_rate.is_finite() || self.fee_rate < 0.0 {
+            return Err(CoinJoinError::FeeError(
+                "Fee rate must be finite and non-negative".into(),
+            ));
+        }
+
         // Calculate total inputs and fees
         let estimated_size = self.estimate_tx_size();
-        let total_fee = (estimated_size as f64 * self.fee_rate) as u64;
+        let raw_fee = estimated_size as f64 * self.fee_rate;
+        if !raw_fee.is_finite() || raw_fee > u64::MAX as f64 {
+            return Err(CoinJoinError::FeeError(
+                "Calculated fee overflows u64".into(),
+            ));
+        }
+        let total_fee = raw_fee as u64;
 
         // Calculate per-participant fee
         let fees = self.calculate_fees(total_fee)?;
 
         // Verify each participant has enough funds
         for (i, participant) in self.participants.iter().enumerate() {
-            let needed = output_amount + fees[i];
+            let needed = output_amount
+                .checked_add(fees[i])
+                .ok_or_else(|| CoinJoinError::InvalidAmount("Output + fee overflow".into()))?;
             let available = participant.total_input();
             if available < needed {
                 return Err(CoinJoinError::InsufficientFunds { needed, available });
@@ -180,7 +194,10 @@ impl PsbtCoinJoinBuilder {
         // Create change outputs
         let mut change_outputs: Vec<(OutputDef, usize)> = Vec::new();
         for (idx, participant) in self.participants.iter().enumerate() {
-            let change = participant.total_input() - output_amount - fees[idx];
+            let change = participant
+                .total_input()
+                .saturating_sub(output_amount)
+                .saturating_sub(fees[idx]);
             if change > 546 {
                 // Dust threshold
                 if let Some(change_script) = &participant.change_script {
@@ -246,7 +263,7 @@ impl PsbtCoinJoinBuilder {
         }
 
         // Output count (main outputs + change outputs)
-        let total_outputs = outputs.len() + change_outputs.len();
+        let total_outputs = outputs.len().saturating_add(change_outputs.len());
         write_compact_size(&mut tx, total_outputs);
 
         // Main outputs
@@ -282,11 +299,14 @@ impl PsbtCoinJoinBuilder {
                 let remainder = total_fee % n as u64;
                 let mut fees: Vec<u64> = vec![per_participant; n];
                 // First participant pays remainder
-                fees[0] += remainder;
+                fees[0] = fees[0].saturating_add(remainder);
                 Ok(fees)
             }
             FeeStrategy::Proportional => {
-                let total_input: u64 = self.participants.iter().map(|p| p.total_input()).sum();
+                let total_input: u64 = self
+                    .participants
+                    .iter()
+                    .fold(0u64, |acc, p| acc.saturating_add(p.total_input()));
                 if total_input == 0 {
                     return Err(CoinJoinError::FeeError("No inputs".into()));
                 }
@@ -312,11 +332,16 @@ impl PsbtCoinJoinBuilder {
 
     /// Estimate transaction size in vBytes.
     fn estimate_tx_size(&self) -> usize {
-        let input_count: usize = self.participants.iter().map(|p| p.inputs.len()).sum();
-        let output_count = self.participants.len() * 2; // output + change
+        let input_count: usize = self
+            .participants
+            .iter()
+            .fold(0usize, |acc, p| acc.saturating_add(p.inputs.len()));
+        let output_count = self.participants.len().saturating_mul(2); // output + change
 
         // Rough estimate: 10 + 68*inputs + 34*outputs (for P2WPKH)
-        10 + 68 * input_count + 34 * output_count
+        10usize
+            .saturating_add(68usize.saturating_mul(input_count))
+            .saturating_add(34usize.saturating_mul(output_count))
     }
 
     /// Generate an independent domain-separated CSPRNG shuffle seed.
@@ -409,7 +434,9 @@ fn shuffle_with_seed<T: Clone>(items: &[T], seed: &[u8; 32]) -> Vec<T> {
             hasher.update(seed);
             hasher.update(i.to_le_bytes());
             let hash = hasher.finalize();
-            let sort_key = u64::from_le_bytes(hash[0..8].try_into().unwrap());
+            let sort_key = u64::from_le_bytes([
+                hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7],
+            ]);
             (item.clone(), sort_key)
         })
         .collect();

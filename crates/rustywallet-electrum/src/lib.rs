@@ -1,9 +1,10 @@
 //! # rustywallet-electrum
 //!
-//! Electrum protocol client for Bitcoin balance checking and UTXO fetching.
+//! Electrum 1.4 protocol client for Bitcoin balance checking, UTXO fetching,
+//! real-time push subscriptions, and BIP352 Silent Payment scanning.
 //!
-//! This crate provides an async client for communicating with Electrum servers,
-//! allowing you to query blockchain data without rate limits.
+//! This crate provides an async client for communicating directly with
+//! Electrum servers over TCP or TLS (rustls).
 //!
 //! ## Features
 //!
@@ -15,7 +16,8 @@
 //! - **Certificate pinning** - Enhanced security with SSL certificate pinning
 //! - **Server discovery** - DNS-based server discovery
 //! - **Connection pooling** - Efficient connection management
-//! - **Real-time subscriptions** - Address and header change notifications
+//! - **Real-time subscriptions** - Connection-level demultiplexer for address and header push notifications
+//! - **BIP352 Silent Payment scanning** - Spec-compliant transaction scanning (and block scanning via pluggable `BlockTxSource`)
 //!
 //! ## Quick Start
 //!
@@ -143,12 +145,18 @@ pub use discovery::{DiscoveredServer, ServerDiscovery, DNS_SEEDS};
 pub use pinning::{CertFingerprint, CertPinStore, PinningConfigBuilder, PinningVerifier};
 pub use pool::{ConnectionPool, PoolConfig, PoolStats, PooledClient};
 pub use subscription::{
-    AddressStatusEvent, AddressWatcher, BlockHeaderEvent, ConnectionStatus, SubscriptionClient,
-    SubscriptionEvent, SubscriptionManager,
+    AddressStatusEvent, AddressWatcher, BlockHeaderEvent, ConnectionStatus, ReconnectConfig,
+    SubscriptionClient, SubscriptionClientBuilder, SubscriptionEvent, SubscriptionManager,
 };
-pub use transport::MAX_RESPONSE_BYTES;
+pub use transport::{
+    TransportEvent, DEFAULT_MAX_IN_FLIGHT, MAX_RESPONSE_BYTES, NOTIFICATION_CHANNEL_CAPACITY,
+};
 
-// New v0.3 re-exports - Silent Payment scanning
+// Silent Payment scanning (BIP352)
+#[cfg(feature = "esplora")]
+pub use silent_payment::EsploraBlockTxSource;
 pub use silent_payment::{
-    DetectedPayment, SilentPaymentLabel, SilentPaymentScanKey, SilentPaymentScanner,
+    block_hash_from_header_hex, extract_bip352_input_pubkey, is_segwit_v2_or_higher,
+    scan_transaction_with_prevouts, BlockTxSource, DetectedPayment, SilentPaymentLabel,
+    SilentPaymentScanKey, SilentPaymentScanner, StaticBlockTxSource, BIP352_K_MAX, BIP352_NUMS_H,
 };

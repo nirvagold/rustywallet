@@ -48,20 +48,29 @@
 //! ## WebSocket Real-time Updates
 //!
 //! ```no_run
-//! use rustywallet_mempool::websocket::{MempoolWsClient, WsSubscription};
+//! use std::time::Duration;
+//! use rustywallet_mempool::websocket::{MempoolWsClient, WsEvent, WsSubscription};
 //!
 //! #[tokio::main]
 //! async fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let ws = MempoolWsClient::new();
-//!     
-//!     // Configure subscriptions
+//!
+//!     // Configure subscriptions before connecting
 //!     let sub = WsSubscription::new()
 //!         .with_blocks()
 //!         .with_fees()
+//!         .with_mempool_info()
 //!         .track_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa");
-//!     
 //!     ws.set_subscription(sub).await;
-//!     
+//!
+//!     let mut rx = ws.subscribe().await;
+//!     ws.connect().await?;
+//!
+//!     if let Ok(Ok(event)) = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+//!         println!("Live event: {:?}", event);
+//!     }
+//!
+//!     ws.disconnect().await;
 //!     Ok(())
 //! }
 //! ```
@@ -126,6 +135,7 @@
 //! let custom = MempoolClient::with_base_url("https://my-mempool.example.com/api");
 //! ```
 
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![warn(rustdoc::missing_crate_level_docs)]
 
@@ -153,7 +163,8 @@ pub use mining::{
     PoolInfo,
 };
 pub use websocket::{
-    AddressTxEvent, BlockEvent, MempoolInfoEvent, MempoolWsClient, TxConfirmedEvent,
-    WsConnectionStatus, WsEvent, WsSubscription, WsSubscriptionBuilder, MAINNET_WS_URL,
-    SIGNET_WS_URL, TESTNET_WS_URL,
+    AddressTxEvent, BlockEvent, MempoolBlockEvent, MempoolInfoEvent, MempoolWsClient,
+    TxConfirmedEvent, TxReplacedEvent, WsConfig, WsConnectionStatus, WsEvent, WsSubscription,
+    WsSubscriptionBuilder, DEFAULT_MAX_FRAME_SIZE, DEFAULT_MAX_MESSAGE_SIZE, MAINNET_WS_URL,
+    SIGNET_WS_URL, TESTNET4_WS_URL, TESTNET_WS_URL,
 };

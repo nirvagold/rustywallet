@@ -54,16 +54,16 @@
 //! ```
 //! use rustywallet_hd::slip39::Slip39;
 //!
-//! // Create a 2-of-3 sharing scheme
-//! let slip39 = Slip39::new(2, 3).unwrap();
+//! // Create a 2-of-3 SLIP-0039 sharing scheme
+//! let slip39 = Slip39::new(2, 3).unwrap().with_iteration_exponent(0).unwrap();
 //!
-//! // Split a 32-byte secret
+//! // Split a 16-byte (128-bit) or 32-byte (256-bit) master secret
 //! let secret = [0x42u8; 32];
-//! let shares = slip39.split(&secret).unwrap();
+//! let mnemonics = slip39.split_to_mnemonics(&secret, "TREZOR").unwrap();
 //!
-//! // Recover using any 2 shares
-//! let recovered = Slip39::combine(&shares[0..2]).unwrap();
-//! assert_eq!(secret.to_vec(), recovered);
+//! // Recover using any 2 share mnemonics and the passphrase
+//! let recovered = Slip39::combine_mnemonics(&mnemonics[0..2], "TREZOR").unwrap();
+//! assert_eq!(recovered.as_slice(), &secret);
 //! ```
 //!
 //! ## Derivation Path Builder
@@ -110,6 +110,11 @@ pub mod extended_key;
 pub mod network;
 pub mod path;
 pub mod prelude;
+#[deprecated(
+    since = "0.5.0",
+    note = "Legacy homemade GF(256) Shamir scheme; NOT SLIP-0039 compatible. Use `slip39` instead."
+)]
+pub mod shamir_legacy;
 pub mod slip39;
 
 pub use bip85::{
@@ -119,4 +124,7 @@ pub use error::HdError;
 pub use extended_key::{ExtendedPrivateKey, ExtendedPublicKey};
 pub use network::Network;
 pub use path::{ChildNumber, DerivationPath, DerivationPathBuilder, HARDENED_BIT, MAX_CHILD_INDEX};
-pub use slip39::{GroupConfig, Slip39, Slip39MultiGroup, Slip39Share};
+pub use slip39::{
+    combine_mnemonics, generate_mnemonics, EncryptedMasterSecret, GroupConfig,
+    ShareCommonParameters, ShareGroupParameters, Slip39, Slip39MultiGroup, Slip39Share,
+};

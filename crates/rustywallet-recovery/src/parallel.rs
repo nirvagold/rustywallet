@@ -776,18 +776,15 @@ impl ParallelRecoveryScanner {
         scan_path: ScanPath,
         network: Network,
     ) -> Result<String, RecoveryError> {
-        use rustywallet_address::{P2PKHAddress, P2TRAddress, P2WPKHAddress};
+        use rustywallet_address::{P2PKHAddress, P2SHAddress, P2TRAddress, P2WPKHAddress};
 
         let address = match scan_path {
             ScanPath::Bip44 => P2PKHAddress::from_public_key(pubkey, network)
                 .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
                 .to_string(),
-            ScanPath::Bip49 => {
-                // P2SH-P2WPKH: for now return native segwit
-                P2WPKHAddress::from_public_key(pubkey, network)
-                    .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
-                    .to_string()
-            }
+            ScanPath::Bip49 => P2SHAddress::from_public_key_p2wpkh(pubkey, network)
+                .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
+                .to_string(),
             ScanPath::Bip84 => P2WPKHAddress::from_public_key(pubkey, network)
                 .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
                 .to_string(),
@@ -837,5 +834,41 @@ mod tests {
         assert_eq!(progress.descriptor_index, 0);
         assert_eq!(progress.current_index, 10);
         assert_eq!(progress.found_count, 2);
+    }
+
+    #[test]
+    fn test_parallel_bip49_official_vectors() {
+        use rustywallet_mnemonic::Mnemonic;
+
+        const MNEMONIC: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let seed = Mnemonic::from_phrase(MNEMONIC).unwrap().to_seed("");
+
+        // Testnet m/49'/1'/0'/0/0 -> 2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2
+        let master_test =
+            ExtendedPrivateKey::from_seed(seed.as_bytes(), rustywallet_hd::Network::Testnet)
+                .unwrap();
+        let path_test = DerivationPath::parse("m/49'/1'/0'/0/0").unwrap();
+        let pub_test = master_test.derive_path(&path_test).unwrap().public_key();
+        let addr_test = ParallelRecoveryScanner::pubkey_to_address(
+            &pub_test,
+            ScanPath::Bip49,
+            Network::BitcoinTestnet,
+        )
+        .unwrap();
+        assert_eq!(addr_test, "2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2");
+
+        // Mainnet m/49'/0'/0'/0/0 -> 37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf
+        let master_main =
+            ExtendedPrivateKey::from_seed(seed.as_bytes(), rustywallet_hd::Network::Mainnet)
+                .unwrap();
+        let path_main = DerivationPath::parse("m/49'/0'/0'/0/0").unwrap();
+        let pub_main = master_main.derive_path(&path_main).unwrap().public_key();
+        let addr_main = ParallelRecoveryScanner::pubkey_to_address(
+            &pub_main,
+            ScanPath::Bip49,
+            Network::BitcoinMainnet,
+        )
+        .unwrap();
+        assert_eq!(addr_main, "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf");
     }
 }

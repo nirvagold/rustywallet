@@ -325,6 +325,18 @@ enum Commands {
         /// Override rolling 24-hour spending cap (satoshis)
         #[arg(long)]
         daily_limit_sats: Option<u64>,
+
+        /// Path to persistent rolling 24-hour spend ledger JSON file (env: RUSTYWALLET_MCP_STATE)
+        #[arg(long, conflicts_with = "ephemeral_ledger")]
+        state_file: Option<String>,
+
+        /// Explicit opt-out: keep 24-hour spend ledger in memory only (resets on restart)
+        #[arg(long, conflicts_with_all = ["state_file", "reset_ledger"])]
+        ephemeral_ledger: bool,
+
+        /// Explicitly reset the persistent spend ledger on startup (required for corrupt ledger recovery)
+        #[arg(long, conflicts_with = "ephemeral_ledger")]
+        reset_ledger: bool,
     },
 
     /// Query balances, UTXOs, history, fees, and broadcast via Electrum protocol
@@ -1193,12 +1205,18 @@ fn main() {
             allow_mainnet,
             max_tx_sats,
             daily_limit_sats,
-        } => commands::mcp::run(
-            policy.as_deref(),
+            state_file,
+            ephemeral_ledger,
+            reset_ledger,
+        } => commands::mcp::run(commands::mcp::McpRunArgs {
+            policy_path: policy.as_deref(),
             allow_mainnet,
             max_tx_sats,
             daily_limit_sats,
-        ),
+            state_file: state_file.as_deref(),
+            ephemeral_ledger,
+            reset_ledger,
+        }),
 
         #[cfg(feature = "network")]
         Commands::Electrum {

@@ -121,7 +121,12 @@ pub use coin_selection::select_coins;
 pub use coin_selection::{select_coins_bnb, select_coins_random};
 pub use cpfp::{effective_fee_rate, required_child_fee, CpfpBuilder};
 pub use error::{Result, TxError};
-pub use fee::{calculate_fee, estimate_fee, estimate_vsize, is_dust};
+pub use fee::{
+    calculate_fee, checked_calculate_fee, checked_estimate_fee, checked_estimate_vsize,
+    checked_estimate_weight_counts, estimate_fee, estimate_fee_typed, estimate_vsize,
+    estimate_vsize_counts, estimate_vsize_typed, estimate_weight, estimate_weight_counts, is_dust,
+    weight_to_vsize, InputType, OutputType,
+};
 pub use frost::{finalize_frost, get_frost_sighash, sign_frost};
 pub use musig2::{create_musig2_session, finalize_musig2, sign_musig2};
 pub use rbf::{

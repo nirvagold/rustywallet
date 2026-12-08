@@ -121,7 +121,7 @@ impl MuSigKeyAgg {
         self.pubkeys
             .iter()
             .position(|pk| pk == pubkey)
-            .map(|idx| &self.coefficients[idx])
+            .and_then(|idx| self.coefficients.get(idx))
     }
 
     /// Check if a public key is part of this aggregation
@@ -203,13 +203,12 @@ fn compute_key_agg_coeff(
 
 /// Check if pubkey is the "second" unique pubkey (BIP327 optimization)
 fn is_second_unique(pubkey: &[u8; 33], all_pubkeys: &[[u8; 33]]) -> bool {
-    if all_pubkeys.len() < 2 {
+    let Some((first, rest)) = all_pubkeys.split_first() else {
         return false;
-    }
+    };
 
     // Find first pubkey that's different from the first one
-    let first = &all_pubkeys[0];
-    for pk in all_pubkeys.iter().skip(1) {
+    for pk in rest {
         if pk != first {
             return pk == pubkey;
         }
@@ -255,8 +254,12 @@ fn encode_p2tr_xonly(xonly: &[u8; 32], network: crate::address::Network) -> Resu
     use bech32::Hrp;
 
     let hrp = match network {
-        crate::address::Network::Mainnet => Hrp::parse("bc").unwrap(),
-        crate::address::Network::Testnet => Hrp::parse("tb").unwrap(),
+        crate::address::Network::Mainnet => {
+            Hrp::parse("bc").map_err(|e| MultisigError::AddressFailed(e.to_string()))?
+        }
+        crate::address::Network::Testnet => {
+            Hrp::parse("tb").map_err(|e| MultisigError::AddressFailed(e.to_string()))?
+        }
     };
 
     bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, xonly)
@@ -358,5 +361,14 @@ mod tests {
         let testnet_addr =
             musig_to_p2tr_address(&key_agg, crate::address::Network::Testnet).unwrap();
         assert!(testnet_addr.starts_with("tb1p"));
+    }
+
+    #[test]
+    fn test_coefficient_for_mismatched_vec_does_not_panic() {
+        let pubkeys = generate_pubkeys(2);
+        let mut key_agg = MuSigKeyAgg::new(pubkeys).unwrap();
+        let pk = key_agg.pubkeys[0];
+        key_agg.coefficients.clear();
+        assert!(key_agg.coefficient_for(&pk).is_none());
     }
 }

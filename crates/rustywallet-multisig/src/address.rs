@@ -2,7 +2,7 @@
 
 use crate::config::MultisigConfig;
 use crate::error::{MultisigError, Result};
-use crate::script::{build_multisig_script, build_p2sh_p2wsh_redeem_script};
+use crate::script::{build_p2sh_p2wsh_redeem_script, try_build_multisig_script};
 use ripemd::Ripemd160;
 use sha2::{Digest, Sha256};
 
@@ -35,7 +35,7 @@ pub struct MultisigWallet {
 impl MultisigWallet {
     /// Create a new multisig wallet from configuration.
     pub fn new(config: MultisigConfig, network: Network) -> Result<Self> {
-        let redeem_script = build_multisig_script(&config);
+        let redeem_script = try_build_multisig_script(&config)?;
 
         // P2SH address
         let script_hash = hash160(&redeem_script);
@@ -129,8 +129,8 @@ fn encode_p2wsh_address(
     network: Network,
 ) -> std::result::Result<String, String> {
     let hrp = match network {
-        Network::Mainnet => bech32::Hrp::parse("bc").unwrap(),
-        Network::Testnet => bech32::Hrp::parse("tb").unwrap(),
+        Network::Mainnet => bech32::Hrp::parse("bc").map_err(|e| e.to_string())?,
+        Network::Testnet => bech32::Hrp::parse("tb").map_err(|e| e.to_string())?,
     };
 
     bech32::segwit::encode(hrp, bech32::segwit::VERSION_0, script_hash).map_err(|e| e.to_string())

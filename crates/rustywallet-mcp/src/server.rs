@@ -1,6 +1,7 @@
 //! Stateful MCP JSON-RPC 2.0 server loop and request dispatcher.
 
 use crate::error::McpError;
+use crate::ledger::{LedgerConfig, LedgerMode, EPHEMERAL_LEDGER_WARNING};
 use crate::policy::{PolicyEngine, SpendingPolicy};
 use crate::protocol::{
     Implementation, InitializeParams, InitializeResult, JsonRpcRequest, JsonRpcResponse,
@@ -42,14 +43,34 @@ impl Default for McpServer {
 }
 
 impl McpServer {
-    /// Create a new [`McpServer`] guarded by `policy`.
+    /// Create a new in-memory (ephemeral) [`McpServer`] guarded by `policy`.
+    ///
+    /// For restart-proof and cross-process-safe budgets, use [`McpServer::with_ledger`] or
+    /// [`McpServer::with_policy_engine`].
     pub fn new(policy: SpendingPolicy) -> Self {
+        Self::with_policy_engine(PolicyEngine::new(policy))
+    }
+
+    /// Create a new [`McpServer`] wrapping an already-constructed [`PolicyEngine`].
+    pub fn with_policy_engine(policy_engine: PolicyEngine) -> Self {
         Self {
-            policy_engine: PolicyEngine::new(policy),
+            policy_engine,
             initialized: false,
             client_info: None,
             last_framing: TransportFraming::Newline,
         }
+    }
+
+    /// Create a new [`McpServer`] backed by the given [`SpendingPolicy`] and [`LedgerConfig`].
+    ///
+    /// In persistent mode, opens and validates the on-disk spend ledger immediately and fails
+    /// closed if the file is unreadable or corrupt.
+    pub fn with_ledger(
+        policy: SpendingPolicy,
+        ledger_config: LedgerConfig,
+    ) -> Result<Self, McpError> {
+        let engine = PolicyEngine::with_ledger(policy, ledger_config)?;
+        Ok(Self::with_policy_engine(engine))
     }
 
     /// Borrow the server's active [`PolicyEngine`].
@@ -242,6 +263,29 @@ impl McpServer {
                     .unwrap_or(MCP_PROTOCOL_VERSION)
                     .to_string();
 
+                let instructions = match self.policy_engine.ledger_mode() {
+                    LedgerMode::Persistent => {
+                        let path_desc = self
+                            .policy_engine
+                            .ledger_path()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| "<persistent>".to_string());
+                        format!(
+                            "Watch-only, non-custodial Bitcoin MCP server guarded by a SpendingPolicy \
+                             with a persistent rolling 24h spend ledger ({}). Never pass private keys \
+                             (xprv/WIF/seed phrases). Read `rustywallet://policy` to inspect active \
+                             spending limits and remaining budget before building unsigned PSBTs.",
+                            path_desc
+                        )
+                    }
+                    LedgerMode::Ephemeral => format!(
+                        "{} Watch-only, non-custodial Bitcoin MCP server guarded by a SpendingPolicy. \
+                         Never pass private keys (xprv/WIF/seed phrases). Read `rustywallet://policy` \
+                         to inspect active spending limits before building unsigned PSBTs.",
+                        EPHEMERAL_LEDGER_WARNING
+                    ),
+                };
+
                 let result = InitializeResult {
                     protocol_version: negotiated_version,
                     capabilities: ServerCapabilities {
@@ -260,12 +304,7 @@ impl McpServer {
                         name: "rustywallet-mcp".to_string(),
                         version: env!("CARGO_PKG_VERSION").to_string(),
                     },
-                    instructions: Some(
-                        "Watch-only, non-custodial Bitcoin MCP server guarded by a SpendingPolicy. \
-                         Never pass private keys (xprv/WIF/seed phrases). Read `rustywallet://policy` \
-                         to inspect active spending limits before building unsigned PSBTs."
-                            .to_string(),
-                    ),
+                    instructions: Some(instructions),
                 };
 
                 serde_json::to_value(&result)
@@ -317,9 +356,23 @@ impl McpServer {
 
 /// Convenience helper to launch a stdio MCP server with the given [`SpendingPolicy`].
 ///
+/// Uses a persistent rolling 24-hour spend ledger configured via `RUSTYWALLET_MCP_STATE` or the
+/// default platform state path (`$XDG_STATE_HOME/rustywallet/mcp-ledger.json`,
+/// `~/.local/state/rustywallet/mcp-ledger.json`, or `%LOCALAPPDATA%\rustywallet\mcp-ledger.json`),
+/// failing closed if the ledger file is unreadable or corrupt.
+///
 /// Ideal for embedding into CLI entrypoints such as `rustywallet mcp`.
 pub async fn run_stdio(policy: SpendingPolicy) -> Result<(), McpError> {
-    let mut server = McpServer::new(policy);
+    let ledger_config = LedgerConfig::from_env()?;
+    run_stdio_with_ledger(policy, ledger_config).await
+}
+
+/// Launch a stdio MCP server with an explicit [`LedgerConfig`].
+pub async fn run_stdio_with_ledger(
+    policy: SpendingPolicy,
+    ledger_config: LedgerConfig,
+) -> Result<(), McpError> {
+    let mut server = McpServer::with_ledger(policy, ledger_config)?;
     server.run_stdio().await
 }
 

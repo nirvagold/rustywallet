@@ -74,9 +74,11 @@ pub use control_block::ControlBlock;
 pub use error::TaprootError;
 pub use schnorr::SchnorrSignature;
 pub use sighash::{
-    compute_taproot_key_path_sighash, compute_taproot_script_path_sighash,
-    taproot_key_path_sighash, taproot_script_path_sighash, OutPoint, TaprootSighashType,
+    compute_taproot_key_path_sighash, compute_taproot_script_path_sighash, OutPoint,
+    TaprootSighashType,
 };
+#[allow(deprecated)]
+pub use sighash::{taproot_key_path_sighash, taproot_script_path_sighash};
 pub use tagged_hash::{tagged_hash, TapLeafHash, TapNodeHash, TapTweakHash};
 pub use taproot::{create_address, is_p2tr_address, parse_address, Network, TaprootOutput};
 pub use taptree::{LeafVersion, TapLeaf, TapNode, TapTree, TapTreeBuilder};

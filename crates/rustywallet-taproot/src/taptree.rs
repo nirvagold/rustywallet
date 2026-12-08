@@ -222,7 +222,9 @@ impl TapTreeBuilder {
         }
 
         if self.leaves.len() == 1 {
-            let (leaf, depth) = self.leaves.into_iter().next().unwrap();
+            let Some((leaf, depth)) = self.leaves.into_iter().next() else {
+                return Err(TaprootError::EmptyTree);
+            };
             if depth != 0 {
                 return Err(TaprootError::TreeError(format!(
                     "Single leaf must have depth 0, got {}",
@@ -275,22 +277,31 @@ impl TapTreeBuilder {
             nodes.sort_by_key(|(_, depth)| std::cmp::Reverse(*depth));
         }
 
-        if nodes.len() != 1 || nodes[0].1 != 0 {
-            return Err(TaprootError::TreeError(
+        let mut iter = nodes.into_iter();
+        match (iter.next(), iter.next()) {
+            (Some((root, 0)), None) => Ok(TapTree::from_node(root)),
+            _ => Err(TaprootError::TreeError(
                 "Could not build balanced tree".into(),
-            ));
+            )),
         }
-
-        Ok(TapTree::from_node(nodes.remove(0).0))
     }
 
     fn reduce_dfs_stack(leaves: &[(TapLeaf, u8)]) -> Result<Option<TapTree>, TaprootError> {
         let mut stack: Vec<(TapNode, u8)> = Vec::with_capacity(leaves.len());
         for (leaf, depth) in leaves {
             stack.push((TapNode::Leaf(leaf.clone()), *depth));
-            while stack.len() >= 2 && stack[stack.len() - 1].1 == stack[stack.len() - 2].1 {
-                let (right, d) = stack.pop().unwrap();
-                let (left, _) = stack.pop().unwrap();
+            while let [.., (_, d_left), (_, d_right)] = stack.as_slice() {
+                if d_left != d_right {
+                    break;
+                }
+                let Some((right, d)) = stack.pop() else {
+                    break;
+                };
+                let Some((left, _)) = stack.pop() else {
+                    return Err(TaprootError::TreeError(
+                        "Invalid tap tree: malformed stack".into(),
+                    ));
+                };
                 if d == 0 {
                     return Err(TaprootError::TreeError(
                         "Invalid tap tree: multiple nodes at depth 0".into(),
@@ -299,10 +310,10 @@ impl TapTreeBuilder {
                 stack.push((TapNode::Branch(Box::new(left), Box::new(right)), d - 1));
             }
         }
-        if stack.len() == 1 && stack[0].1 == 0 {
-            Ok(Some(TapTree::from_node(stack.remove(0).0)))
-        } else {
-            Ok(None)
+        let mut iter = stack.into_iter();
+        match (iter.next(), iter.next()) {
+            (Some((root, 0)), None) => Ok(Some(TapTree::from_node(root))),
+            _ => Ok(None),
         }
     }
 }
@@ -389,5 +400,33 @@ mod tests {
         let tree2 = two_leaf_tree(vec![0x51], vec![0x52]);
 
         assert_eq!(tree1.root_hash(), tree2.root_hash());
+    }
+
+    #[test]
+    fn test_builder_invalid_trees_return_errors() {
+        // Empty tree
+        assert!(TapTreeBuilder::new().build().is_err());
+        // Single leaf with non-zero depth
+        assert!(TapTreeBuilder::new()
+            .add_leaf(1, vec![0x51])
+            .build()
+            .is_err());
+        // Depth > 128
+        assert!(TapTreeBuilder::new()
+            .add_leaf(129, vec![0x51])
+            .build()
+            .is_err());
+        // Multiple leaves at depth 0
+        assert!(TapTreeBuilder::new()
+            .add_leaf(0, vec![0x51])
+            .add_leaf(0, vec![0x52])
+            .build()
+            .is_err());
+        // Unbalanced depths (cannot form full binary tree)
+        assert!(TapTreeBuilder::new()
+            .add_leaf(1, vec![0x51])
+            .add_leaf(2, vec![0x52])
+            .build()
+            .is_err());
     }
 }

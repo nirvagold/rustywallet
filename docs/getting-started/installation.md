@@ -12,7 +12,7 @@ The umbrella crate re-exports all 26 library sub-crates behind modular feature f
 ```toml
 [dependencies]
 # Default `core` bundle: keys, address, mnemonic, hd, signer + Wallet facade
-rustywallet = "0.3"
+rustywallet = "0.4"
 ```
 
 ### Selecting Feature Bundles
@@ -20,22 +20,22 @@ rustywallet = "0.3"
 ```toml
 [dependencies]
 # Offline wallet + transactions + PSBT + Descriptors + Taproot
-rustywallet = { version = "0.3", features = ["tx-suite"] }
+rustywallet = { version = "0.4", features = ["tx-suite"] }
 
 # Add Coldcard BBQr QR, BIP-329 labels, encrypted vaults & Taproot vault policies (sync / offline)
-rustywallet = { version = "0.3", features = ["tx-suite", "airgap"] }
+rustywallet = { version = "0.4", features = ["tx-suite", "airgap"] }
 
 # Add MuSig2, FROST, Multisig, Silent Payments, Lightning, CoinJoin
-rustywallet = { version = "0.3", features = ["tx-suite", "advanced"] }
+rustywallet = { version = "0.4", features = ["tx-suite", "advanced"] }
 
 # All 21 offline/sync library crates (zero tokio)
-rustywallet = { version = "0.3", features = ["full"] }
+rustywallet = { version = "0.4", features = ["full"] }
 
 # All 26 library crates including async Electrum, Mempool, Checker, Recovery & AI Agent MCP
-rustywallet = { version = "0.3", features = ["full-network"] }
+rustywallet = { version = "0.4", features = ["full-network"] }
 
 # Minimal single-crate selection via umbrella
-rustywallet = { version = "0.3", default-features = false, features = ["keys", "address"] }
+rustywallet = { version = "0.4", default-features = false, features = ["keys", "address"] }
 ```
 
 | Meta-Bundle | Included Sub-Crates | Pulls `tokio`? |
@@ -61,7 +61,7 @@ For minimal dependency trees, depend directly on the exact crate(s) you need:
 rustywallet-keys = "0.2"
 rustywallet-address = "0.4"
 rustywallet-mnemonic = "0.3"
-rustywallet-hd = "0.4"
+rustywallet-hd = "0.5"
 rustywallet-signer = "0.3"
 rustywallet-descriptor = "0.3"
 
@@ -69,7 +69,7 @@ rustywallet-descriptor = "0.3"
 rustywallet-tx = "0.5"
 rustywallet-psbt = "0.3"
 rustywallet-multisig = "0.4"
-rustywallet-coinjoin = "0.3"
+rustywallet-coinjoin = "0.4"
 
 # Advanced Cryptography & Lightning
 rustywallet-taproot = "0.2"
@@ -82,8 +82,8 @@ rustywallet-lightning = "0.3"
 rustywallet-airgap = "0.1"
 
 # Network, Recovery & AI Agent MCP Server (async — pair with tokio)
-rustywallet-electrum = "0.4"
-rustywallet-mempool = "0.3"
+rustywallet-electrum = "0.5"
+rustywallet-mempool = "0.4"
 rustywallet-checker = "0.3"
 rustywallet-recovery = "0.3"
 rustywallet-mcp = "0.1"
@@ -102,14 +102,14 @@ Network and MCP crates (`electrum`, `mempool`, `checker`, `recovery`, `mcp`) req
 
 ```toml
 [dependencies]
-rustywallet-electrum = "0.4"
+rustywallet-electrum = "0.5"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
 ## Option 3: Developer CLI (`rustywallet-cli`) & Standalone MCP Server (`rustywallet-mcp`)
 
 ```bash
-# Full 21-command CLI (offline tools + BBQr/vaults/policies + Electrum, Mempool & `rustywallet mcp`)
+# Full 22-command CLI + 5-tab interactive TUI (offline tools + BBQr/vaults/policies + Electrum, Mempool & `rustywallet mcp`)
 cargo install rustywallet-cli
 
 # Air-gapped / offline-only build (18 offline commands, zero tokio/networking dependencies)

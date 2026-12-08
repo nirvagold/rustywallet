@@ -2,7 +2,7 @@
 
 `rustywallet-airgap` brings hardware-wallet-grade air-gapped workflows to the `rustywallet` ecosystem — 100% offline, synchronous, zero `tokio`, and zero external QR/crypto dependencies beyond the existing audited workspace stack.
 
-It covers five tightly integrated building blocks (available as Rust library APIs via `rustywallet = { version = "0.3", features = ["airgap"] }` or `rustywallet-airgap = "0.1"`, and directly from the terminal via `rustywallet qr|labels|vault|policy`):
+It covers five tightly integrated building blocks (available as Rust library APIs via `rustywallet = { version = "0.4", features = ["airgap"] }` or `rustywallet-airgap = "0.1"`, and directly from the terminal via `rustywallet qr|labels|vault|policy`):
 
 1. **Official Coinkite/Coldcard BBQr Protocol (`bbqr`)** — animated multi-frame QR splitting & out-of-order reassembly for PSBTs, raw TXs, JSON, UTF-8, Binary, and CBOR.
 2. **Pure-Rust ISO/IEC 18004 QR Code Encoder (`qr`)** — Versions `1..=15`, Alphanumeric & Byte modes, ECC `L`/`M`, GF(256) Reed-Solomon, 8-mask penalty scoring, crisp Unicode half-block terminal art, and vector SVG export.

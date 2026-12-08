@@ -72,7 +72,7 @@ mod tests;
 
 // Re-export main types
 pub use bolt11::{Bolt11Invoice, InvoiceBuilder, InvoiceData};
-pub use bolt12::{BlindedPath, Bolt12Offer, OfferAmount, OfferBuilder};
+pub use bolt12::{BlindedHop, BlindedPath, Bolt12Offer, OfferAmount, OfferBuilder};
 pub use channel::ChannelPoint;
 pub use error::LightningError;
 pub use node::NodeIdentity;

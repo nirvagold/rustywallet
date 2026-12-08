@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.nirvagold/rustywallet-mcp",
   "title": "rustywallet Bitcoin MCP Server",
-  "description": "Non-custodial, policy-guarded Bitcoin Model Context Protocol (MCP) server in Rust with 18 tools for address/descriptor/TX/PSBT inspection, unsigned PSBT building, Taproot tweaking, MuSig2/FROST coordination, Lightning BOLT11/12 decoding, and optional Electrum/Mempool queries.",
-  "version": "0.1.1",
+  "description": "Non-custodial, policy-guarded Bitcoin Model Context Protocol (MCP) server in Rust with 18 tools for address/descriptor/TX/PSBT inspection, unsigned PSBT building with a persistent restart-proof 24h spending ledger, Taproot tweaking, MuSig2/FROST coordination, Lightning BOLT11/12 decoding, and optional Electrum/Mempool queries.",
+  "version": "0.1.2",
   "license": "MIT",
   "homepage": "https://github.com/nirvagold/rustywallet/tree/main/crates/rustywallet-mcp",
   "repository": {
@@ -15,7 +15,7 @@
     {
       "registryType": "cargo",
       "identifier": "rustywallet-mcp",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "transport": {
         "type": "stdio"
       },
@@ -42,6 +42,24 @@
           "type": "named",
           "name": "--allow-mainnet",
           "description": "Explicitly enable mainnet spending evaluation (disabled by default)",
+          "is_required": false
+        },
+        {
+          "type": "named",
+          "name": "--state-file",
+          "description": "Path to persistent rolling 24h spend ledger JSON file (env: RUSTYWALLET_MCP_STATE; default: $XDG_STATE_HOME/rustywallet/mcp-ledger.json)",
+          "is_required": false
+        },
+        {
+          "type": "named",
+          "name": "--ephemeral-ledger",
+          "description": "Explicit opt-out to keep the 24h spend ledger in memory only (resets on restart; loudly flagged in server info/resources)",
+          "is_required": false
+        },
+        {
+          "type": "named",
+          "name": "--reset-ledger",
+          "description": "Explicitly reset the persistent 24h spend ledger on startup (required to recover from a corrupt or unreadable ledger file)",
           "is_required": false
         }
       ]

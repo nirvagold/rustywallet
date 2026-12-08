@@ -321,19 +321,15 @@ impl RecoveryScanner {
         scan_path: ScanPath,
         network: Network,
     ) -> Result<String, RecoveryError> {
-        use rustywallet_address::{P2PKHAddress, P2TRAddress, P2WPKHAddress};
+        use rustywallet_address::{P2PKHAddress, P2SHAddress, P2TRAddress, P2WPKHAddress};
 
         let address = match scan_path {
             ScanPath::Bip44 => P2PKHAddress::from_public_key(pubkey, network)
                 .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
                 .to_string(),
-            ScanPath::Bip49 => {
-                // P2SH-P2WPKH: for now return native segwit
-                // TODO: implement proper P2SH-P2WPKH
-                P2WPKHAddress::from_public_key(pubkey, network)
-                    .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
-                    .to_string()
-            }
+            ScanPath::Bip49 => P2SHAddress::from_public_key_p2wpkh(pubkey, network)
+                .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
+                .to_string(),
             ScanPath::Bip84 => P2WPKHAddress::from_public_key(pubkey, network)
                 .map_err(|e| RecoveryError::DerivationError(e.to_string()))?
                 .to_string(),
@@ -403,5 +399,133 @@ mod tests {
         };
 
         assert_eq!(progress.addresses_scanned, 100);
+    }
+
+    struct MockBackend {
+        funded_address: String,
+        balance: u64,
+    }
+
+    #[async_trait::async_trait]
+    impl Backend for MockBackend {
+        async fn get_balance(&self, address: &str) -> Result<AddressBalance, RecoveryError> {
+            if address == self.funded_address {
+                Ok(AddressBalance {
+                    confirmed: self.balance,
+                    unconfirmed: 0,
+                    tx_count: 1,
+                })
+            } else {
+                Ok(AddressBalance::default())
+            }
+        }
+
+        async fn batch_get_balances(
+            &self,
+            addresses: &[String],
+        ) -> Result<Vec<AddressBalance>, RecoveryError> {
+            let mut out = Vec::with_capacity(addresses.len());
+            for addr in addresses {
+                out.push(self.get_balance(addr).await?);
+            }
+            Ok(out)
+        }
+
+        async fn get_utxos(&self, address: &str) -> Result<Vec<FoundUtxo>, RecoveryError> {
+            if address == self.funded_address {
+                Ok(vec![FoundUtxo {
+                    txid: "00".repeat(32),
+                    vout: 0,
+                    amount: self.balance,
+                    address: address.to_string(),
+                    path: String::new(),
+                    height: 800_000,
+                    confirmations: 6,
+                }])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+
+        async fn get_block_height(&self) -> Result<u32, RecoveryError> {
+            Ok(800_005)
+        }
+    }
+
+    #[test]
+    fn test_bip49_official_vectors_derivation() {
+        const MNEMONIC: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+        // Official BIP49 testnet vector: m/49'/1'/0'/0/0 -> 2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2
+        let testnet_config = RecoveryConfig::new()
+            .with_testnet(true)
+            .with_scan_paths(vec![ScanPath::Bip49]);
+        let testnet_scanner = RecoveryScanner::from_mnemonic(
+            MNEMONIC,
+            None,
+            MockBackend {
+                funded_address: String::new(),
+                balance: 0,
+            },
+            testnet_config,
+        )
+        .unwrap();
+        let (addr_test, path_test) = testnet_scanner
+            .derive_address(ScanPath::Bip49, 0, 0, 0, Network::BitcoinTestnet)
+            .unwrap();
+        assert_eq!(path_test, "m/49'/1'/0'/0/0");
+        assert_eq!(addr_test, "2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2");
+
+        // Official BIP49 mainnet vector: m/49'/0'/0'/0/0 -> 37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf
+        let mainnet_config = RecoveryConfig::new()
+            .with_testnet(false)
+            .with_scan_paths(vec![ScanPath::Bip49]);
+        let mainnet_scanner = RecoveryScanner::from_mnemonic(
+            MNEMONIC,
+            None,
+            MockBackend {
+                funded_address: String::new(),
+                balance: 0,
+            },
+            mainnet_config,
+        )
+        .unwrap();
+        let (addr_main, path_main) = mainnet_scanner
+            .derive_address(ScanPath::Bip49, 0, 0, 0, Network::BitcoinMainnet)
+            .unwrap();
+        assert_eq!(path_main, "m/49'/0'/0'/0/0");
+        assert_eq!(addr_main, "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf");
+    }
+
+    #[tokio::test]
+    async fn test_bip49_recovery_scan_finds_p2sh_p2wpkh_funds() {
+        const MNEMONIC: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        const MAINNET_BIP49_ADDR0: &str = "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf";
+
+        let config = RecoveryConfig::new()
+            .with_testnet(false)
+            .with_scan_paths(vec![ScanPath::Bip49])
+            .with_gap_limit(2)
+            .with_account_gap_limit(1)
+            .with_batch_size(2)
+            .with_scan_change(false);
+
+        let scanner = RecoveryScanner::from_mnemonic(
+            MNEMONIC,
+            None,
+            MockBackend {
+                funded_address: MAINNET_BIP49_ADDR0.to_string(),
+                balance: 123_456,
+            },
+            config,
+        )
+        .unwrap();
+
+        let result = scanner.scan().await.unwrap();
+        assert_eq!(result.total_balance, 123_456);
+        assert_eq!(result.addresses.len(), 1);
+        assert_eq!(result.addresses[0].address, MAINNET_BIP49_ADDR0);
+        assert_eq!(result.addresses[0].path, "m/49'/0'/0'/0/0");
+        assert_eq!(result.addresses[0].scan_path, ScanPath::Bip49);
     }
 }

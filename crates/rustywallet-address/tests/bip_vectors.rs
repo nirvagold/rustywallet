@@ -2,7 +2,7 @@
 
 use rustywallet_address::{
     Address, BitcoinAddress, BitcoinAddressType, EthereumAddress, Network, P2PKHAddress,
-    P2TRAddress, P2WPKHAddress,
+    P2SHAddress, P2TRAddress, P2WPKHAddress,
 };
 use rustywallet_keys::private_key::PrivateKey;
 
@@ -39,6 +39,45 @@ fn test_p2pkh_bitcoin_wiki_generator_key_1() {
         p2wpkh_test.to_string(),
         "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
     );
+
+    // Compressed P2SH-P2WPKH mainnet (BIP49): 3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN
+    let p2sh = P2SHAddress::from_public_key_p2wpkh(&pubkey, Network::BitcoinMainnet).unwrap();
+    assert_eq!(p2sh.to_string(), "3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN");
+    assert_eq!(
+        hex::encode(P2SHAddress::p2wpkh_redeem_script(&pubkey)),
+        "0014751e76e8199196d454941c45d1b3a323f1433bd6"
+    );
+    let parsed_p2sh = P2SHAddress::parse("3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN").unwrap();
+    assert_eq!(parsed_p2sh, p2sh);
+    assert_eq!(parsed_p2sh.network(), Network::BitcoinMainnet);
+}
+
+#[test]
+fn test_bip49_official_test_vectors() {
+    // Official BIP49 test vector (testnet m/49'/1'/0'/0/0 from "abandon...about"):
+    // Private key hex: 0xc9bdb49cfbaedca21c4b1f3a7803c34636b1d7dc55a717132443fc3f4c5867e8
+    // Pubkey: 03a1af804ac108a8a51782198c2d034b28bf90c8803f5a53f76276fa69a4eae77f
+    // RedeemScript: 001438971f73930f6c141d977ac4fd4a727c854935b3
+    // ScriptHash: 336caa13e08b96080a32b5d818d59b4ab3b36742
+    // Address: 2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2
+    let k_test =
+        PrivateKey::from_hex("c9bdb49cfbaedca21c4b1f3a7803c34636b1d7dc55a717132443fc3f4c5867e8")
+            .unwrap();
+    let pub_test = k_test.public_key();
+    assert_eq!(
+        hex::encode(P2SHAddress::p2wpkh_redeem_script(&pub_test)),
+        "001438971f73930f6c141d977ac4fd4a727c854935b3"
+    );
+    let addr_test =
+        P2SHAddress::from_public_key_p2wpkh(&pub_test, Network::BitcoinTestnet).unwrap();
+    assert_eq!(addr_test.to_string(), "2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2");
+    assert_eq!(
+        hex::encode(addr_test.script_hash()),
+        "336caa13e08b96080a32b5d818d59b4ab3b36742"
+    );
+    let parsed_test = P2SHAddress::parse("2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2").unwrap();
+    assert_eq!(parsed_test.network(), Network::BitcoinTestnet);
+    assert_eq!(parsed_test.script_hash(), addr_test.script_hash());
 }
 
 #[test]

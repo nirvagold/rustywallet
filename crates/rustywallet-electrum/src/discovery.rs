@@ -279,7 +279,10 @@ impl ServerDiscovery {
         let random = RandomState::new().build_hasher().finish() as usize;
         let index = random % servers.len();
 
-        Ok(servers.into_iter().nth(index).unwrap())
+        servers
+            .into_iter()
+            .nth(index)
+            .ok_or(ElectrumError::NoServersAvailable)
     }
 }
 

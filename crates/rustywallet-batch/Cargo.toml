@@ -2,7 +2,7 @@
 name = "rustywallet-batch"
 description = "High-performance batch key and address generation for cryptocurrency wallets"
 readme = "README.md"
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

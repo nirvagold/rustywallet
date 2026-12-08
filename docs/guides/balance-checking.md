@@ -4,8 +4,8 @@
 
 | Crate | Protocol | Rate Limits | Highlights |
 | --- | --- | --- | --- |
-| `rustywallet-electrum` | Electrum JSON-RPC over TLS | None (direct server) | `rustls` + `webpki-roots`, TLS 1.2/1.3 cert pinning, connection pool, batching, Silent Payment scanner |
-| `rustywallet-mempool` | Mempool.space REST + WS | Public API limits | Fee estimates, UTXOs, tx/block info, Lightning & mining stats, **Mainnet / Testnet / Testnet4 / Signet** |
+| `rustywallet-electrum` | Electrum JSON-RPC over TLS | Server-dependent | `rustls` + `webpki-roots`, TLS 1.2/1.3 cert pinning, connection pool, batching, demultiplexed push subscriptions, BIP352 Silent Payment scanner (w/ `BlockTxSource`) |
+| `rustywallet-mempool` | Mempool.space REST + `rustls` WS | Public API limits | Fee estimates, UTXOs, tx/block info, real-time WS feeds, Lightning & mining stats, **Mainnet / Testnet / Testnet4 / Signet** |
 | `rustywallet-checker` | Multi-provider API + Electrum | Provider-dependent | Simple one-call BTC & ETH balance helpers |
 
 ---
@@ -81,11 +81,13 @@ let height = client.get_block_height().await?;
 println!("Tip height: {}", height);
 ```
 
-To broadcast a signed transaction hex: `let txid = client.broadcast(&raw_tx_hex).await?;`.
+To broadcast a signed transaction hex: `let txid = client.broadcast(&raw_tx_hex).await?;`. For real-time `blockchain.headers.subscribe` and `blockchain.scripthash.subscribe` push notifications with optional auto-reconnect, use `SubscriptionClient` / `AddressWatcher`.
 
 ---
 
 ## 2. Mempool.space Client (`rustywallet-mempool`)
+
+`rustywallet-mempool` provides both a REST client (`MempoolClient`) and a real async `rustls` WebSocket client (`MempoolWsClient` over `tokio-tungstenite` + `webpki-roots`) across Mainnet, Testnet, Testnet4, and Signet:
 
 ```rust
 use rustywallet_mempool::MempoolClient;

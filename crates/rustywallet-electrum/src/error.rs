@@ -74,6 +74,14 @@ pub enum ElectrumError {
     /// Subscription error
     #[error("Subscription error: {0}")]
     SubscriptionError(String),
+
+    /// Operation is unsupported by the current protocol or configuration
+    #[error("Unsupported operation: {0}")]
+    Unsupported(String),
+
+    /// Maximum number of concurrent in-flight requests exceeded
+    #[error("Too many in-flight requests (limit: {0})")]
+    TooManyInFlight(usize),
 }
 
 /// Result type alias for Electrum operations.

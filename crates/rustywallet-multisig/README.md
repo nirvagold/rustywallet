@@ -17,7 +17,7 @@ Bitcoin multi-signature wallet utilities with Shamir Secret Sharing, MuSig2, and
 
 ```toml
 [dependencies]
-rustywallet-multisig = "0.3"
+rustywallet-multisig = "0.4"
 ```
 
 ## Quick Start

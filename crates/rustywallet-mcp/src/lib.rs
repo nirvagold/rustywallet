@@ -38,6 +38,7 @@
 #![warn(missing_docs)]
 
 pub mod error;
+pub mod ledger;
 pub mod policy;
 pub mod protocol;
 pub mod resources;
@@ -47,9 +48,14 @@ pub mod transport;
 pub mod tx_codec;
 
 pub use error::McpError;
+pub use ledger::{
+    default_ledger_path, resolve_ledger_path_from_env, LedgerConfig, LedgerMode,
+    DEFAULT_LOCK_TIMEOUT, DEFAULT_STALE_LOCK_AFTER, ENV_STATE_FILE, EPHEMERAL_LEDGER_WARNING,
+    LEDGER_SCHEMA_VERSION, MAX_LEDGER_ENTRIES, MAX_LEDGER_FILE_BYTES,
+};
 pub use policy::{
-    PolicyDecision, PolicyEngine, PolicyEvaluationReport, ProposedOutput, ProposedSpend,
-    SpendRecord, SpendingPolicy, ROLLING_WINDOW_SECS,
+    LedgerSnapshot, PolicyDecision, PolicyEngine, PolicyEvaluationReport, ProposedOutput,
+    ProposedSpend, SpendRecord, SpendingPolicy, ROLLING_WINDOW_SECS,
 };
 pub use protocol::{
     ContentBlock, Implementation, InitializeParams, InitializeResult, JsonRpcError, JsonRpcRequest,
@@ -63,7 +69,7 @@ pub use resources::{
     get_prompt, list_prompts, list_resources, read_resource, RESOURCE_URI_CAPABILITIES,
     RESOURCE_URI_POLICY,
 };
-pub use server::{run_stdio, McpServer};
+pub use server::{run_stdio, run_stdio_with_ledger, McpServer};
 pub use tools::{call_tool, list_tools};
 pub use transport::{
     read_message, write_response, InboundFrame, TransportError, TransportFraming, MAX_MESSAGE_BYTES,
@@ -78,7 +84,8 @@ pub use tx_codec::{
 /// Convenient re-exports for embedding `rustywallet-mcp`.
 pub mod prelude {
     pub use crate::{
-        run_stdio, BitcoinNetworkKind, McpError, McpServer, PolicyDecision, PolicyEngine,
-        ProposedOutput, ProposedSpend, SpendingPolicy,
+        run_stdio, run_stdio_with_ledger, BitcoinNetworkKind, LedgerConfig, LedgerMode,
+        LedgerSnapshot, McpError, McpServer, PolicyDecision, PolicyEngine, ProposedOutput,
+        ProposedSpend, SpendingPolicy,
     };
 }

@@ -66,10 +66,12 @@ pub fn sign_p2sh_multisig(
 ///
 /// Expects `partial.signature` to be DER-encoded with a trailing 1-byte sighash flag.
 pub fn verify_partial_signature(sighash: &[u8; 32], partial: &PartialSignature) -> bool {
-    if partial.signature.len() < 2 {
+    let Some((_, der)) = partial.signature.split_last() else {
+        return false;
+    };
+    if der.is_empty() {
         return false;
     }
-    let der = &partial.signature[..partial.signature.len() - 1];
     verify_der_ecdsa(sighash, &partial.pubkey, der)
 }
 
@@ -131,13 +133,24 @@ pub fn try_compute_p2sh_sighash(
         return Ok(one);
     }
 
-    let mut preimage = Vec::with_capacity(tx_bytes.len() + redeem_script.len() + 16);
+    let mut preimage = Vec::with_capacity(
+        tx_bytes
+            .len()
+            .saturating_add(redeem_script.len())
+            .saturating_add(16),
+    );
     preimage.extend_from_slice(&parsed.version);
 
     // Serialize inputs
     if anyone_can_pay {
         encode_varint(&mut preimage, 1);
-        let inp = &parsed.inputs[input_index];
+        let inp = parsed.inputs.get(input_index).ok_or_else(|| {
+            MultisigError::SigningFailed(format!(
+                "Input index {} out of bounds (tx has {} inputs)",
+                input_index,
+                parsed.inputs.len()
+            ))
+        })?;
         preimage.extend_from_slice(&inp.prev_txid);
         preimage.extend_from_slice(&inp.prev_vout);
         encode_varint(&mut preimage, redeem_script.len() as u64);
@@ -167,8 +180,11 @@ pub fn try_compute_p2sh_sighash(
     if base_type == sighash_type::NONE {
         encode_varint(&mut preimage, 0);
     } else if base_type == sighash_type::SINGLE {
-        encode_varint(&mut preimage, (input_index + 1) as u64);
-        for (i, out) in parsed.outputs.iter().enumerate().take(input_index + 1) {
+        let out_count = input_index
+            .checked_add(1)
+            .ok_or_else(|| MultisigError::SigningFailed("Input index overflow".to_string()))?;
+        encode_varint(&mut preimage, out_count as u64);
+        for (i, out) in parsed.outputs.iter().enumerate().take(out_count) {
             if i < input_index {
                 preimage.extend_from_slice(&u64::MAX.to_le_bytes());
                 encode_varint(&mut preimage, 0);
@@ -206,7 +222,12 @@ pub fn compute_p2sh_sighash(tx_bytes: &[u8], input_index: usize, redeem_script: 
     }
 
     // Fallback for non-transaction byte payloads passed to the infallible wrapper
-    let mut data = Vec::with_capacity(tx_bytes.len() + redeem_script.len() + 8);
+    let mut data = Vec::with_capacity(
+        tx_bytes
+            .len()
+            .saturating_add(redeem_script.len())
+            .saturating_add(8),
+    );
     data.extend_from_slice(tx_bytes);
     data.extend_from_slice(&(input_index as u32).to_le_bytes());
     data.extend_from_slice(redeem_script);
@@ -250,18 +271,22 @@ fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64> {
     match first {
         0..=0xfc => Ok(first as u64),
         0xfd => {
-            let b = read_bytes(data, pos, 2)?;
-            Ok(u16::from_le_bytes([b[0], b[1]]) as u64)
+            let b: [u8; 2] = read_bytes(data, pos, 2)?
+                .try_into()
+                .map_err(|_| MultisigError::SigningFailed("Invalid varint u16".to_string()))?;
+            Ok(u16::from_le_bytes(b) as u64)
         }
         0xfe => {
-            let b = read_bytes(data, pos, 4)?;
-            Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64)
+            let b: [u8; 4] = read_bytes(data, pos, 4)?
+                .try_into()
+                .map_err(|_| MultisigError::SigningFailed("Invalid varint u32".to_string()))?;
+            Ok(u32::from_le_bytes(b) as u64)
         }
         0xff => {
-            let b = read_bytes(data, pos, 8)?;
-            Ok(u64::from_le_bytes([
-                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-            ]))
+            let b: [u8; 8] = read_bytes(data, pos, 8)?
+                .try_into()
+                .map_err(|_| MultisigError::SigningFailed("Invalid varint u64".to_string()))?;
+            Ok(u64::from_le_bytes(b))
         }
     }
 }
@@ -273,9 +298,12 @@ fn parse_raw_tx(data: &[u8]) -> Result<ParsedTx> {
         .map_err(|_| MultisigError::SigningFailed("Invalid tx version".to_string()))?;
 
     // Detect BIP144 witness marker + flag
-    let has_witness = data.get(pos) == Some(&0x00) && data.get(pos + 1) == Some(&0x01);
+    let has_witness = data.get(pos) == Some(&0x00)
+        && pos.checked_add(1).and_then(|next| data.get(next)) == Some(&0x01);
     if has_witness {
-        pos += 2;
+        pos = pos.checked_add(2).ok_or_else(|| {
+            MultisigError::SigningFailed("Transaction offset overflow".to_string())
+        })?;
     }
 
     let in_count = usize::try_from(read_varint(data, &mut pos)?)
@@ -305,17 +333,10 @@ fn parse_raw_tx(data: &[u8]) -> Result<ParsedTx> {
         .map_err(|_| MultisigError::SigningFailed("Output count overflow".to_string()))?;
     let mut outputs = Vec::with_capacity(out_count.min(1024));
     for _ in 0..out_count {
-        let val_bytes = read_bytes(data, &mut pos, 8)?;
-        let value = u64::from_le_bytes([
-            val_bytes[0],
-            val_bytes[1],
-            val_bytes[2],
-            val_bytes[3],
-            val_bytes[4],
-            val_bytes[5],
-            val_bytes[6],
-            val_bytes[7],
-        ]);
+        let val_bytes: [u8; 8] = read_bytes(data, &mut pos, 8)?
+            .try_into()
+            .map_err(|_| MultisigError::SigningFailed("Invalid output value".to_string()))?;
+        let value = u64::from_le_bytes(val_bytes);
         let spk_len = usize::try_from(read_varint(data, &mut pos)?).map_err(|_| {
             MultisigError::SigningFailed("scriptPubKey length overflow".to_string())
         })?;
@@ -485,5 +506,25 @@ mod tests {
         // Try to sign with a key not in the multisig
         let result = sign_p2sh_multisig(&sighash, &wrong_key, &wallet);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_verify_partial_sig_and_sighash_malformed_inputs_no_panic() {
+        let key1 = PrivateKey::random();
+        let pk = make_pubkey_from_privkey(&key1);
+
+        for sig in [vec![], vec![0x01], vec![0x30, 0x01]] {
+            let partial = PartialSignature {
+                pubkey: pk,
+                signature: sig,
+                key_index: 0,
+            };
+            assert!(!verify_partial_signature(&[0xaa; 32], &partial));
+        }
+
+        // Truncated witness header (version + 0x00 without flag)
+        assert!(try_compute_p2sh_sighash(&[1, 0, 0, 0, 0], 0, &[], sighash_type::ALL).is_err());
+        // Overflow-prone input_index
+        assert!(try_compute_p2sh_sighash(&[], usize::MAX, &[], sighash_type::SINGLE).is_err());
     }
 }

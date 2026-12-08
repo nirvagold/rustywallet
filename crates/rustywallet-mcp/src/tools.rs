@@ -5,6 +5,7 @@
 //! Private keys are strictly refused and never exposed in tool outputs.
 
 use crate::error::McpError;
+use crate::ledger::{LedgerMode, EPHEMERAL_LEDGER_WARNING};
 use crate::policy::{PolicyDecision, PolicyEngine, ProposedOutput, ProposedSpend};
 use crate::protocol::{ToolCallResult, ToolDefinition};
 use crate::tx_codec::{
@@ -1243,9 +1244,10 @@ fn tool_psbt_inspect(
         })
         .collect();
 
+    let snapshot = policy_engine.ledger_snapshot()?;
     let policy_preview = policy_engine.evaluate_psbt(&psbt, network_hint).ok();
 
-    Ok(ToolCallResult::ok_json(&json!({
+    let mut payload = json!({
         "version": psbt.version(),
         "is_v2": psbt.is_v2(),
         "is_finalized": psbt.is_finalized(),
@@ -1260,7 +1262,16 @@ fn tool_psbt_inspect(
         "outputs": outputs,
         "unsigned_tx": decoded_tx,
         "policy_preview": policy_preview,
-    })))
+        "ledger_mode": snapshot.ledger_mode,
+        "ledger_path": snapshot.ledger_path,
+        "spent_last_24h_sats": snapshot.spent_last_24h_sats,
+        "remaining_daily_budget_sats": snapshot.remaining_daily_budget_sats,
+    });
+    if snapshot.ledger_mode == LedgerMode::Ephemeral {
+        payload["ephemeral_warning"] = json!(EPHEMERAL_LEDGER_WARNING);
+    }
+
+    Ok(ToolCallResult::ok_json(&payload))
 }
 
 // ---------------------------------------------------------------------------
@@ -1545,7 +1556,7 @@ fn tool_psbt_build_unsigned(
 
     let effective_fee_rate = actual_fee_sats as f64 / estimated_vsize.max(1) as f64;
 
-    // Enforce active non-custodial spending policy BEFORE emitting any PSBT!
+    // Fast pre-check against the active policy (and live disk ledger) before constructing the PSBT.
     let proposed = ProposedSpend {
         network,
         outputs: policy_outputs,
@@ -1553,20 +1564,28 @@ fn tool_psbt_build_unsigned(
         fee_rate_sat_vb: None,
         vsize: Some(estimated_vsize),
     };
-    let decision = policy_engine.evaluate_spend(&proposed);
+    let pre_decision = policy_engine.try_evaluate_spend(&proposed)?;
 
-    if let PolicyDecision::Denied { ref reason } = decision {
-        return Ok(ToolCallResult::err_json(&json!({
+    if let PolicyDecision::Denied { ref reason } = pre_decision {
+        let snapshot = policy_engine.ledger_snapshot()?;
+        let mut payload = json!({
             "allowed": false,
-            "policy_decision": decision,
+            "policy_decision": pre_decision,
             "reason": reason,
             "network": network.to_string(),
             "total_recipient_sats": total_recipient_sats,
             "fee_sats": actual_fee_sats,
             "estimated_vsize": estimated_vsize,
             "effective_fee_rate_sat_vb": effective_fee_rate,
-            "remaining_daily_budget_sats": policy_engine.remaining_daily_budget(),
-        })));
+            "spent_last_24h_sats": snapshot.spent_last_24h_sats,
+            "remaining_daily_budget_sats": snapshot.remaining_daily_budget_sats,
+            "ledger_mode": snapshot.ledger_mode,
+            "ledger_path": snapshot.ledger_path,
+        });
+        if snapshot.ledger_mode == LedgerMode::Ephemeral {
+            payload["ephemeral_warning"] = json!(EPHEMERAL_LEDGER_WARNING);
+        }
+        return Ok(ToolCallResult::err_json(&payload));
     }
 
     // Construct unsigned transaction (BIP174 requires non-witness legacy serialization with empty scriptSigs)
@@ -1592,17 +1611,35 @@ fn tool_psbt_build_unsigned(
             .map_err(|e| McpError::Internal(format!("Failed to attach witness_utxo: {}", e)))?;
     }
 
-    let human_approval_required = decision.requires_human_approval();
-    if decision.is_allowed() {
-        policy_engine.record_spend_at(
-            total_recipient_sats,
-            PolicyEngine::now_unix(),
-            Some(unsigned_txid.clone()),
-        );
+    // Atomically lock, re-read disk ledger, re-check budget, and reserve spend for every emitted
+    // PSBT (both Allowed and RequiresHumanApproval) before returning the PSBT to the caller.
+    let decision =
+        policy_engine.evaluate_and_record_spend(&proposed, Some(unsigned_txid.clone()))?;
+
+    if let PolicyDecision::Denied { ref reason } = decision {
+        let mut payload = json!({
+            "allowed": false,
+            "policy_decision": decision,
+            "reason": reason,
+            "network": network.to_string(),
+            "total_recipient_sats": total_recipient_sats,
+            "fee_sats": actual_fee_sats,
+            "estimated_vsize": estimated_vsize,
+            "effective_fee_rate_sat_vb": effective_fee_rate,
+            "spent_last_24h_sats": policy_engine.spent_last_24h(),
+            "remaining_daily_budget_sats": policy_engine.remaining_daily_budget(),
+            "ledger_mode": policy_engine.ledger_mode(),
+            "ledger_path": policy_engine.ledger_path().map(|p| p.display().to_string()),
+        });
+        if policy_engine.is_ephemeral() {
+            payload["ephemeral_warning"] = json!(EPHEMERAL_LEDGER_WARNING);
+        }
+        return Ok(ToolCallResult::err_json(&payload));
     }
 
-    Ok(ToolCallResult::ok_json(&json!({
-        "allowed": !decision.is_denied(),
+    let human_approval_required = decision.requires_human_approval();
+    let mut payload = json!({
+        "allowed": true,
         "human_approval_required": human_approval_required,
         "policy_decision": decision,
         "network": network.to_string(),
@@ -1613,18 +1650,27 @@ fn tool_psbt_build_unsigned(
         "output_count": psbt.output_count(),
         "total_input_sats": total_input_sats,
         "total_recipient_sats": total_recipient_sats,
+        "budget_reserved_sats": total_recipient_sats,
         "change_sats": change_sats,
         "fee_sats": actual_fee_sats,
         "estimated_vsize": estimated_vsize,
         "effective_fee_rate_sat_vb": effective_fee_rate,
         "rbf_enabled": rbf,
+        "spent_last_24h_sats": policy_engine.spent_last_24h(),
         "remaining_daily_budget_sats": policy_engine.remaining_daily_budget(),
+        "ledger_mode": policy_engine.ledger_mode(),
+        "ledger_path": policy_engine.ledger_path().map(|p| p.display().to_string()),
         "note": if human_approval_required {
-            "Unsigned PSBT prepared for human review. Present to operator for verification and hardware-wallet signing."
+            "Unsigned PSBT prepared for human review (budget reserved conservatively upon emission). Present to operator for verification and hardware-wallet signing."
         } else {
-            "Unsigned PSBT created. Export to a hardware wallet or external signer to sign."
+            "Unsigned PSBT created (budget reserved in 24h ledger). Export to a hardware wallet or external signer to sign."
         }
-    })))
+    });
+    if policy_engine.is_ephemeral() {
+        payload["ephemeral_warning"] = json!(EPHEMERAL_LEDGER_WARNING);
+    }
+
+    Ok(ToolCallResult::ok_json(&payload))
 }
 
 // ---------------------------------------------------------------------------
@@ -1951,8 +1997,24 @@ fn tool_policy_check(
     if let Some(psbt_str) = opt_str(args, "psbt")? {
         let psbt = parse_psbt(psbt_str)?;
         let report = policy_engine.evaluate_psbt(&psbt, network_hint)?;
-        let val = serde_json::to_value(&report)
+        let mut val = serde_json::to_value(&report)
             .map_err(|e| McpError::Internal(format!("Serialize failed: {}", e)))?;
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert(
+                "ledger_mode".to_string(),
+                json!(policy_engine.ledger_mode()),
+            );
+            obj.insert(
+                "ledger_path".to_string(),
+                json!(policy_engine.ledger_path().map(|p| p.display().to_string())),
+            );
+            if policy_engine.is_ephemeral() {
+                obj.insert(
+                    "ephemeral_warning".to_string(),
+                    json!(EPHEMERAL_LEDGER_WARNING),
+                );
+            }
+        }
         return Ok(ToolCallResult::ok_json(&val));
     }
 
@@ -2025,10 +2087,11 @@ fn tool_policy_check(
         vsize,
     };
 
-    let decision = policy_engine.evaluate_spend(&proposed);
+    let snapshot = policy_engine.ledger_snapshot()?;
+    let decision = policy_engine.try_evaluate_spend(&proposed)?;
     let total_spend_sats = proposed.total_external_spend_sats().unwrap_or(u64::MAX);
 
-    Ok(ToolCallResult::ok_json(&json!({
+    let mut payload = json!({
         "dry_run": true,
         "decision": decision,
         "network": network.to_string(),
@@ -2036,10 +2099,17 @@ fn tool_policy_check(
         "fee_sats": fee_sats,
         "vsize": vsize,
         "effective_fee_rate_sat_vb": proposed.effective_fee_rate_sat_vb(),
-        "spent_last_24h_sats": policy_engine.spent_last_24h(),
-        "remaining_daily_budget_sats": policy_engine.remaining_daily_budget(),
+        "spent_last_24h_sats": snapshot.spent_last_24h_sats,
+        "remaining_daily_budget_sats": snapshot.remaining_daily_budget_sats,
+        "ledger_mode": snapshot.ledger_mode,
+        "ledger_path": snapshot.ledger_path,
         "outputs": outputs,
-    })))
+    });
+    if snapshot.ledger_mode == LedgerMode::Ephemeral {
+        payload["ephemeral_warning"] = json!(EPHEMERAL_LEDGER_WARNING);
+    }
+
+    Ok(ToolCallResult::ok_json(&payload))
 }
 
 // ---------------------------------------------------------------------------

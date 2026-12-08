@@ -14,6 +14,7 @@
 //! 8. `regtest_psbt_v0_and_v2_roundtrip_spend`
 //! 9. `regtest_rbf_fee_bump_replacement`
 //! 10. `regtest_cpfp_package_mined`
+//! 11. `regtest_psbt_p2tr_social_recovery_2of3_checksigadd_absent_signer`
 //!
 //! Each regtest test connects via `BITCOIND_RPC_URL` or spawns an isolated `bitcoind -regtest`
 //! if available on `PATH`. If neither is present locally, the test prints a clear skip notice
@@ -62,7 +63,7 @@ use rustywallet_taproot::{
     compute_taproot_key_path_sighash, ControlBlock, Network as TapNetwork, TapLeaf, TapTreeBuilder,
     TaprootOutput, TaprootSighashType, XOnlyPublicKey,
 };
-use rustywallet_tx::fee::estimate_vsize;
+use rustywallet_tx::fee::{estimate_vsize_typed, InputType, OutputType};
 use rustywallet_tx::rbf::sequence as rbf_sequence;
 use rustywallet_tx::script::{build_p2pkh_script, build_p2wpkh_script, hash160};
 use rustywallet_tx::taproot::{sign_p2tr_key_path, sign_p2tr_script_path};
@@ -75,6 +76,7 @@ const FUND_AMOUNT_SATS: u64 = 100_000;
 const DEFAULT_FEE_SATS: u64 = 1_000;
 const P2SH_MULTISIG_FEE_SATS: u64 = 2_000;
 const SCRIPT_PATH_FEE_SATS: u64 = 1_500;
+const SOCIAL_RECOVERY_CSV_BLOCKS: u32 = 6;
 
 fn regtest_address_from_script(script_pubkey: &[u8]) -> String {
     BtcAddress::from_script(
@@ -106,6 +108,45 @@ fn build_single_key_tapscript(xonly: &[u8; 32]) -> Vec<u8> {
     let mut script = Vec::with_capacity(34);
     script.push(0x20); // PUSHBYTES_32
     script.extend_from_slice(xonly);
+    script.push(0xac); // OP_CHECKSIG
+    script
+}
+
+/// Exact `rustywallet-airgap` `VaultPolicy::SocialRecovery` 2-of-3 Tapscript shape:
+/// `<csv_blocks> OP_CHECKSEQUENCEVERIFY OP_DROP <g0> OP_CHECKSIG <g1> OP_CHECKSIGADD <g2> OP_CHECKSIGADD OP_2 OP_NUMEQUAL`
+fn build_social_recovery_2of3_checksigadd_script(
+    csv_blocks: u32,
+    g0: &[u8; 32],
+    g1: &[u8; 32],
+    g2: &[u8; 32],
+) -> Vec<u8> {
+    assert!((1..=16).contains(&csv_blocks));
+    let mut script = Vec::with_capacity(110);
+    script.push(0x50 + csv_blocks as u8); // OP_1..OP_16 minimal CScriptNum
+    script.push(0xb2); // OP_CHECKSEQUENCEVERIFY
+    script.push(0x75); // OP_DROP
+    script.push(0x20);
+    script.extend_from_slice(g0);
+    script.push(0xac); // OP_CHECKSIG
+    script.push(0x20);
+    script.extend_from_slice(g1);
+    script.push(0xba); // OP_CHECKSIGADD
+    script.push(0x20);
+    script.extend_from_slice(g2);
+    script.push(0xba); // OP_CHECKSIGADD
+    script.push(0x52); // OP_2
+    script.push(0x9c); // OP_NUMEQUAL
+    script
+}
+
+/// 2-of-2 `OP_CHECKSIGVERIFY` + `OP_CHECKSIG` Tapscript (unsatisfiable when `g1` is absent).
+fn build_2of2_checksigverify_script(g0: &[u8; 32], g1: &[u8; 32]) -> Vec<u8> {
+    let mut script = Vec::with_capacity(68);
+    script.push(0x20);
+    script.extend_from_slice(g0);
+    script.push(0xad); // OP_CHECKSIGVERIFY
+    script.push(0x20);
+    script.extend_from_slice(g1);
     script.push(0xac); // OP_CHECKSIG
     script
 }
@@ -623,6 +664,60 @@ fn build_psbt_v2_taproot_spend(
     psbt.extract_tx().expect("PSBT v2 extract_tx")
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_psbt_social_recovery_2of3_checksigadd_spend(
+    g0: &PrivateKey,
+    g2: &PrivateKey,
+    recovery_script: &[u8],
+    cb_recovery: &[u8],
+    alt_2of2_script: &[u8],
+    cb_alt: &[u8],
+    wire_txid: [u8; 32],
+    vout: u32,
+    value: u64,
+    p2tr_spk: Vec<u8>,
+    sink_spk: Vec<u8>,
+) -> Vec<u8> {
+    let mut base_psbt = Psbt::new_v2(1, 1);
+    base_psbt.global.fallback_locktime = Some(0);
+    base_psbt.inputs[0].previous_txid = Some(wire_txid);
+    base_psbt.inputs[0].output_index = Some(vout);
+    base_psbt.inputs[0].sequence = Some(SOCIAL_RECOVERY_CSV_BLOCKS);
+    base_psbt.inputs[0].witness_utxo = Some(PsbtTxOut::new(value, p2tr_spk));
+
+    // Attach BOTH leaves: alt 2-of-2 (unsatisfiable without g1) and 2-of-3 SocialRecovery leaf
+    let mut recovery_and_ver = recovery_script.to_vec();
+    recovery_and_ver.push(0xc0);
+    base_psbt.inputs[0]
+        .tap_leaf_scripts
+        .insert(cb_recovery.to_vec(), recovery_and_ver);
+
+    let mut alt_and_ver = alt_2of2_script.to_vec();
+    alt_and_ver.push(0xc0);
+    base_psbt.inputs[0]
+        .tap_leaf_scripts
+        .insert(cb_alt.to_vec(), alt_and_ver);
+
+    base_psbt.outputs[0].amount = Some(value - SCRIPT_PATH_FEE_SATS);
+    base_psbt.outputs[0].script = Some(sink_spk);
+
+    // Airgap workflow: g0 and g2 sign independent copies; g1 is ABSENT.
+    // Note: g0 signs BOTH leaves (g0 appears in alt 2-of-2 too), while g2 signs only recovery.
+    let mut psbt_g0 = Psbt::from_bytes(&base_psbt.to_bytes()).expect("PSBT v2 roundtrip g0");
+    let mut psbt_g2 = Psbt::from_bytes(&base_psbt.to_bytes()).expect("PSBT v2 roundtrip g2");
+
+    assert_eq!(psbt_g0.sign(g0).expect("guardian 0 sign"), 1);
+    assert_eq!(psbt_g2.sign(g2).expect("guardian 2 sign"), 1);
+
+    let mut combined = Psbt::combine(&[psbt_g0, psbt_g2]).expect("combine guardian PSBTs");
+    combined
+        .finalize()
+        .expect("finalize 2-of-3 OP_CHECKSIGADD leaf with absent g1");
+    combined
+        .extract_tx()
+        .expect("extract finalized SocialRecovery tx")
+}
+
 fn build_rbf_pair(
     privkey: &PrivateKey,
     wire_txid: [u8; 32],
@@ -683,7 +778,8 @@ fn build_cpfp_pair(
     parent_wire_txid.reverse();
 
     let target_rate = 25u64;
-    let est_child_vsize = estimate_vsize(0, 1, 1);
+    let sink_out_type = OutputType::from_script_pubkey(&sink_spk).unwrap_or(OutputType::P2pkh);
+    let est_child_vsize = estimate_vsize_typed(&[InputType::P2wpkh], &[sink_out_type]);
     let expected_child_fee =
         required_child_fee(parent_vsize, parent_fee, est_child_vsize, target_rate);
 
@@ -1360,6 +1456,121 @@ async fn regtest_cpfp_package_mined() {
     harness.shutdown().await.expect("clean shutdown");
 }
 
+#[tokio::test]
+async fn regtest_psbt_p2tr_social_recovery_2of3_checksigadd_absent_signer() {
+    let Some(harness) = RegtestHarness::connect_or_spawn(
+        "regtest_psbt_p2tr_social_recovery_2of3_checksigadd_absent_signer",
+    )
+    .await
+    .expect("regtest harness initialization") else {
+        return;
+    };
+
+    let owner = PrivateKey::random();
+    let g0 = PrivateKey::random();
+    let g1 = PrivateKey::random();
+    let g2 = PrivateKey::random();
+
+    let owner_x = XOnlyPublicKey::from_bytes(xonly_from_privkey(&owner)).unwrap();
+    let g0_x = xonly_from_privkey(&g0);
+    let g1_x = xonly_from_privkey(&g1);
+    let g2_x = xonly_from_privkey(&g2);
+
+    let recovery_script = build_social_recovery_2of3_checksigadd_script(
+        SOCIAL_RECOVERY_CSV_BLOCKS,
+        &g0_x,
+        &g1_x,
+        &g2_x,
+    );
+    let alt_2of2_script = build_2of2_checksigverify_script(&g0_x, &g1_x);
+
+    let tree = TapTreeBuilder::new()
+        .add_leaf(1, recovery_script.clone())
+        .add_leaf(1, alt_2of2_script.clone())
+        .build()
+        .expect("build SocialRecovery 2-leaf MAST");
+    let tap_out = TaprootOutput::with_script_tree(owner_x, &tree).expect("TaprootOutput");
+    let cb_recovery = ControlBlock::for_leaf(
+        &tree,
+        &TapLeaf::new(recovery_script.clone()),
+        owner_x,
+        tap_out.parity,
+    )
+    .expect("ControlBlock for recovery leaf")
+    .serialize();
+    let cb_alt = ControlBlock::for_leaf(
+        &tree,
+        &TapLeaf::new(alt_2of2_script.clone()),
+        owner_x,
+        tap_out.parity,
+    )
+    .expect("ControlBlock for alt 2-of-2 leaf")
+    .serialize();
+
+    let regtest_addr = tap_out
+        .address(TapNetwork::Regtest)
+        .expect("regtest SocialRecovery P2TR address");
+    let spk = tap_out.script_pubkey();
+
+    // 1. Fund the SocialRecovery vault address (1 confirmation).
+    let funded = harness
+        .fund_address(&regtest_addr, &spk, FUND_AMOUNT_SATS)
+        .await
+        .expect("fund SocialRecovery P2TR address");
+    let (_sink_addr, sink_spk) = harness.new_sink_address().await.expect("sink address");
+
+    // 2. Build, airgap-sign (g0 + g2; g1 ABSENT), combine, and finalize via rustywallet-psbt.
+    let raw_tx = build_psbt_social_recovery_2of3_checksigadd_spend(
+        &g0,
+        &g2,
+        &recovery_script,
+        &cb_recovery,
+        &alt_2of2_script,
+        &cb_alt,
+        funded.wire_txid,
+        funded.vout,
+        funded.value,
+        spk,
+        sink_spk,
+    );
+    let tx_hex = hex::encode(&raw_tx);
+    let btc_tx = BtcTx::consensus_decode(&mut raw_tx.as_slice()).expect("decode finalized tx");
+    assert_eq!(btc_tx.input[0].witness.len(), 5);
+    assert!(
+        btc_tx.input[0].witness[1].is_empty(),
+        "absent guardian g1 slot MUST be an empty witness item"
+    );
+
+    // 3. Before CSV matures (only 1 conf < 6 blocks), bitcoind MUST reject for BIP68 relative locktime.
+    let early = harness
+        .wallet()
+        .testmempoolaccept(&[&tx_hex])
+        .await
+        .expect("early testmempoolaccept");
+    assert!(
+        !early[0].allowed,
+        "CSV-locked SocialRecovery tx must be rejected before {} blocks mature",
+        SOCIAL_RECOVERY_CSV_BLOCKS
+    );
+
+    // 4. Mine SOCIAL_RECOVERY_CSV_BLOCKS blocks so BIP68/BIP112 CSV matures, then broadcast & confirm!
+    harness
+        .mine_blocks(u64::from(SOCIAL_RECOVERY_CSV_BLOCKS))
+        .await
+        .expect("mine CSV maturity blocks");
+
+    assert_mempool_accept_broadcast_and_confirm(
+        &harness,
+        &tx_hex,
+        &btc_tx.compute_txid().to_string(),
+        &funded.txid_hex,
+        funded.vout,
+    )
+    .await;
+
+    harness.shutdown().await.expect("clean shutdown");
+}
+
 // ===========================================================================
 // OFFLINE BITCOIN 0.32 CRYPTOGRAPHIC CROSS-VALIDATION OF ALL 10 SCHEMES
 // (ALWAYS runs — proves consensus validity locally even without bitcoind!)
@@ -1892,4 +2103,143 @@ fn verify_single_taproot_key_path_tx(
         &btc_tweaked.to_x_only_public_key(),
     )
     .expect("bitcoin 0.32 must verify Taproot key-path Schnorr signature");
+}
+
+#[test]
+fn offline_psbt_social_recovery_2of3_checksigadd_absent_signer_verified_by_bitcoin_032() {
+    let secp = BtcSecp256k1::new();
+    let owner = PrivateKey::from_bytes([0xb0; 32]).unwrap();
+    let g0 = PrivateKey::from_bytes([0xb1; 32]).unwrap();
+    let g1 = PrivateKey::from_bytes([0xb2; 32]).unwrap();
+    let g2 = PrivateKey::from_bytes([0xb3; 32]).unwrap();
+    let sink_key = PrivateKey::from_bytes([0xb9; 32]).unwrap();
+    let sink_spk = build_p2wpkh_script(&hash160(&sink_key.public_key().to_compressed()));
+
+    let owner_bytes = xonly_from_privkey(&owner);
+    let owner_x = XOnlyPublicKey::from_bytes(owner_bytes).unwrap();
+    let g0_x = xonly_from_privkey(&g0);
+    let g1_x = xonly_from_privkey(&g1);
+    let g2_x = xonly_from_privkey(&g2);
+
+    let recovery_script = build_social_recovery_2of3_checksigadd_script(
+        SOCIAL_RECOVERY_CSV_BLOCKS,
+        &g0_x,
+        &g1_x,
+        &g2_x,
+    );
+    let alt_2of2_script = build_2of2_checksigverify_script(&g0_x, &g1_x);
+
+    let tree = TapTreeBuilder::new()
+        .add_leaf(1, recovery_script.clone())
+        .add_leaf(1, alt_2of2_script.clone())
+        .build()
+        .unwrap();
+    let tap_out = TaprootOutput::with_script_tree(owner_x, &tree).unwrap();
+    let cb_recovery = ControlBlock::for_leaf(
+        &tree,
+        &TapLeaf::new(recovery_script.clone()),
+        owner_x,
+        tap_out.parity,
+    )
+    .unwrap()
+    .serialize();
+    let cb_alt = ControlBlock::for_leaf(
+        &tree,
+        &TapLeaf::new(alt_2of2_script.clone()),
+        owner_x,
+        tap_out.parity,
+    )
+    .unwrap()
+    .serialize();
+    let spk = tap_out.script_pubkey();
+
+    // Cross-check MAST output key & control block byte-for-byte against bitcoin 0.32
+    let btc_internal = UntweakedPublicKey::from_slice(&owner_bytes).unwrap();
+    let btc_spend_info = TaprootBuilder::new()
+        .add_leaf(1, ScriptBuf::from_bytes(recovery_script.clone()))
+        .unwrap()
+        .add_leaf(1, ScriptBuf::from_bytes(alt_2of2_script.clone()))
+        .unwrap()
+        .finalize(&secp, btc_internal)
+        .unwrap();
+    assert_eq!(
+        btc_spend_info
+            .output_key()
+            .to_x_only_public_key()
+            .serialize(),
+        tap_out.output_key.serialize()
+    );
+    let btc_cb = btc_spend_info
+        .control_block(&(
+            ScriptBuf::from_bytes(recovery_script.clone()),
+            BtcLeafVersion::TapScript,
+        ))
+        .unwrap();
+    assert_eq!(cb_recovery, btc_cb.serialize());
+
+    let raw_tx = build_psbt_social_recovery_2of3_checksigadd_spend(
+        &g0,
+        &g2,
+        &recovery_script,
+        &cb_recovery,
+        &alt_2of2_script,
+        &cb_alt,
+        [0x55u8; 32],
+        0,
+        FUND_AMOUNT_SATS,
+        spk.clone(),
+        sink_spk,
+    );
+
+    let btc_tx = BtcTx::consensus_decode(&mut raw_tx.as_slice()).unwrap();
+    let mut reencoded = Vec::new();
+    btc_tx.consensus_encode(&mut reencoded).unwrap();
+    assert_eq!(raw_tx, reencoded);
+    assert_eq!(btc_tx.version.0, 2);
+    assert_eq!(
+        btc_tx.input[0].sequence.to_consensus_u32(),
+        SOCIAL_RECOVERY_CSV_BLOCKS
+    );
+
+    // Witness MUST be [sig_g2, [], sig_g0, recovery_script, cb_recovery]
+    assert_eq!(btc_tx.input[0].witness.len(), 5);
+    assert_eq!(btc_tx.input[0].witness[0].len(), 64);
+    assert!(btc_tx.input[0].witness[1].is_empty());
+    assert_eq!(btc_tx.input[0].witness[2].len(), 64);
+    assert_eq!(&btc_tx.input[0].witness[3], recovery_script.as_slice());
+    assert_eq!(&btc_tx.input[0].witness[4], cb_recovery.as_slice());
+
+    let prevouts = vec![BtcTxOut {
+        value: Amount::from_sat(FUND_AMOUNT_SATS),
+        script_pubkey: ScriptBuf::from_bytes(spk),
+    }];
+    let btc_leaf_hash = BtcTapLeafHash::from_script(
+        &ScriptBuf::from_bytes(recovery_script),
+        BtcLeafVersion::TapScript,
+    );
+    let mut cache = SighashCache::new(&btc_tx);
+    let sh = cache
+        .taproot_script_spend_signature_hash(
+            0,
+            &Prevouts::All(&prevouts),
+            btc_leaf_hash,
+            TapSighashType::Default,
+        )
+        .unwrap();
+    let msg = BtcMessage::from_digest(*sh.as_byte_array());
+
+    let sig_g2 = btc_schnorr::Signature::from_slice(&btc_tx.input[0].witness[0]).unwrap();
+    let sig_g0 = btc_schnorr::Signature::from_slice(&btc_tx.input[0].witness[2]).unwrap();
+    secp.verify_schnorr(
+        &sig_g2,
+        &msg,
+        &UntweakedPublicKey::from_slice(&g2_x).unwrap(),
+    )
+    .expect("bitcoin 0.32 must verify g2 Schnorr sig on 2-of-3 OP_CHECKSIGADD leaf");
+    secp.verify_schnorr(
+        &sig_g0,
+        &msg,
+        &UntweakedPublicKey::from_slice(&g0_x).unwrap(),
+    )
+    .expect("bitcoin 0.32 must verify g0 Schnorr sig on 2-of-3 OP_CHECKSIGADD leaf");
 }

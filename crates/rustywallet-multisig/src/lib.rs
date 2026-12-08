@@ -149,7 +149,9 @@ pub use error::{MultisigError, Result};
 pub use frost::{FrostMultisig, FrostParticipant, FrostPsbtBuilder, FrostSigningRound};
 pub use musig::{musig_to_p2tr_address, musig_to_p2tr_address_untweaked, MuSigKeyAgg};
 pub use psbt::{MultisigPsbtBuilder, PsbtPartialSig};
-pub use script::{build_multisig_script, parse_multisig_script};
+pub use script::{
+    build_multisig_script, number_to_opcode, parse_multisig_script, try_build_multisig_script,
+};
 pub use shamir::{combine_shares, split_secret, ShamirShare};
 pub use signer::{
     compute_p2sh_sighash, sign_p2sh_multisig, sign_p2wsh_multisig, try_compute_p2sh_sighash,

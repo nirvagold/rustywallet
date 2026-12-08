@@ -22,7 +22,7 @@ pub fn find_best_denomination(amount: u64, min_change: u64) -> Option<u64> {
     DENOMINATIONS
         .iter()
         .rev()
-        .find(|&&d| d <= amount && (amount - d) >= min_change || amount == d)
+        .find(|&&d| amount.checked_sub(d).is_some_and(|rem| rem >= min_change) || amount == d)
         .copied()
 }
 
@@ -32,7 +32,11 @@ pub fn split_into_denominations(amount: u64, min_change: u64) -> Vec<u64> {
     let mut result = Vec::new();
 
     for &denom in DENOMINATIONS.iter().rev() {
-        while remaining >= denom + min_change || remaining == denom {
+        while denom
+            .checked_add(min_change)
+            .is_some_and(|min_req| remaining >= min_req)
+            || remaining == denom
+        {
             result.push(denom);
             remaining -= denom;
         }
@@ -91,7 +95,10 @@ impl OutputMixer {
             hasher.update(seed);
             hasher.update(i.to_le_bytes());
             let hash = hasher.finalize();
-            let j = i + (u64::from_le_bytes(hash[0..8].try_into().unwrap()) as usize % (n - i));
+            let rand_u64 = u64::from_le_bytes([
+                hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7],
+            ]);
+            let j = i + (rand_u64 as usize % (n - i));
             self.outputs.swap(i, j);
         }
 
@@ -177,7 +184,10 @@ pub fn analyze_privacy(outputs: &[OutputDef]) -> PrivacyAnalysis {
         let base_score = (equal_ratio * 80.0) as u8;
         let bonus = if max_equal >= 2 { 20 } else { 0 };
         let penalty = if has_change { 10 } else { 0 };
-        (base_score + bonus).saturating_sub(penalty).min(100)
+        base_score
+            .saturating_add(bonus)
+            .saturating_sub(penalty)
+            .min(100)
     };
 
     PrivacyAnalysis {

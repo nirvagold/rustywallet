@@ -167,9 +167,12 @@ rustywallet policy htlc --receiver <RECV> --refund <REFUND> --payment-hash <SHA2
 ### Non-Custodial AI Agent MCP Server (`mcp`, enabled by default `mcp` feature)
 
 ```bash
-# Launch the watch-only, policy-guarded Bitcoin MCP stdio server for Claude Code / Cursor / Antigravity
+# Launch the watch-only, policy-guarded Bitcoin MCP stdio server (persistent rolling 24h ledger by default)
 rustywallet mcp --max-tx-sats 100000 --daily-limit-sats 500000
 rustywallet mcp --policy ./spending-policy.json
+rustywallet mcp --state-file ./mcp-ledger.json --daily-limit-sats 500000
+rustywallet mcp --reset-ledger
+rustywallet mcp --ephemeral-ledger
 ```
 
 ### Live Blockchain Queries (`electrum` & `mempool`, enabled by default `network` feature)

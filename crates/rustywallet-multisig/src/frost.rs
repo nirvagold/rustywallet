@@ -82,13 +82,13 @@ impl FrostMultisig {
         if threshold == 0 {
             return Err(MultisigError::InvalidThreshold {
                 m: 0,
-                n: num_participants as u8,
+                n: u8::try_from(num_participants).unwrap_or(u8::MAX),
             });
         }
         if threshold > num_participants {
             return Err(MultisigError::InvalidThreshold {
-                m: threshold as u8,
-                n: num_participants as u8,
+                m: u8::try_from(threshold).unwrap_or(u8::MAX),
+                n: u8::try_from(num_participants).unwrap_or(u8::MAX),
             });
         }
 
@@ -174,8 +174,12 @@ impl FrostMultisig {
 
 fn encode_bech32m_p2tr(xonly: &[u8; 32], network: crate::address::Network) -> Result<String> {
     let hrp = match network {
-        crate::address::Network::Mainnet => bech32::Hrp::parse("bc").unwrap(),
-        crate::address::Network::Testnet => bech32::Hrp::parse("tb").unwrap(),
+        crate::address::Network::Mainnet => {
+            bech32::Hrp::parse("bc").map_err(|e| MultisigError::AddressFailed(e.to_string()))?
+        }
+        crate::address::Network::Testnet => {
+            bech32::Hrp::parse("tb").map_err(|e| MultisigError::AddressFailed(e.to_string()))?
+        }
     };
     bech32::segwit::encode(hrp, bech32::segwit::VERSION_1, xonly)
         .map_err(|e| MultisigError::AddressFailed(e.to_string()))
@@ -634,13 +638,13 @@ impl FrostPsbtBuilder {
     /// * `input_index` - The input index
     /// * `message` - The 32-byte message hash (sighash)
     pub fn set_message(&mut self, input_index: usize, message: [u8; 32]) -> Result<()> {
-        if input_index >= self.input_count {
-            return Err(MultisigError::InvalidSignature {
+        let slot = self.input_messages.get_mut(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
                 index: input_index,
                 reason: "Input index out of bounds".to_string(),
-            });
-        }
-        self.input_messages[input_index] = Some(message);
+            }
+        })?;
+        *slot = Some(message);
         Ok(())
     }
 
@@ -657,25 +661,22 @@ impl FrostPsbtBuilder {
         identifier: Identifier,
         commitments: SigningCommitments,
     ) -> Result<()> {
-        if input_index >= self.input_count {
-            return Err(MultisigError::InvalidSignature {
+        let input_commitments = self.input_commitments.get_mut(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
                 index: input_index,
                 reason: "Input index out of bounds".to_string(),
-            });
-        }
+            }
+        })?;
 
         // Check for duplicate
-        if self.input_commitments[input_index]
-            .iter()
-            .any(|c| c.identifier == identifier)
-        {
+        if input_commitments.iter().any(|c| c.identifier == identifier) {
             return Err(MultisigError::InvalidSignature {
                 index: input_index,
                 reason: format!("Duplicate commitment from {}", identifier),
             });
         }
 
-        self.input_commitments[input_index].push(CommitmentShare::new(identifier, commitments));
+        input_commitments.push(CommitmentShare::new(identifier, commitments));
         Ok(())
     }
 
@@ -705,15 +706,22 @@ impl FrostPsbtBuilder {
         input_index: usize,
         signature_share: SignatureShare,
     ) -> Result<()> {
-        if input_index >= self.input_count {
-            return Err(MultisigError::InvalidSignature {
+        let input_commitments = self.input_commitments.get(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
                 index: input_index,
                 reason: "Input index out of bounds".to_string(),
-            });
-        }
+            }
+        })?;
+        let input_sigs = self
+            .input_partial_sigs
+            .get_mut(input_index)
+            .ok_or_else(|| MultisigError::InvalidSignature {
+                index: input_index,
+                reason: "Input index out of bounds".to_string(),
+            })?;
 
         // Check for duplicate
-        if self.input_partial_sigs[input_index]
+        if input_sigs
             .iter()
             .any(|s| s.identifier == signature_share.identifier)
         {
@@ -724,7 +732,7 @@ impl FrostPsbtBuilder {
         }
 
         // Verify participant has a commitment
-        if !self.input_commitments[input_index]
+        if !input_commitments
             .iter()
             .any(|c| c.identifier == signature_share.identifier)
         {
@@ -734,7 +742,7 @@ impl FrostPsbtBuilder {
             });
         }
 
-        self.input_partial_sigs[input_index].push(signature_share);
+        input_sigs.push(signature_share);
         Ok(())
     }
 
@@ -769,12 +777,24 @@ impl FrostPsbtBuilder {
     ///
     /// The aggregated Schnorr signature for the input.
     pub fn finalize_input(&self, input_index: usize) -> Result<Signature> {
-        if input_index >= self.input_count {
-            return Err(MultisigError::InvalidSignature {
+        let message_slot = self.input_messages.get(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
                 index: input_index,
                 reason: "Input index out of bounds".to_string(),
-            });
-        }
+            }
+        })?;
+        let input_commitments = self.input_commitments.get(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
+                index: input_index,
+                reason: "Input index out of bounds".to_string(),
+            }
+        })?;
+        let input_sigs = self.input_partial_sigs.get(input_index).ok_or_else(|| {
+            MultisigError::InvalidSignature {
+                index: input_index,
+                reason: "Input index out of bounds".to_string(),
+            }
+        })?;
 
         if !self.input_is_complete(input_index) {
             return Err(MultisigError::NotEnoughSignatures {
@@ -783,12 +803,12 @@ impl FrostPsbtBuilder {
             });
         }
 
-        let message = self.input_messages[input_index]
+        let message = message_slot
             .ok_or_else(|| MultisigError::SigningFailed("No message set for input".to_string()))?;
 
         aggregate(
-            &self.input_commitments[input_index],
-            &self.input_partial_sigs[input_index],
+            input_commitments,
+            input_sigs,
             self.frost_multisig.public_key_package(),
             &message,
         )
@@ -934,5 +954,33 @@ mod psbt_tests {
 
         assert_eq!(sig0.to_bytes().len(), 64);
         assert_eq!(sig1.to_bytes().len(), 64);
+    }
+
+    #[test]
+    fn test_frost_invalid_thresholds_and_oob_builder_no_panic() {
+        let (_, public_key_package) = run_dkg(2, 3);
+        let group_pk = public_key_package.group_public_key().clone();
+
+        // threshold = 0
+        assert!(matches!(
+            FrostMultisig::new(0, 3, group_pk.clone(), public_key_package.clone()),
+            Err(MultisigError::InvalidThreshold { m: 0, n: 3 })
+        ));
+        // threshold > num_participants, with > 255 clamped to u8::MAX instead of wrapping to 0
+        assert!(matches!(
+            FrostMultisig::new(256, 3, group_pk.clone(), public_key_package.clone()),
+            Err(MultisigError::InvalidThreshold { m: 255, n: 3 })
+        ));
+        assert!(matches!(
+            FrostMultisig::new(0, 300, group_pk, public_key_package.clone()),
+            Err(MultisigError::InvalidThreshold { m: 0, n: 255 })
+        ));
+
+        let frost_multisig = FrostMultisig::from_dkg(public_key_package);
+        let mut builder = FrostPsbtBuilder::new(frost_multisig, 1);
+        assert!(builder.set_message(5, [0u8; 32]).is_err());
+        assert!(builder.finalize_input(5).is_err());
+        assert!(!builder.input_is_complete(5));
+        assert!(!builder.has_enough_commitments(5));
     }
 }

@@ -1,19 +1,20 @@
-//! Demo for rustywallet-electrum crate v0.2
+//! Demo for rustywallet-electrum crate v0.5
 //!
-//! Tests connection to Electrum server, balance checking, and new v0.2 features.
+//! Tests connection to an Electrum server, balance checking, batching,
+//! and real-time header push subscriptions.
 
 use rustywallet_electrum::{
     batch::BatchRequest,
     discovery::ServerDiscovery,
     pinning::{CertFingerprint, CertPinStore},
     pool::PoolConfig,
-    ClientConfig, ElectrumClient,
+    ClientConfig, ElectrumClient, SubscriptionClient, SubscriptionEvent,
 };
 use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("=== rustywallet-electrum v0.2 Demo ===\n");
+    println!("=== rustywallet-electrum v0.5 Demo ===\n");
 
     // ========== 1. Server Discovery ==========
     println!("1. Server Discovery...");
@@ -37,6 +38,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
 
     let mut client = None;
+    let mut connected_config = None;
     for (server, port, use_tls, skip_verify) in servers_to_try {
         println!("   Trying {}:{}...", server, port);
 
@@ -51,10 +53,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             config = config.with_skip_tls_verify();
         }
 
-        match ElectrumClient::with_config(config).await {
+        match ElectrumClient::with_config(config.clone()).await {
             Ok(c) => {
                 println!("   ✓ Connected to {}!\n", server);
                 client = Some(c);
+                connected_config = Some(config);
                 break;
             }
             Err(e) => {
@@ -64,6 +67,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let client = client.ok_or("Failed to connect to any server")?;
+    let connected_config = connected_config.ok_or("Missing connected config")?;
 
     // ========== 3. Server Info ==========
     println!("3. Getting server info...");
@@ -209,19 +213,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!();
 
-    // ========== 11. Subscription API Demo ==========
-    println!("11. Subscription API (demo)...");
-    println!("   Available: SubscriptionClient, AddressWatcher");
-    println!("   Events: AddressStatus, BlockHeader, ConnectionStatus");
-    println!("   Methods: subscribe_address(), subscribe_headers(), subscribe()\n");
+    // ========== 11. Live Real-Time Headers Subscription ==========
+    println!("11. Live Real-Time Headers Subscription...");
+    match SubscriptionClient::new(connected_config).await {
+        Ok(sub_client) => {
+            let mut rx = sub_client.subscribe();
+            match sub_client.subscribe_headers().await {
+                Ok(tip) => {
+                    println!(
+                        "   ✓ Subscribed to block headers! Tip height: {} (header {} bytes)",
+                        tip.height,
+                        tip.hex.len() / 2
+                    );
+                    println!("   Listening up to 5s for a push notification...");
+                    match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+                        Ok(Ok(SubscriptionEvent::BlockHeader(h))) => {
+                            println!("   ✓ Received live BlockHeader push: height {}", h.height);
+                        }
+                        Ok(Ok(other)) => {
+                            println!("   Received event: {:?}", other);
+                        }
+                        Ok(Err(e)) => {
+                            println!("   Channel closed/lagged: {}", e);
+                        }
+                        Err(_) => {
+                            println!(
+                                "   (No new block mined during 5s window; subscription active)"
+                            );
+                        }
+                    }
+                }
+                Err(e) => println!("   ⚠ Header subscribe failed: {}", e),
+            }
+            sub_client.stop().await;
+        }
+        Err(e) => println!("   ⚠ SubscriptionClient connect failed: {}", e),
+    }
+    println!();
 
     println!("=== Demo Complete! ===");
-    println!("\nv0.2 Features demonstrated:");
-    println!("  ✓ Server Discovery (DNS seeds)");
+    println!("\nv0.5 Features demonstrated:");
+    println!("  ✓ Server Discovery");
     println!("  ✓ Certificate Pinning API");
     println!("  ✓ Batch Request Builder");
     println!("  ✓ Connection Pool Config");
-    println!("  ✓ Subscription API");
+    println!("  ✓ Real-Time Headers Subscription (demultiplexed)");
 
     Ok(())
 }

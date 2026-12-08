@@ -6,6 +6,7 @@
 //! from public keys, supporting multiple address formats:
 //!
 //! - **Bitcoin Legacy (P2PKH)** - Addresses starting with `1` (mainnet) or `m`/`n` (testnet)
+//! - **Bitcoin Nested SegWit (P2SH / P2SH-P2WPKH)** - Addresses starting with `3` (mainnet) or `2` (testnet)
 //! - **Bitcoin SegWit (P2WPKH)** - Addresses starting with `bc1q` (mainnet) or `tb1q` (testnet)
 //! - **Bitcoin Taproot (P2TR)** - Addresses starting with `bc1p` (mainnet) or `tb1p` (testnet)
 //! - **Ethereum** - Addresses starting with `0x` with EIP-55 checksum support
@@ -81,7 +82,9 @@ pub mod silent_payments;
 
 // Re-export main types at crate root
 pub use address::{Address, AddressFormat};
-pub use bitcoin::{BitcoinAddress, BitcoinAddressType, P2PKHAddress, P2TRAddress, P2WPKHAddress};
+pub use bitcoin::{
+    BitcoinAddress, BitcoinAddressType, P2PKHAddress, P2SHAddress, P2TRAddress, P2WPKHAddress,
+};
 pub use error::AddressError;
 pub use ethereum::EthereumAddress;
 pub use network::Network;

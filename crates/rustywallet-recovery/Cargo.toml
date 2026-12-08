@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-recovery"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 rust-version.workspace = true
 authors = ["rustywallet contributors"]
@@ -15,10 +15,10 @@ readme = "README.md"
 
 [dependencies]
 rustywallet-keys = { path = "../rustywallet-keys", version = "0.2" }
-rustywallet-address = { path = "../rustywallet-address", version = "0.4" }
-rustywallet-hd = { path = "../rustywallet-hd", version = "0.4" }
+rustywallet-address = { path = "../rustywallet-address", version = "0.4.2" }
+rustywallet-hd = { path = "../rustywallet-hd", version = "0.5" }
 rustywallet-mnemonic = { path = "../rustywallet-mnemonic", version = "0.3" }
-rustywallet-electrum = { path = "../rustywallet-electrum", version = "0.4" }
+rustywallet-electrum = { path = "../rustywallet-electrum", version = "0.5" }
 rustywallet-descriptor = { path = "../rustywallet-descriptor", version = "0.3" }
 thiserror = "2"
 serde = { version = "1.0", features = ["derive"] }

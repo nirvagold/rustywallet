@@ -2,7 +2,7 @@
 
 `rustywallet` ships three dedicated privacy crates plus Electrum Silent Payment scanning:
 - **`rustywallet-silent`** — Spec-compliant **BIP352 Silent Payments** (address generation, sending, scanning, scan-key-bound labels, label-0 change).
-- **`rustywallet-coinjoin`** — **CoinJoin** builders/sessions with independent `OsRng` input/output shuffling and **BIP78 PayJoin** with anti-theft conservation checks.
+- **`rustywallet-coinjoin`** — Local **CoinJoin** session/PSBT builders with independent `OsRng` input/output shuffling and **BIP78 PayJoin** PSBT logic with anti-theft conservation checks (no built-in network transport).
 - **`rustywallet-bloom`** — High-throughput **Bloom**, **64B Blocked Bloom**, and **Counting Bloom** filters.
 
 ---
@@ -53,17 +53,28 @@ let donation_label = Label::from_scan_key(&scan_key.to_bytes(), 1)?;
 let _ = (labels, donation_label);
 ```
 
-### Scanning Blocks Over Electrum (`rustywallet-electrum`)
+### Scanning Transactions & Blocks Over Electrum (`rustywallet-electrum`)
+
+`SilentPaymentScanner` fetches prevout transactions via `blockchain.transaction.get` to enforce exact BIP352 v0 input rules (verified against all 31 official BIP352 receiving vectors). Because standard Electrum 1.4 has no RPC to enumerate all txids in a block, `scan_block`/`scan_blocks` require configuring a `BlockTxSource` (`StaticBlockTxSource` or `--features esplora` `EsploraBlockTxSource`) and return `Err(ElectrumError::Unsupported(_))` if none is configured:
 
 ```rust
 use rustywallet_electrum::{
     ElectrumClient, SilentPaymentLabel, SilentPaymentScanKey, SilentPaymentScanner,
+    StaticBlockTxSource,
 };
 
 let client = ElectrumClient::new("electrum.blockstream.info").await?;
 let scan_key = SilentPaymentScanKey::new(scan_privkey_bytes, spend_privkey_bytes)?;
 let mut scanner = SilentPaymentScanner::new(client, scan_key);
 scanner.add_label(SilentPaymentLabel::new(1));
+
+// Scan a single known txid directly via Electrum:
+// let tx_payments = scanner.scan_transaction("<txid>").await?;
+
+// Or configure a BlockTxSource (or EsploraBlockTxSource with `--features esplora`) for block scans:
+let mut source = StaticBlockTxSource::new();
+source.insert_block(block_hash, vec![txid]);
+scanner.set_block_tx_source(std::sync::Arc::new(source));
 
 let payments = scanner.scan_blocks(850_000, 850_010).await?;
 for p in payments {
@@ -74,6 +85,8 @@ for p in payments {
 ---
 
 ## 2. CoinJoin & BIP78 PayJoin (`rustywallet-coinjoin`)
+
+> **Note:** `rustywallet-coinjoin` implements local session state (with cryptographic BIP143 P2WPKH / BIP341 P2TR witness verification and `OsRng`-salted constant-time commitments), PSBT construction, and BIP78 PayJoin anti-theft verification only. Callers supply their own network transport (e.g., HTTP/Tor/Nostr) for coordinator rounds and BIP78 PayJoin exchanges.
 
 ### PSBT-Based CoinJoin
 

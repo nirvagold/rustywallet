@@ -13,7 +13,7 @@
 //! ```
 
 pub use crate::bolt11::{Bolt11Invoice, InvoiceBuilder, InvoiceData, Network};
-pub use crate::bolt12::{BlindedPath, Bolt12Offer, OfferAmount, OfferBuilder};
+pub use crate::bolt12::{BlindedHop, BlindedPath, Bolt12Offer, OfferAmount, OfferBuilder};
 pub use crate::channel::{ChannelPoint, ShortChannelId};
 pub use crate::error::LightningError;
 pub use crate::node::{NodeId, NodeIdentity};

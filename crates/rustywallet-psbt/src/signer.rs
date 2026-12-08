@@ -194,11 +194,9 @@ impl Psbt {
                 self.collect_taproot_sighash_inputs()?;
 
             for (_control_block, script_and_ver) in leaf_entries {
-                if script_and_ver.is_empty() {
+                let Some((&leaf_version_byte, script)) = script_and_ver.split_last() else {
                     continue;
-                }
-                let leaf_version_byte = *script_and_ver.last().unwrap();
-                let script = &script_and_ver[..script_and_ver.len() - 1];
+                };
 
                 // Check if this script references our x-only pubkey
                 if !script.windows(32).any(|w| w == xonly_bytes) {

@@ -1,6 +1,6 @@
 # Choosing the Right Crate
 
-`rustywallet` is split into **28 modular crates** so you only compile the layers your project needs. You can depend on individual crates directly or enable matching feature flags on the [`rustywallet`](../../crates/rustywallet) umbrella crate.
+`rustywallet` is split into **29 modular crates** so you only compile the layers your project needs. You can depend on individual crates directly or enable matching feature flags on the [`rustywallet`](../../crates/rustywallet) umbrella crate.
 
 ## Use-Case Matrix
 
@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | Build a complete HD wallet with minimal code | `rustywallet` (`Wallet` facade) | `core` *(default)* |
 | Manage private/public keys & WIF | `rustywallet-keys` | `keys` |
-| Generate/validate BTC (P2PKH/P2WPKH/P2TR/SP) & ETH addresses | `rustywallet-address` | `address` |
+| Generate/validate BTC (P2PKH/P2SH/P2WPKH/P2TR/SP) & ETH addresses | `rustywallet-address` | `address` |
 | Generate/parse BIP39 mnemonics (5 languages) | `rustywallet-mnemonic` | `mnemonic` |
-| Derive BIP32/44/49/84/86, BIP85, or SLIP39 | `rustywallet-hd` | `hd` |
+| Derive BIP32/44/49/84/86, BIP85, or spec-compliant SLIP-0039 | `rustywallet-hd` | `hd` |
 | Sign/verify messages (BIP-137, EIP-191, BIP340 Schnorr) | `rustywallet-signer` | `signer` |
 | Parse/derive BIP380–386 output descriptors | `rustywallet-descriptor` | `descriptor` |
 | Build/sign transactions (BnB, RBF, CPFP, batching) | `rustywallet-tx` | `tx` |
@@ -20,7 +20,7 @@
 | Run T-of-N FROST DKG & threshold Schnorr signing | `rustywallet-frost` | `frost` |
 | Build M-of-N multisig, Shamir splits, or run `CoordinatorSession` | `rustywallet-multisig` | `multisig` |
 | Send/receive/scan BIP352 Silent Payments | `rustywallet-silent` (+ `rustywallet-electrum`) | `silent` |
-| Build CoinJoin or BIP78 PayJoin transactions | `rustywallet-coinjoin` | `coinjoin` |
+| Build local CoinJoin or BIP78 PayJoin PSBTs (no network transport) | `rustywallet-coinjoin` | `coinjoin` |
 | Parse/sign BOLT11 invoices & BOLT12 offers | `rustywallet-lightning` | `lightning` |
 | Query Electrum servers with TLS pinning & connection pooling | `rustywallet-electrum` | `electrum` |
 | Query Mempool.space REST/WS API (incl. Testnet4) | `rustywallet-mempool` | `mempool` |
@@ -33,7 +33,8 @@
 | Fast set membership (64B cache-line Blocked or Counting Bloom) | `rustywallet-bloom` | `bloom` |
 | Split/join Coldcard BBQr QRs, render Unicode/SVG QRs, manage BIP-329 labels, encrypted local vaults, or compile Taproot vault policies | `rustywallet-airgap` | `airgap` |
 | Expose watch-only Bitcoin tools & policy-guarded unsigned PSBT construction to AI agents (Claude Code, Cursor, Antigravity) | `rustywallet-mcp` | `mcp` |
-| Run everything from the terminal (21 commands, `--json`, stdin, completions) | `rustywallet-cli` | *(binary)* |
+| Run everything from the terminal (22 commands + 5-tab `tui`, `--json`, stdin, completions) | `rustywallet-cli` | *(binary)* |
+| Run client-side offline Bitcoin tools in the browser (`wasm32`) | `rustywallet-wasm` | *(wasm32)* |
 
 ## Crate Layering Graph
 
@@ -60,7 +61,7 @@ flowchart TD
 
 ```toml
 [dependencies]
-rustywallet = { version = "0.3", features = ["descriptor"] }
+rustywallet = { version = "0.4", features = ["descriptor"] }
 ```
 
 ### Transaction & PSBT Signer (with Taproot)
@@ -101,7 +102,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 ```toml
 [dependencies]
-rustywallet-electrum = "0.4"
-rustywallet-mempool = "0.3"
+rustywallet-electrum = "0.5"
+rustywallet-mempool = "0.4"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```

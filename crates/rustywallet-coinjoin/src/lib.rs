@@ -1,13 +1,25 @@
 //! # rustywallet-coinjoin
 //!
-//! CoinJoin and PayJoin (BIP78) utilities for rustywallet.
+//! Offline CoinJoin and PayJoin (BIP78) transaction utilities for rustywallet.
 //!
-//! This crate provides tools for building privacy-enhancing Bitcoin transactions:
+//! This crate provides local tools for building and verifying privacy-enhancing Bitcoin transactions:
 //!
-//! - **PayJoin (BIP78)**: Receiver contributes inputs to break common-input-ownership heuristic
-//! - **CoinJoin**: Multiple users combine transactions with equal outputs
+//! - **PayJoin (BIP78)**: Local PSBT/proposal construction and anti-theft verification
+//! - **CoinJoin**: Multiple users combine transactions with equal outputs and shuffled ordering
 //! - **Output Mixing**: Shuffle and equalize outputs for privacy
-//! - **Coordinator-less Protocol**: P2P CoinJoin without central coordinator
+//! - **Coordinator-less Session State Machine**: Local session coordination with BIP143 (P2WPKH)
+//!   and BIP341 (P2TR key-path) signature verification, witness attachment, and salted commitments
+//!
+//! ## Scope & Limitations
+//!
+//! **No network transport is included in this crate.** Specifically:
+//!
+//! - No BIP78 HTTP/HTTPS endpoint client or server is provided.
+//! - No Tor/onion routing, P2P peer discovery, or coordinator message-passing network layer is provided.
+//! - No Chaumian blind-signature coordinator protocol (such as WabiSabi or ZeroLink) is implemented.
+//!
+//! Applications must provide their own transport layer (e.g. HTTP over Tor, Nostr, or a custom
+//! coordinator channel) to exchange PSBTs, commitments, and verified witnesses between participants.
 //!
 //! ## Quick Start
 //!
@@ -101,7 +113,11 @@ pub mod psbt_payjoin;
 pub mod types;
 
 pub use builder::{CoinJoinBuilder, CoinJoinTransaction};
-pub use coordinator::{CoinJoinSession, JoinResponse, SessionAnnouncement, SessionState};
+pub use coordinator::{
+    compute_commitment, compute_commitment_with_salt, decode_witness_stack, encode_witness_stack,
+    verify_commitment, CoinJoinSession, JoinResponse, ParticipantCommitment, SessionAnnouncement,
+    SessionState,
+};
 pub use error::{CoinJoinError, Result};
 pub use mixer::{analyze_privacy, find_best_denomination, OutputMixer, PrivacyAnalysis};
 pub use payjoin::{PayJoinProposal, PayJoinReceiver, PayJoinRequest, PayJoinSender};
@@ -172,18 +188,34 @@ mod tests {
 
     #[test]
     fn test_session_workflow() {
+        use bitcoin::hashes::{hash160, Hash};
+        use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
+
+        let secp = Secp256k1::new();
         let mut session = CoinJoinSession::new(50_000);
+
+        // Alice uses P2WPKH, Bob uses P2TR key-path
+        let alice_sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
+        let alice_pk = alice_sk.public_key(&secp).serialize();
+        let alice_h160 = hash160::Hash::hash(&alice_pk);
+        let mut alice_spk = vec![0x00, 0x14];
+        alice_spk.extend_from_slice(alice_h160.as_byte_array());
+
+        let bob_kp = Keypair::from_seckey_slice(&secp, &[0x22; 32]).unwrap();
+        let (bob_xonly, _) = bob_kp.x_only_public_key();
+        let mut bob_spk = vec![0x51, 0x20];
+        bob_spk.extend_from_slice(&bob_xonly.serialize());
 
         // Join participants
         let alice = Participant::new(
             "alice",
-            vec![InputRef::from_outpoint([1u8; 32], 0, 100_000)],
-            vec![0x00, 0x14, 0x01],
+            vec![InputRef::new([1u8; 32], 0, 100_000, alice_spk.clone())],
+            alice_spk,
         );
         let bob = Participant::new(
             "bob",
-            vec![InputRef::from_outpoint([2u8; 32], 0, 100_000)],
-            vec![0x00, 0x14, 0x02],
+            vec![InputRef::new([2u8; 32], 0, 100_000, bob_spk.clone())],
+            bob_spk,
         );
 
         session.join(alice).unwrap();
@@ -194,11 +226,43 @@ mod tests {
         let tx = session.build_transaction().unwrap();
         assert_eq!(tx.participant_count, 2);
 
-        // Sign
-        session.submit_signature("alice", vec![1, 2, 3]).unwrap();
-        session.submit_signature("bob", vec![4, 5, 6]).unwrap();
+        // Garbage signatures are rejected
+        assert!(session.submit_signature("alice", vec![1, 2, 3]).is_err());
+        assert!(!session.is_complete());
+
+        // Alice signs her P2WPKH input (BIP143 SIGHASH_ALL)
+        let alice_idx = session.participant_input_indices("alice").unwrap()[0];
+        let alice_digest = session
+            .transaction()
+            .unwrap()
+            .p2wpkh_sighash(alice_idx, 0x01)
+            .unwrap();
+        let mut alice_sig = secp
+            .sign_ecdsa(&Message::from_digest(alice_digest), &alice_sk)
+            .serialize_der()
+            .to_vec();
+        alice_sig.push(0x01);
+        session
+            .submit_p2wpkh_signature("alice", alice_idx, alice_sig, alice_pk)
+            .unwrap();
+        assert!(!session.is_complete());
+
+        // Bob signs his P2TR input (BIP341 SIGHASH_DEFAULT)
+        let bob_idx = session.participant_input_indices("bob").unwrap()[0];
+        let bob_digest = session
+            .transaction()
+            .unwrap()
+            .p2tr_key_path_sighash(bob_idx, 0x00)
+            .unwrap();
+        let bob_sig = secp
+            .sign_schnorr_no_aux_rand(&Message::from_digest(bob_digest), &bob_kp)
+            .as_ref()
+            .to_vec();
+        session.submit_signature("bob", bob_sig).unwrap();
 
         assert!(session.is_complete());
+        let signed_tx = session.extract_signed_tx().unwrap();
+        assert!(!signed_tx.is_empty());
     }
 
     #[test]

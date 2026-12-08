@@ -11,4 +11,7 @@ pub use crate::network::Network;
 pub use crate::path::{
     ChildNumber, DerivationPath, DerivationPathBuilder, HARDENED_BIT, MAX_CHILD_INDEX,
 };
-pub use crate::slip39::{GroupConfig, Slip39, Slip39MultiGroup, Slip39Share};
+pub use crate::slip39::{
+    combine_mnemonics, generate_mnemonics, EncryptedMasterSecret, GroupConfig, Slip39,
+    Slip39MultiGroup, Slip39Share,
+};

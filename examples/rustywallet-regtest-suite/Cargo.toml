@@ -18,10 +18,10 @@ tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "time", "pro
 
 [dev-dependencies]
 rustywallet-address = { path = "../../crates/rustywallet-address", version = "0.4" }
-rustywallet-coinjoin = { path = "../../crates/rustywallet-coinjoin", version = "0.3" }
+rustywallet-coinjoin = { path = "../../crates/rustywallet-coinjoin", version = "0.4" }
 rustywallet-descriptor = { path = "../../crates/rustywallet-descriptor", version = "0.3" }
 rustywallet-frost = { path = "../../crates/rustywallet-frost", version = "0.2" }
-rustywallet-hd = { path = "../../crates/rustywallet-hd", version = "0.4" }
+rustywallet-hd = { path = "../../crates/rustywallet-hd", version = "0.5" }
 rustywallet-import = { path = "../../crates/rustywallet-import", version = "0.3" }
 rustywallet-keys = { path = "../../crates/rustywallet-keys", version = "0.2" }
 rustywallet-lightning = { path = "../../crates/rustywallet-lightning", version = "0.3" }

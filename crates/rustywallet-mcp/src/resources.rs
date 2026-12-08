@@ -1,6 +1,7 @@
 //! Built-in MCP resources and prompt templates for `rustywallet-mcp`.
 
 use crate::error::McpError;
+use crate::ledger::{LedgerMode, EPHEMERAL_LEDGER_WARNING};
 use crate::policy::{PolicyEngine, ROLLING_WINDOW_SECS};
 use crate::protocol::{
     ContentBlock, PromptArgument, PromptDefinition, PromptGetResult, PromptMessage,
@@ -41,14 +42,21 @@ pub fn read_resource(
 ) -> Result<ResourceContents, McpError> {
     match uri.trim() {
         RESOURCE_URI_POLICY => {
-            let payload = json!({
+            let snapshot = policy_engine.ledger_snapshot()?;
+            let mut payload = json!({
                 "watch_only": true,
                 "policy": policy_engine.policy(),
                 "rolling_window_secs": ROLLING_WINDOW_SECS,
-                "spent_last_24h_sats": policy_engine.spent_last_24h(),
-                "remaining_daily_budget_sats": policy_engine.remaining_daily_budget(),
-                "ledger_entries": policy_engine.ledger_count(),
+                "spent_last_24h_sats": snapshot.spent_last_24h_sats,
+                "remaining_daily_budget_sats": snapshot.remaining_daily_budget_sats,
+                "ledger_entries": snapshot.ledger_entries,
+                "ledger_mode": snapshot.ledger_mode,
+                "ledger_path": snapshot.ledger_path,
+                "requires_human_approval_reserves_budget": true,
             });
+            if snapshot.ledger_mode == LedgerMode::Ephemeral {
+                payload["ephemeral_warning"] = json!(EPHEMERAL_LEDGER_WARNING);
+            }
             let text = serde_json::to_string_pretty(&payload)
                 .map_err(|e| McpError::Internal(format!("Failed to serialize resource: {}", e)))?;
             Ok(ResourceContents {
@@ -61,7 +69,8 @@ pub fn read_resource(
             let tool_names: Vec<String> = list_tools().into_iter().map(|t| t.name).collect();
             let prompt_names: Vec<String> = list_prompts().into_iter().map(|p| p.name).collect();
             let resource_uris: Vec<String> = list_resources().into_iter().map(|r| r.uri).collect();
-            let payload = json!({
+            let ledger_mode = policy_engine.ledger_mode();
+            let mut payload = json!({
                 "server": "rustywallet-mcp",
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol_version": MCP_PROTOCOL_VERSION,
@@ -69,11 +78,16 @@ pub fn read_resource(
                 "private_keys_handled": false,
                 "network_feature_enabled": cfg!(feature = "network"),
                 "allow_mainnet_spending": policy_engine.policy().allow_mainnet,
+                "ledger_mode": ledger_mode,
+                "ledger_path": policy_engine.ledger_path().map(|p| p.display().to_string()),
                 "tool_count": tool_names.len(),
                 "tools": tool_names,
                 "resources": resource_uris,
                 "prompts": prompt_names,
             });
+            if ledger_mode == LedgerMode::Ephemeral {
+                payload["ephemeral_warning"] = json!(EPHEMERAL_LEDGER_WARNING);
+            }
             let text = serde_json::to_string_pretty(&payload)
                 .map_err(|e| McpError::Internal(format!("Failed to serialize resource: {}", e)))?;
             Ok(ResourceContents {

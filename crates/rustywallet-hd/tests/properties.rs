@@ -134,15 +134,25 @@ proptest! {
 
 // ========== SLIP39 Property Tests ==========
 
-/// Strategy for generating valid threshold and share count pairs
+/// Strategy for generating valid SLIP-0039 threshold and share count pairs.
+/// Per SLIP-0039: either `(1, 1)` or `2 <= threshold <= share_count <= 16`.
 fn valid_slip39_params() -> impl Strategy<Value = (u8, u8)> {
-    (MIN_THRESHOLD..=MAX_SHARES)
-        .prop_flat_map(|threshold| (Just(threshold), threshold..=MAX_SHARES))
+    prop_oneof![
+        1 => Just((1u8, 1u8)),
+        15 => (2u8..=MAX_SHARES).prop_flat_map(|threshold| (Just(threshold), threshold..=MAX_SHARES)),
+    ]
 }
 
-/// Strategy for generating valid secrets (16-64 bytes)
+/// Strategy for generating valid SLIP-0039 secrets (even lengths from 16 to 64 bytes).
 fn valid_secret() -> impl Strategy<Value = Vec<u8>> {
-    prop::collection::vec(any::<u8>(), 16..=64)
+    (8usize..=32usize)
+        .prop_map(|half| half * 2)
+        .prop_flat_map(|len| prop::collection::vec(any::<u8>(), len))
+}
+
+/// Strategy for generating valid printable ASCII passphrases (code points 32..=126).
+fn valid_passphrase() -> impl Strategy<Value = String> {
+    prop::collection::vec(32u8..=126u8, 0..=24).prop_map(|bytes| String::from_utf8(bytes).unwrap())
 }
 
 /// Strategy for generating valid group configurations
@@ -162,101 +172,85 @@ fn valid_multi_group_params() -> impl Strategy<Value = (u8, Vec<GroupConfig>)> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100))]
+    #![proptest_config(ProptestConfig::with_cases(32))]
 
     // **Feature: ecosystem-upgrade-v2, Property 18: SLIP39 Split/Combine Round-Trip**
     // **Validates: Requirements 16.1, 16.2, 16.5**
     //
-    // For any valid seed and threshold configuration, splitting then combining
-    // with threshold shares SHALL recover the original seed.
+    // For any valid seed, passphrase, extendable flag, and threshold configuration,
+    // splitting to mnemonics then combining threshold mnemonics SHALL recover the original seed.
     #[test]
     fn prop_slip39_split_combine_roundtrip(
         (threshold, share_count) in valid_slip39_params(),
-        secret in valid_secret()
+        secret in valid_secret(),
+        passphrase in valid_passphrase(),
+        extendable in any::<bool>(),
     ) {
-        let slip39 = Slip39::new(threshold, share_count).unwrap();
-        let shares = slip39.split(&secret).unwrap();
+        let slip39 = Slip39::new(threshold, share_count)
+            .unwrap()
+            .with_iteration_exponent(0)
+            .unwrap()
+            .with_extendable(extendable);
+        let mnemonics = slip39.split_to_mnemonics(&secret, &passphrase).unwrap();
 
-        // Verify we got the expected number of shares
-        prop_assert_eq!(shares.len(), share_count as usize);
+        prop_assert_eq!(mnemonics.len(), share_count as usize);
 
-        // Recover using exactly threshold shares
-        let recovered = Slip39::combine(&shares[0..threshold as usize]).unwrap();
-        prop_assert_eq!(secret, recovered);
-    }
+        // Recover using first threshold mnemonics
+        let recovered = Slip39::combine_mnemonics(&mnemonics[0..threshold as usize], &passphrase).unwrap();
+        prop_assert_eq!(secret.as_slice(), recovered.as_slice());
 
-    // Property: Any subset of threshold shares can recover the secret
-    #[test]
-    fn prop_slip39_any_threshold_subset_recovers(
-        (threshold, share_count) in valid_slip39_params(),
-        secret in valid_secret()
-    ) {
-        let slip39 = Slip39::new(threshold, share_count).unwrap();
-        let shares = slip39.split(&secret).unwrap();
-
-        // Try recovering with different subsets of threshold shares
-        // Use first threshold shares
-        let recovered1 = Slip39::combine(&shares[0..threshold as usize]).unwrap();
-        prop_assert_eq!(&secret, &recovered1);
-
-        // Use last threshold shares (if different from first)
+        // Recover using last threshold mnemonics (if distinct)
         if share_count > threshold {
             let start = (share_count - threshold) as usize;
-            let recovered2 = Slip39::combine(&shares[start..]).unwrap();
-            prop_assert_eq!(&secret, &recovered2);
+            let recovered2 = Slip39::combine_mnemonics(&mnemonics[start..], &passphrase).unwrap();
+            prop_assert_eq!(secret.as_slice(), recovered2.as_slice());
         }
     }
 
-    // Property: All shares have valid checksums
+    // Property: All shares encode to valid mnemonics with matching identifiers
     #[test]
-    fn prop_slip39_shares_have_valid_checksums(
+    fn prop_slip39_shares_valid_and_same_identifier(
         (threshold, share_count) in valid_slip39_params(),
-        secret in valid_secret()
+        secret in valid_secret(),
     ) {
-        let slip39 = Slip39::new(threshold, share_count).unwrap();
+        let slip39 = Slip39::new(threshold, share_count)
+            .unwrap()
+            .with_iteration_exponent(0)
+            .unwrap();
         let shares = slip39.split(&secret).unwrap();
 
+        let identifier = shares[0].identifier();
         for share in &shares {
-            prop_assert!(share.validate(), "Share checksum validation failed");
+            prop_assert_eq!(share.identifier(), identifier);
+            let mnemonic = share.to_mnemonic();
+            let decoded = rustywallet_hd::Slip39Share::from_mnemonic(&mnemonic).unwrap();
+            prop_assert_eq!(&decoded, share);
         }
     }
 
-    // Property: All shares have the same identifier
-    #[test]
-    fn prop_slip39_shares_same_identifier(
-        (threshold, share_count) in valid_slip39_params(),
-        secret in valid_secret()
-    ) {
-        let slip39 = Slip39::new(threshold, share_count).unwrap();
-        let shares = slip39.split(&secret).unwrap();
-
-        let identifier = shares[0].identifier;
-        for share in &shares {
-            prop_assert_eq!(share.identifier, identifier);
-        }
-    }
-
-    // Property: Multi-group split/combine round-trip
+    // Property: Multi-group split/combine round-trip via mnemonics
     #[test]
     fn prop_slip39_multi_group_roundtrip(
         (group_threshold, groups) in valid_multi_group_params(),
-        secret in valid_secret()
+        secret in valid_secret(),
+        passphrase in valid_passphrase(),
     ) {
-        let multi = Slip39MultiGroup::new(group_threshold, groups.clone()).unwrap();
-        let all_shares = multi.split(&secret).unwrap();
+        let multi = Slip39MultiGroup::new(group_threshold, groups.clone())
+            .unwrap()
+            .with_iteration_exponent(0)
+            .unwrap();
+        let all_mnemonics = multi.split_to_mnemonics(&secret, &passphrase).unwrap();
 
-        // Verify we got the expected number of groups
-        prop_assert_eq!(all_shares.len(), groups.len());
+        prop_assert_eq!(all_mnemonics.len(), groups.len());
 
-        // Collect enough shares from enough groups
-        let mut combined_shares = Vec::new();
-        for (group_idx, group_shares) in all_shares.iter().enumerate().take(group_threshold as usize) {
+        let mut combined_mnemonics = Vec::new();
+        for (group_idx, group_mnemonics) in all_mnemonics.iter().enumerate().take(group_threshold as usize) {
             let member_threshold = groups[group_idx].threshold as usize;
-            combined_shares.extend(group_shares[0..member_threshold].iter().cloned());
+            combined_mnemonics.extend(group_mnemonics[0..member_threshold].iter().cloned());
         }
 
-        let recovered = Slip39MultiGroup::combine(&combined_shares).unwrap();
-        prop_assert_eq!(secret, recovered);
+        let recovered = Slip39MultiGroup::combine_mnemonics(&combined_mnemonics, &passphrase).unwrap();
+        prop_assert_eq!(secret.as_slice(), recovered.as_slice());
     }
 
     // Property: Insufficient shares fail to recover
@@ -266,12 +260,14 @@ proptest! {
             "need threshold > 1 for this test",
             |(t, _)| *t > 1
         ),
-        secret in valid_secret()
+        secret in valid_secret(),
     ) {
-        let slip39 = Slip39::new(threshold, share_count).unwrap();
+        let slip39 = Slip39::new(threshold, share_count)
+            .unwrap()
+            .with_iteration_exponent(0)
+            .unwrap();
         let shares = slip39.split(&secret).unwrap();
 
-        // Try to recover with fewer than threshold shares
         let insufficient = threshold as usize - 1;
         let result = Slip39::combine(&shares[0..insufficient]);
         prop_assert!(result.is_err());

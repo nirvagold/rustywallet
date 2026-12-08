@@ -233,7 +233,13 @@ impl BatchAddressGenerator {
                 let n = remaining.min(batch_size);
                 let mut err: Option<BatchError> = None;
                 stepper.next_batch_with(n, |k_bytes, aff| {
-                    let sk = PrivateKey::from_bytes(*k_bytes).expect("valid key");
+                    let sk = match PrivateKey::from_bytes(*k_bytes) {
+                        Ok(k) => k,
+                        Err(e) => {
+                            err = Some(BatchError::generation_error(e.to_string()));
+                            return Some(());
+                        }
+                    };
                     match encode_from_affine(address_type, network, aff) {
                         Ok(addr) => {
                             out.push((sk, addr));
@@ -266,7 +272,8 @@ impl BatchAddressGenerator {
 
                 let mut start_bytes = Zeroizing::new(*base_bytes);
                 add_u128_to_bytes(&mut start_bytes, offset as u128);
-                let chunk_start = PrivateKey::from_bytes(*start_bytes).expect("valid key");
+                let chunk_start = PrivateKey::from_bytes(*start_bytes)
+                    .map_err(|e| BatchError::generation_error(e.to_string()))?;
 
                 let mut stepper = EcBatchStepper::from_key(&chunk_start, 1, true);
                 let mut local = Vec::with_capacity(chunk_count);
@@ -275,7 +282,13 @@ impl BatchAddressGenerator {
                     let n = remaining.min(batch_size);
                     let mut err: Option<BatchError> = None;
                     stepper.next_batch_with(n, |k_bytes, aff| {
-                        let sk = PrivateKey::from_bytes(*k_bytes).expect("valid key");
+                        let sk = match PrivateKey::from_bytes(*k_bytes) {
+                            Ok(k) => k,
+                            Err(e) => {
+                                err = Some(BatchError::generation_error(e.to_string()));
+                                return Some(());
+                            }
+                        };
                         match encode_from_affine(address_type, network, aff) {
                             Ok(addr) => {
                                 local.push((sk, addr));

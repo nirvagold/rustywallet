@@ -1,6 +1,10 @@
 //! PSBT-based PayJoin (BIP78) implementation.
 //!
-//! Provides PayJoin workflow using PSBTs for hardware wallet compatibility.
+//! Provides local PayJoin PSBT construction, BIP78 anti-theft verification,
+//! and finalization for hardware wallet compatibility.
+//!
+//! **Note:** No network transport (BIP78 HTTP client/server or Tor) is included.
+//! Applications must exchange the base64-encoded PSBTs over their own transport.
 
 use crate::error::{CoinJoinError, Result};
 use crate::types::InputRef;
@@ -127,9 +131,11 @@ impl PsbtPayJoin {
         &self.receiver_inputs
     }
 
-    /// Get total receiver input amount.
+    /// Get total receiver input amount (saturating on overflow).
     pub fn receiver_input_total(&self) -> u64 {
-        self.receiver_inputs.iter().map(|i| i.amount).sum()
+        self.receiver_inputs
+            .iter()
+            .fold(0u64, |acc, i| acc.saturating_add(i.amount))
     }
 
     /// Create the PayJoin proposal PSBT.
@@ -201,7 +207,10 @@ impl PsbtPayJoin {
         tx.extend_from_slice(&version.to_le_bytes());
 
         // Input count (original + receiver)
-        let total_inputs = inputs.len() + self.receiver_inputs.len();
+        let total_inputs = inputs
+            .len()
+            .checked_add(self.receiver_inputs.len())
+            .ok_or_else(|| CoinJoinError::InvalidTransaction("Input count overflow".into()))?;
         write_compact_size(&mut tx, total_inputs);
 
         // Original inputs

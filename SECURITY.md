@@ -11,7 +11,7 @@ of each workspace crate:
 
 | Crate Group | Supported Version |
 | --- | --- |
-| All 28 crates in `crates/*` | Latest published minor release (`main`) |
+| All 29 crates in `crates/*` | Latest published minor release (`main`) |
 | Older minor / pre-release versions | Not supported — please upgrade |
 
 ## Reporting a Vulnerability
@@ -45,7 +45,7 @@ Instead, report vulnerabilities privately through one of the following channels:
 
 ## Scope
 
-This policy covers all 28 crates in the `rustywallet` workspace:
+This policy covers all 29 crates in the `rustywallet` workspace:
 
 - **Keys, Mnemonics & HD Derivation:** `rustywallet-keys`,
   `rustywallet-mnemonic`, `rustywallet-hd`, `rustywallet-import`,

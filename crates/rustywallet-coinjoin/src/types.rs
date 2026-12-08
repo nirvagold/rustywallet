@@ -98,9 +98,11 @@ impl Participant {
         self
     }
 
-    /// Total input amount.
+    /// Total input amount (saturating on overflow).
     pub fn total_input(&self) -> u64 {
-        self.inputs.iter().map(|i| i.amount).sum()
+        self.inputs
+            .iter()
+            .fold(0u64, |acc, i| acc.saturating_add(i.amount))
     }
 }
 

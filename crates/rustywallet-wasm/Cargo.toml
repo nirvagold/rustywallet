@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-wasm"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version.workspace = true
 authors.workspace = true
@@ -27,7 +27,7 @@ bech32 = "0.11"
 sha2 = { workspace = true }
 
 rustywallet-mnemonic = { version = "0.3", path = "../rustywallet-mnemonic" }
-rustywallet-hd = { version = "0.4", path = "../rustywallet-hd" }
+rustywallet-hd = { version = "0.5", path = "../rustywallet-hd" }
 rustywallet-address = { version = "0.4", path = "../rustywallet-address" }
 rustywallet-descriptor = { version = "0.3", path = "../rustywallet-descriptor" }
 rustywallet-psbt = { version = "0.3", path = "../rustywallet-psbt" }
