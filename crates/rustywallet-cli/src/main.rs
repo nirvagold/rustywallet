@@ -12,7 +12,7 @@ use output::{OutputMode, SilentExit};
 #[command(
     version,
     about = "Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI",
-    long_about = "Offline-first Bitcoin & cryptocurrency developer toolkit: keys, BIP39/32/44/84/86/85 HD wallets, address inspection, BIP380-386 descriptors, BIP174/370 PSBTs, raw tx decoding, BIP-137/EIP-191/BIP340 Schnorr signing, Coldcard BBQr animated QRs, BIP-329 labels, encrypted local vaults, Taproot vault policy compiler, non-custodial AI agent MCP server, vanity generation, Lightning BOLT11/12, Electrum & Mempool.space."
+    long_about = "Offline-first Bitcoin & cryptocurrency developer toolkit: interactive terminal workbench (TUI), keys, BIP39/32/44/84/86/85 HD wallets, address inspection, BIP380-386 descriptors, BIP174/370 PSBTs, raw tx decoding, BIP-137/EIP-191/BIP340 Schnorr signing, Coldcard BBQr animated QRs, BIP-329 labels, encrypted local vaults, Taproot vault policy compiler, non-custodial AI agent MCP server, vanity generation, Lightning BOLT11/12, Electrum & Mempool.space."
 )]
 struct Cli {
     /// Emit machine-readable JSON output to stdout
@@ -359,6 +359,18 @@ enum Commands {
 
         #[command(subcommand)]
         action: commands::network::MempoolAction,
+    },
+
+    /// Launch the interactive 5-tab Bitcoin developer terminal workbench (TUI)
+    #[cfg(feature = "tui")]
+    Tui {
+        /// Initial tab to open
+        #[arg(short, long, default_value = "wallet", value_parser = ["wallet", "inspect", "vault", "qr", "network"])]
+        tab: String,
+
+        /// Initial Bitcoin network (mainnet or testnet)
+        #[arg(short, long, default_value = "mainnet", value_parser = ["mainnet", "testnet"])]
+        network: String,
     },
 
     /// Generate shell completion scripts (bash, zsh, fish, powershell)
@@ -1202,6 +1214,9 @@ fn main() {
             url,
             action,
         } => commands::network::run_mempool(&network, url.as_deref(), action, mode),
+
+        #[cfg(feature = "tui")]
+        Commands::Tui { tab, network } => commands::tui::run(&tab, &network),
 
         Commands::Completions { shell } => commands::completions::run(&shell),
     };

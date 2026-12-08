@@ -1,6 +1,6 @@
 [package]
 name = "rustywallet-cli"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 documentation = "https://docs.rs/rustywallet-cli"
-description = "Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI — keys, BIP39/32/84/86/85, descriptors, PSBT, tx inspector, Schnorr, BBQr QR, BIP-329 labels, vaults, Taproot policies, MCP server, Lightning, vanity, Electrum & Mempool"
+description = "Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI + interactive TUI — keys, BIP39/32/84/86/85, descriptors, PSBT, tx inspector, Schnorr, BBQr QR, BIP-329 labels, vaults, Taproot policies, MCP server, Lightning, vanity, Electrum & Mempool"
 keywords = ["bitcoin", "wallet", "cli", "taproot", "psbt"]
 categories = ["command-line-utilities", "cryptography::cryptocurrencies"]
 readme = "README.md"
@@ -19,9 +19,10 @@ path = "src/main.rs"
 doc = false
 
 [features]
-default = ["network", "mcp"]
+default = ["network", "mcp", "tui"]
 network = ["rustywallet/electrum", "rustywallet/mempool", "dep:tokio"]
 mcp = ["rustywallet/mcp", "dep:tokio"]
+tui = ["dep:ratatui", "dep:crossterm"]
 
 [dependencies]
 rustywallet = { version = "0.3", path = "../rustywallet", default-features = false, features = ["core", "tx-suite", "io", "vanity", "lightning", "silent", "airgap"] }
@@ -38,3 +39,5 @@ bs58 = "0.5"
 bech32 = "0.11"
 zeroize = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
+ratatui = { version = "0.23", default-features = false, features = ["crossterm"], optional = true }
+crossterm = { version = "0.27", optional = true }

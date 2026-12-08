@@ -1180,3 +1180,50 @@ fn test_mcp_stdio_subcommand_jsonrpc_handshake_and_tools() {
     assert_eq!(inspect_json["valid"], true);
     assert_eq!(inspect_json["network"], "mainnet");
 }
+
+#[test]
+fn test_tui_subcommand_cli_flags_and_completions_all_shells() {
+    // All 4 shell completions include `tui`
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let comp = run_cli(&["completions", shell]);
+        assert!(comp.status.success());
+        let stdout = String::from_utf8_lossy(&comp.stdout);
+        assert!(
+            stdout.contains("tui"),
+            "missing 'tui' completion entry in {shell} script"
+        );
+    }
+
+    // Feature-gated `tui` subcommand presence & flag validation
+    #[cfg(feature = "tui")]
+    {
+        let root_help = run_cli(&["--help"]);
+        assert!(root_help.status.success());
+        let root_stdout = String::from_utf8_lossy(&root_help.stdout);
+        assert!(root_stdout.contains("tui"));
+
+        let tui_help = run_cli(&["tui", "--help"]);
+        assert!(tui_help.status.success());
+        let help_stdout = String::from_utf8_lossy(&tui_help.stdout);
+        assert!(help_stdout.contains("--tab"));
+        assert!(help_stdout.contains("--network"));
+        for tab in ["wallet", "inspect", "vault", "qr", "network"] {
+            assert!(
+                help_stdout.contains(tab),
+                "tui --help missing tab option '{tab}'"
+            );
+        }
+
+        // Invalid --tab value is rejected cleanly by clap
+        let bad_tab = run_cli(&["tui", "--tab", "nonexistent"]);
+        assert!(!bad_tab.status.success());
+    }
+
+    #[cfg(not(feature = "tui"))]
+    {
+        let root_help = run_cli(&["--help"]);
+        assert!(root_help.status.success());
+        let root_stdout = String::from_utf8_lossy(&root_help.stdout);
+        assert!(!root_stdout.contains("\n  tui "));
+    }
+}

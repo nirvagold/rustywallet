@@ -27,7 +27,7 @@ const BASH_COMPLETIONS: &str = r#"_rustywallet() {
 
     for i in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
         case "$i" in
-            generate|keygen|mnemonic|address|hd|sign|verify|descriptor|tx|psbt|vanity|lightning|import|export|qr|labels|vault|policy|mcp|electrum|mempool|completions)
+            generate|keygen|mnemonic|address|hd|sign|verify|descriptor|tx|psbt|vanity|lightning|import|export|qr|labels|vault|policy|mcp|electrum|mempool|tui|completions)
                 cmd="$i"
                 break
                 ;;
@@ -35,7 +35,7 @@ const BASH_COMPLETIONS: &str = r#"_rustywallet() {
     done
 
     if [[ -z "$cmd" ]]; then
-        opts="generate keygen mnemonic address hd sign verify descriptor tx psbt vanity lightning import export qr labels vault policy mcp electrum mempool completions --json --no-color --help --version"
+        opts="generate keygen mnemonic address hd sign verify descriptor tx psbt vanity lightning import export qr labels vault policy mcp electrum mempool tui completions --json --no-color --help --version"
         COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
         return 0
     fi
@@ -101,6 +101,9 @@ const BASH_COMPLETIONS: &str = r#"_rustywallet() {
         mempool)
             opts="fees address utxo tx broadcast height --network --url --json --no-color --help"
             ;;
+        tui)
+            opts="--tab --network --help"
+            ;;
         completions)
             opts="bash zsh fish powershell --help"
             ;;
@@ -136,6 +139,7 @@ _rustywallet() {
         'mcp:Launch non-custodial Bitcoin MCP stdio server for AI agents'
         'electrum:Query balance, UTXOs, history, fees, and broadcast via Electrum'
         'mempool:Query fees, addresses, UTXOs, transactions, and broadcast via Mempool.space'
+        'tui:Launch interactive 5-tab Bitcoin developer terminal workbench (TUI)'
         'completions:Generate shell completion scripts'
     )
 
@@ -164,6 +168,7 @@ _rustywallet() {
                 policy) _values 'subcommand' inheritance social-recovery htlc ;;
                 electrum) _values 'subcommand' balance utxo history tx broadcast fees height ;;
                 mempool) _values 'subcommand' fees address utxo tx broadcast height ;;
+                tui) _values 'option' --tab --network --help ;;
                 completions) _values 'shell' bash zsh fish powershell ;;
             esac
             ;;
@@ -177,7 +182,7 @@ const FISH_COMPLETIONS: &str = r#"complete -c rustywallet -f
 complete -c rustywallet -l json -d 'Emit machine-readable JSON output'
 complete -c rustywallet -l no-color -d 'Disable ANSI colored output'
 
-set -l cmds generate keygen mnemonic address hd sign verify descriptor tx psbt vanity lightning import export qr labels vault policy mcp electrum mempool completions
+set -l cmds generate keygen mnemonic address hd sign verify descriptor tx psbt vanity lightning import export qr labels vault policy mcp electrum mempool tui completions
 complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a generate -d 'Generate random private key(s)'
 complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a keygen -d 'Alias for generate'
 complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a mnemonic -d 'Generate or validate BIP39 mnemonic'
@@ -199,6 +204,7 @@ complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a policy -d 
 complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a mcp -d 'Non-custodial Bitcoin MCP stdio server'
 complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a electrum -d 'Electrum blockchain queries and broadcast'
 complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a mempool -d 'Mempool.space API queries and broadcast'
+complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a tui -d 'Interactive 5-tab Bitcoin developer terminal workbench'
 complete -c rustywallet -n "not __fish_seen_subcommand_from $cmds" -a completions -d 'Generate shell completions'
 
 complete -c rustywallet -n "__fish_seen_subcommand_from address" -a "derive inspect"
@@ -212,6 +218,8 @@ complete -c rustywallet -n "__fish_seen_subcommand_from vault" -a "init unlock s
 complete -c rustywallet -n "__fish_seen_subcommand_from policy" -a "inheritance social-recovery htlc"
 complete -c rustywallet -n "__fish_seen_subcommand_from electrum" -a "balance utxo history tx broadcast fees height"
 complete -c rustywallet -n "__fish_seen_subcommand_from mempool" -a "fees address utxo tx broadcast height"
+complete -c rustywallet -n "__fish_seen_subcommand_from tui" -l tab -xa "wallet inspect vault qr network" -d 'Initial tab'
+complete -c rustywallet -n "__fish_seen_subcommand_from tui" -l network -xa "mainnet testnet" -d 'Initial Bitcoin network'
 complete -c rustywallet -n "__fish_seen_subcommand_from completions" -a "bash zsh fish powershell"
 "#;
 
@@ -221,7 +229,7 @@ const POWERSHELL_COMPLETIONS: &str = r#"Register-ArgumentCompleter -Native -Comm
         'generate', 'keygen', 'mnemonic', 'address', 'hd', 'sign', 'verify',
         'descriptor', 'tx', 'psbt', 'vanity', 'lightning', 'import', 'export',
         'qr', 'labels', 'vault', 'policy', 'mcp',
-        'electrum', 'mempool', 'completions'
+        'electrum', 'mempool', 'tui', 'completions'
     )
     $tokens = $commandAst.CommandElements
     if ($tokens.Count -le 2) {
@@ -242,6 +250,7 @@ const POWERSHELL_COMPLETIONS: &str = r#"Register-ArgumentCompleter -Native -Comm
         'policy'      { @('inheritance', 'social-recovery', 'htlc') }
         'electrum'    { @('balance', 'utxo', 'history', 'tx', 'broadcast', 'fees', 'height') }
         'mempool'     { @('fees', 'address', 'utxo', 'tx', 'broadcast', 'height') }
+        'tui'         { @('--tab', '--network', '--help') }
         'completions' { @('bash', 'zsh', 'fish', 'powershell') }
         default       { @('--json', '--no-color', '--help') }
     }

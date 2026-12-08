@@ -4,18 +4,21 @@
 [![CI](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml/badge.svg)](https://github.com/nirvagold/rustywallet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A fast, zero-panic **21-command** Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI built on the `rustywallet` ecosystem. Every subcommand supports clean human output and machine-readable `--json`, safe secret input via stdin (`-`) or environment variables, and script-friendly exit codes.
+A fast, zero-panic **22-command** Swiss-Army-Knife Bitcoin & cryptocurrency developer CLI + Interactive Terminal Workbench (`rustywallet tui`) built on the `rustywallet` ecosystem. Every subcommand supports clean human output and machine-readable `--json`, safe secret input via stdin (`-`) or environment variables, and script-friendly exit codes.
 
 ## Installation
 
 ### From Crates.io
 
 ```bash
-# Full CLI (18 offline crypto/air-gap commands + Electrum, Mempool.space & AI Agent MCP server)
+# Full CLI (18 offline crypto/air-gap commands + interactive TUI + Electrum, Mempool.space & AI Agent MCP server)
 cargo install rustywallet-cli
 
-# Strictly air-gapped / offline-only build (18 offline commands incl. BBQr QR, BIP-329, Vault & Taproot Policy — zero tokio)
+# Strictly air-gapped / offline-only build (18 offline commands incl. BBQr QR, BIP-329, Vault & Taproot Policy — zero tokio, zero TUI)
 cargo install rustywallet-cli --no-default-features
+
+# Air-gapped CLI + Interactive TUI only (zero tokio / zero network)
+cargo install rustywallet-cli --no-default-features --features tui
 ```
 
 ### From Source
@@ -181,6 +184,44 @@ rustywallet mempool fees --network mainnet --json
 rustywallet mempool address bc1q... --network testnet4
 rustywallet mempool height --network signet
 ```
+
+### Interactive Terminal Workbench (`tui`, enabled by default `tui` feature)
+
+Launch a cross-platform (Linux, macOS, Windows), offline-first 5-tab Bitcoin developer workbench right inside your terminal — complete with an animated Coldcard BBQr QR player, live Taproot MAST vault policy compiler, universal cryptographic inspector, ephemeral BIP39/84/86 HD wallet, and opt-in Mempool.space fee monitor:
+
+```bash
+# Launch workbench on the default Wallet & HD tab (mainnet)
+rustywallet tui
+
+# Jump directly to a specific tab or testnet
+rustywallet tui --tab vault --network testnet
+rustywallet tui --tab qr
+rustywallet tui --tab inspect
+rustywallet tui --tab network
+```
+
+**5 Interactive Tabs:**
+1. **`[1] Wallet & HD`** — Ephemeral 12-word BIP39 wallet (mnemonic & xpub masked by default, zeroized on exit) with live BIP84 SegWit, BIP86 Taproot, and BIP44 Legacy receive address derivation.
+2. **`[2] Universal Inspector`** — Auto-detecting inspector with 5 built-in samples (BIP86 P2TR address, BIP380 descriptor, raw SegWit TX, BIP174 PSBT, BOLT11 invoice) + interactive input bar (`e`).
+3. **`[3] Taproot Vaults`** — Live BIP341/BIP342 MAST compiler cycling Inheritance, Social Recovery (`OP_CHECKSIGADD`), and 2-leaf HTLC with live CSV timelock adjustment (`+`/`-`), Tapscript disassembly, verified `ControlBlock` proofs, and 1-key handoff (`g`) to BBQr QR.
+4. **`[4] Air-Gap BBQr QR`** — Live animated Coldcard BBQr QR player rendered with crisp Unicode half-blocks (`▀`/`▄`/`█`/` `), preloaded with a verified multi-frame PSBT sequence.
+5. **`[5] Network & Fees`** — Opt-in Mempool.space fee bar chart (`Fastest`, `30m`, `60m`, `Economy`, `Min`) + tx cost matrix via non-blocking manual refresh (`f`) — never blocks offline startup.
+
+**Keyboard Shortcuts:**
+
+| Key | Action |
+|---|---|
+| `1`–`5` / `Tab` / `Shift+Tab` | Switch between tabs |
+| `↑`/`↓` or `k`/`j` | Select row / scroll decoded breakdown or leaves |
+| `r` | Regenerate ephemeral wallet / rotate vault keys / reset QR frame |
+| `s` | Toggle mnemonic & xpub visibility (Tab 1) / cycle built-in samples (Tabs 2 & 4) |
+| `e` | Enter input edit mode on Universal Inspector (`Enter` decode, `Ctrl+U` clear, `Esc` cancel) |
+| `n` | Toggle `mainnet` / `testnet` (Tabs 1, 3, 5) |
+| `m` / `+` / `-` | Cycle Taproot vault policy / adjust BIP68 CSV timelock blocks (±144) on Tab 3 |
+| `g` | Send selected address / payload / compiled P2TR vault directly to BBQr QR tab |
+| `Space` / `←` `→` / `+` `-` / `i` | Play/pause BBQr QR, step frames, adjust FPS (1–10), invert QR polarity |
+| `f` | Manual non-blocking Mempool.space fee refresh (Tab 5) |
+| `?` / `q` / `Ctrl+C` | Toggle help overlay / clean exit (safely restores terminal) |
 
 ### Shell Completions
 

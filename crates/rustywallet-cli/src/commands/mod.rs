@@ -15,6 +15,8 @@ pub mod policy;
 pub mod psbt;
 pub mod qr;
 pub mod sign;
+#[cfg(feature = "tui")]
+pub mod tui;
 pub mod tx;
 pub mod vanity;
 pub mod vault;
