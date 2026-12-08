@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Client-side Bitcoin cryptographic workbench powered by rustywallet compiled to WebAssembly: Taproot MAST vaults, address/PSBT/TX/Lightning inspector, Coldcard BBQr animated QR, BIP84/86 explorer, and MCP policy generator.">
+  <title>rustywallet — Bitcoin WebAssembly Workbench</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left instrument rail -->
+    <aside class="sidebar" aria-label="Workbench navigation">
+      <div class="brand-header">
+        <a class="brand-link" href="https://github.com/nirvagold/rustywallet" target="_blank" rel="noopener noreferrer">
+          <svg class="brand-mark" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="17" height="17" rx="3.5" stroke="#F7931A" stroke-width="1.5"/>
+            <path d="M6.5 6.5h4.25a2.1 2.1 0 0 1 0 4.2H6.5V6.5Zm0 4.2h4.75a2.15 2.15 0 0 1 0 4.3H6.5v-4.3Z" stroke="#EEF0F5" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M8.5 4.75v1.75M10.75 4.75v1.75M8.5 15v1.75M10.75 15v1.75" stroke="#F7931A" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-name">rustywallet</span>
+        </a>
+        <span class="brand-version">wasm v0.1</span>
+      </div>
+
+      <nav class="nav-group" role="tablist" aria-label="Workbench tools">
+        <div class="nav-section-label">Workbench</div>
+
+        <button class="nav-item is-active" type="button" role="tab" id="tab-btn-vault" aria-selected="true" aria-controls="panel-vault" data-tab="vault">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+          <span class="nav-label">Taproot Vault Builder</span>
+          <kbd class="keycap">1</kbd>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" id="tab-btn-inspector" aria-selected="false" aria-controls="panel-inspector" data-tab="inspector">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+          </svg>
+          <span class="nav-label">Universal Inspector</span>
+          <kbd class="keycap">2</kbd>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" id="tab-btn-bbqr" aria-selected="false" aria-controls="panel-bbqr" data-tab="bbqr">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <path d="M14 14h3v3h-3zM20 14v3h-3M14 20h7"/>
+          </svg>
+          <span class="nav-label">BBQr Animated QR</span>
+          <kbd class="keycap">3</kbd>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" id="tab-btn-wallet" aria-selected="false" aria-controls="panel-wallet" data-tab="wallet">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/>
+            <circle cx="16.5" cy="13" r="1"/>
+          </svg>
+          <span class="nav-label">Wallet &amp; Descriptors</span>
+          <kbd class="keycap">4</kbd>
+        </button>
+
+        <button class="nav-item" type="button" role="tab" id="tab-btn-mcp" aria-selected="false" aria-controls="panel-mcp" data-tab="mcp">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 17 10 11 4 5"/>
+            <line x1="12" y1="19" x2="20" y2="19"/>
+          </svg>
+          <span class="nav-label">CLI &amp; MCP Config</span>
+          <kbd class="keycap">5</kbd>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="nav-section-label">Resources</div>
+        <a class="sidebar-link" href="https://github.com/nirvagold/rustywallet" target="_blank" rel="noopener noreferrer">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>
+          </svg>
+          <span>GitHub repository</span>
+        </a>
+        <a class="sidebar-link" href="https://docs.rs/rustywallet" target="_blank" rel="noopener noreferrer">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>
+          </svg>
+          <span>API docs (docs.rs)</span>
+        </a>
+        <a class="sidebar-link" href="https://crates.io/crates/rustywallet" target="_blank" rel="noopener noreferrer">
+          <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+            <polyline points="3.29 7 12 12 20.71 7"/>
+            <line x1="12" y1="22" x2="12" y2="12"/>
+          </svg>
+          <span>crates.io workspace</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main workbench column -->
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="page-title" class="page-title">Taproot Vault Builder</h1>
+          <span id="page-subtitle" class="page-subtitle">BIP341/BIP342 MAST compiler and ControlBlock verifier</span>
+        </div>
+        <div class="topbar-right">
+          <div class="runtime-badge" id="wasm-status-badge" role="status" aria-live="polite">
+            <span class="status-dot is-pending" id="wasm-status-dot" aria-hidden="true"></span>
+            <span id="wasm-status-text">Loading Rust/WASM module</span>
+          </div>
+          <span class="meta-divider" aria-hidden="true"></span>
+          <span class="client-only-note">100% Client-Side Rust/WASM — Zero Network Calls</span>
+        </div>
+      </header>
+
+      <!-- Clean local fallback notice when pkg/ is not built yet -->
+      <div class="fallback-banner is-hidden" id="wasm-fallback-banner" role="alert">
+        <div class="fallback-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          <strong>WebAssembly bundle not found at <code>./pkg/rustywallet_wasm.js</code></strong>
+        </div>
+        <p class="fallback-body">
+          Cryptographic tabs require the compiled WASM package. Build it locally from the repository root, then serve <code>playground/</code> over HTTP. Tab 5 (CLI &amp; MCP Config) remains available immediately.
+        </p>
+        <div class="code-copy-row">
+          <code class="inline-cmd" id="fallback-build-cmd">CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar wasm-pack build crates/rustywallet-wasm --target web --release --out-dir ../../playground/pkg</code>
+          <button class="btn btn-secondary btn-sm" type="button" data-copy-target="fallback-build-cmd">Copy</button>
+        </div>
+      </div>
+
+      <main class="workspace-content">
+        <!-- TAB 1: Taproot Vault Builder -->
+        <section class="tab-panel is-active" id="panel-vault" role="tabpanel" aria-labelledby="tab-btn-vault">
+          <div class="toolbar-row">
+            <div class="segmented" role="group" aria-label="Vault policy template">
+              <button class="seg-btn is-active" type="button" data-vault-type="inheritance">Inheritance</button>
+              <button class="seg-btn" type="button" data-vault-type="social_recovery">Social Recovery</button>
+              <button class="seg-btn" type="button" data-vault-type="htlc">HTLC</button>
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn btn-secondary btn-sm" type="button" id="vault-load-sample">Load sample</button>
+              <button class="btn btn-primary btn-sm" type="button" id="vault-compile-btn">Compile vault</button>
+            </div>
+          </div>
+
+          <div class="split-grid">
+            <!-- Left: policy inputs -->
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Policy parameters</h2>
+                <span class="card-meta" id="vault-mode-meta">Key-path + CSV leaf</span>
+              </div>
+
+              <div class="form-stack">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label class="field-label" for="vault-network">Network</label>
+                    <select class="control" id="vault-network">
+                      <option value="mainnet">Mainnet (bc1p)</option>
+                      <option value="testnet">Testnet (tb1p)</option>
+                      <option value="signet">Signet (tb1p)</option>
+                      <option value="regtest">Regtest (bcrt1p)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="vault-csv">CSV timelock (blocks)</label>
+                    <input class="control mono" id="vault-csv" type="number" min="1" max="65535" value="52560">
+                    <span class="field-hint" id="vault-csv-estimate">Approx. 365 days</span>
+                  </div>
+                </div>
+
+                <!-- Inheritance fields -->
+                <div class="vault-fields" id="vault-fields-inheritance">
+                  <div class="field">
+                    <label class="field-label" for="vault-inh-owner">Owner internal key (x-only or compressed hex)</label>
+                    <input class="control mono" id="vault-inh-owner" type="text" spellcheck="false" autocomplete="off" placeholder="64 or 66 hex chars">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="vault-inh-heir">Heir recovery key (x-only or compressed hex)</label>
+                    <input class="control mono" id="vault-inh-heir" type="text" spellcheck="false" autocomplete="off" placeholder="64 or 66 hex chars">
+                  </div>
+                </div>
+
+                <!-- Social recovery fields -->
+                <div class="vault-fields is-hidden" id="vault-fields-social_recovery">
+                  <div class="field">
+                    <label class="field-label" for="vault-sr-owner">Owner internal key (x-only or compressed hex)</label>
+                    <input class="control mono" id="vault-sr-owner" type="text" spellcheck="false" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="vault-sr-threshold">Guardian threshold (M-of-N via OP_CHECKSIGADD)</label>
+                    <input class="control mono" id="vault-sr-threshold" type="number" min="1" max="32" value="2">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="vault-sr-guardians">Guardian public keys (one hex key per line)</label>
+                    <textarea class="control mono" id="vault-sr-guardians" rows="4" spellcheck="false" placeholder="One 32-byte x-only or 33-byte compressed key per line"></textarea>
+                  </div>
+                </div>
+
+                <!-- HTLC fields -->
+                <div class="vault-fields is-hidden" id="vault-fields-htlc">
+                  <div class="field">
+                    <label class="field-label" for="vault-htlc-internal">Internal key (leave blank for BIP341 unspendable NUMS H)</label>
+                    <input class="control mono" id="vault-htlc-internal" type="text" spellcheck="false" autocomplete="off" placeholder="Blank uses BIP341 NUMS point H">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="vault-htlc-receiver">Receiver claim key (hex)</label>
+                    <input class="control mono" id="vault-htlc-receiver" type="text" spellcheck="false" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="vault-htlc-refund">Refund timeout key (hex)</label>
+                    <input class="control mono" id="vault-htlc-refund" type="text" spellcheck="false" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="vault-htlc-hash">SHA-256 payment hash (64 hex chars)</label>
+                    <input class="control mono" id="vault-htlc-hash" type="text" spellcheck="false" autocomplete="off">
+                  </div>
+                </div>
+
+                <div class="error-box is-hidden" id="vault-error" role="alert"></div>
+              </div>
+            </div>
+
+            <!-- Right: compiled P2TR output + MAST TapTree diagram -->
+            <div class="stack-col">
+              <div class="card">
+                <div class="card-head">
+                  <h2 class="card-title">MAST TapTree schematic</h2>
+                  <span class="card-meta" id="vault-verify-status">Awaiting compilation</span>
+                </div>
+                <div class="taptree-stage" id="vault-taptree-diagram" aria-label="BIP341 MAST TapTree diagram">
+                  <div class="empty-state">Select a preset or compile a policy to inspect the Taproot commitment tree</div>
+                </div>
+              </div>
+
+              <div class="card is-hidden" id="vault-result-card">
+                <div class="card-head">
+                  <h2 class="card-title">BIP341 output commitment</h2>
+                  <div class="inline-actions">
+                    <button class="btn btn-secondary btn-sm" type="button" id="vault-send-bbqr">Send address to BBQr</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="vault-copy-addr">Copy P2TR</button>
+                  </div>
+                </div>
+
+                <div class="kv-grid" id="vault-kv-grid"></div>
+
+                <div class="section-divider"></div>
+                <div class="card-head compact-head">
+                  <h3 class="card-subtitle">Compiled Tapscript leaves &amp; ControlBlocks</h3>
+                  <span class="card-meta" id="vault-leaf-count">0 leaves</span>
+                </div>
+                <div class="leaf-list" id="vault-leaf-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: Universal Inspector -->
+        <section class="tab-panel" id="panel-inspector" role="tabpanel" aria-labelledby="tab-btn-inspector">
+          <div class="toolbar-row">
+            <div class="sample-strip" role="group" aria-label="Load inspector samples">
+              <span class="strip-label">Load sample</span>
+              <button class="btn btn-secondary btn-sm" type="button" data-inspect-sample="bip86">BIP86 P2TR</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-inspect-sample="descriptor">BIP380 Descriptor</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-inspect-sample="tx">SegWit TX</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-inspect-sample="psbt">PSBT v0</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-inspect-sample="bolt11">BOLT11 Invoice</button>
+            </div>
+            <div class="toolbar-actions">
+              <select class="control control-sm" id="inspect-network" aria-label="Descriptor derivation network">
+                <option value="mainnet">Mainnet</option>
+                <option value="testnet">Testnet</option>
+              </select>
+              <button class="btn btn-primary btn-sm" type="button" id="inspect-run-btn">Inspect</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">Bitcoin payload input</h2>
+              <span class="card-meta" id="inspect-detected-kind">Auto-detects address, descriptor, TX, PSBT, or BOLT11/12</span>
+            </div>
+            <textarea class="control mono" id="inspect-input" rows="4" spellcheck="false" placeholder="Paste any Bitcoin or Ethereum address, BIP380 descriptor, raw TX hex, PSBT (Base64 or hex), or BOLT11/BOLT12 invoice"></textarea>
+            <div class="error-box is-hidden" id="inspect-error" role="alert"></div>
+          </div>
+
+          <div class="card is-hidden" id="inspect-output-card">
+            <div class="card-head">
+              <h2 class="card-title" id="inspect-output-title">Decoded payload</h2>
+              <div class="inline-actions">
+                <span class="card-meta mono" id="inspect-output-badge"></span>
+                <button class="btn btn-secondary btn-sm" type="button" id="inspect-copy-json">Copy JSON</button>
+              </div>
+            </div>
+            <div id="inspect-output-body"></div>
+          </div>
+        </section>
+
+        <!-- TAB 3: Coldcard BBQr Animated QR Studio -->
+        <section class="tab-panel" id="panel-bbqr" role="tabpanel" aria-labelledby="tab-btn-bbqr">
+          <div class="toolbar-row">
+            <div class="sample-strip" role="group" aria-label="Load BBQr samples">
+              <span class="strip-label">Load sample</span>
+              <button class="btn btn-secondary btn-sm" type="button" data-bbqr-sample="psbt">PSBT (multi-frame)</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-bbqr-sample="tx">Raw SegWit TX</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-bbqr-sample="bip329">BIP-329 Labels JSON</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-bbqr-sample="text">Unicode text</button>
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn btn-primary btn-sm" type="button" id="bbqr-encode-btn">Encode BBQr</button>
+            </div>
+          </div>
+
+          <div class="split-grid bbqr-grid">
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Air-gap payload</h2>
+                <span class="card-meta">Coldcard Q / SeedSigner / Sparrow</span>
+              </div>
+
+              <div class="form-stack">
+                <div class="form-row-3">
+                  <div class="field">
+                    <label class="field-label" for="bbqr-file-type">File type</label>
+                    <select class="control" id="bbqr-file-type">
+                      <option value="P">P — PSBT</option>
+                      <option value="T">T — Raw TX</option>
+                      <option value="J">J — JSON</option>
+                      <option value="U">U — Text</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="bbqr-encoding">Encoding</label>
+                    <select class="control" id="bbqr-encoding">
+                      <option value="2">2 — Base32</option>
+                      <option value="H">H — Hex</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="bbqr-max-ver">Max QR version</label>
+                    <select class="control mono" id="bbqr-max-ver">
+                      <option value="4">v4 (33x33)</option>
+                      <option value="5" selected>v5 (37x37)</option>
+                      <option value="8">v8 (49x49)</option>
+                      <option value="10">v10 (57x57)</option>
+                      <option value="12">v12 (65x65)</option>
+                      <option value="15">v15 (77x77)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="bbqr-data">Payload content</label>
+                  <textarea class="control mono" id="bbqr-data" rows="6" spellcheck="false" placeholder="Paste Base64/hex PSBT, raw TX hex, JSON, or UTF-8 text"></textarea>
+                </div>
+
+                <div class="error-box is-hidden" id="bbqr-error" role="alert"></div>
+
+                <div class="bbqr-telemetry is-hidden" id="bbqr-telemetry">
+                  <div class="stat-mini">
+                    <span class="stat-label">Payload bytes</span>
+                    <span class="stat-val mono" id="bbqr-stat-bytes">0</span>
+                  </div>
+                  <div class="stat-mini">
+                    <span class="stat-label">Frames</span>
+                    <span class="stat-val mono" id="bbqr-stat-frames">0</span>
+                  </div>
+                  <div class="stat-mini">
+                    <span class="stat-label">QR matrix</span>
+                    <span class="stat-val mono" id="bbqr-stat-matrix">—</span>
+                  </div>
+                </div>
+
+                <div class="field is-hidden" id="bbqr-frame-text-wrap">
+                  <div class="label-row">
+                    <label class="field-label" for="bbqr-current-frame-text">Active frame string</label>
+                    <button class="btn btn-secondary btn-sm" type="button" id="bbqr-copy-frame">Copy frame</button>
+                  </div>
+                  <textarea class="control mono" id="bbqr-current-frame-text" rows="3" readonly></textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- Visual Moment 2: Physical-contrast QR stage -->
+            <div class="card qr-stage-card">
+              <div class="card-head">
+                <h2 class="card-title">Animated SVG QR stage</h2>
+                <span class="card-meta mono" id="bbqr-frame-counter">Frame 0 / 0</span>
+              </div>
+
+              <div class="qr-bezel">
+                <div class="qr-canvas" id="bbqr-svg-stage" aria-live="off">
+                  <div class="empty-state qr-empty">Encode a payload to render ISO/IEC 18004 SVG QR frames</div>
+                </div>
+              </div>
+
+              <div class="qr-transport">
+                <div class="transport-buttons">
+                  <button class="btn btn-secondary btn-sm" type="button" id="bbqr-prev-btn" aria-label="Previous frame">Prev <kbd class="keycap">←</kbd></button>
+                  <button class="btn btn-primary btn-sm" type="button" id="bbqr-play-btn" aria-label="Play or pause">Play <kbd class="keycap">Space</kbd></button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="bbqr-next-btn" aria-label="Next frame">Next <kbd class="keycap">→</kbd></button>
+                  <button class="btn btn-secondary btn-sm" type="button" id="bbqr-download-svg">Download SVG</button>
+                </div>
+
+                <div class="scrubber-stack">
+                  <div class="slider-row">
+                    <label class="field-label" for="bbqr-scrubber">Frame scrubber</label>
+                    <span class="mono slider-val" id="bbqr-scrubber-label">0 / 0</span>
+                  </div>
+                  <input class="range-input" id="bbqr-scrubber" type="range" min="0" max="0" value="0" disabled>
+                </div>
+
+                <div class="scrubber-stack">
+                  <div class="slider-row">
+                    <label class="field-label" for="bbqr-fps">Playback rate</label>
+                    <span class="mono slider-val" id="bbqr-fps-label">4 fps</span>
+                  </div>
+                  <input class="range-input" id="bbqr-fps" type="range" min="1" max="12" value="4">
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: BIP84/86 Wallet & Descriptor Explorer -->
+        <section class="tab-panel" id="panel-wallet" role="tabpanel" aria-labelledby="tab-btn-wallet">
+          <div class="toolbar-row">
+            <div class="segmented" role="group" aria-label="Wallet mode">
+              <button class="seg-btn is-active" type="button" data-wallet-mode="ephemeral">Ephemeral wallet</button>
+              <button class="seg-btn" type="button" data-wallet-mode="watchonly">Watch-only xpub / descriptor</button>
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn btn-secondary btn-sm" type="button" id="wallet-load-sample">Load BIP86 sample</button>
+            </div>
+          </div>
+
+          <!-- Ephemeral mode -->
+          <div id="wallet-ephemeral-pane">
+            <div class="notice-bar">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                <line x1="12" y1="9" x2="12" y2="13"/>
+                <line x1="12" y1="17" x2="12.01" y2="17"/>
+              </svg>
+              <span>Ephemeral browser-generated keys are for education, testing, and testnet prototyping only. Never send real funds to keys generated in a web browser.</span>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Generate fresh BIP39 wallet</h2>
+                <div class="inline-actions">
+                  <select class="control control-sm" id="wallet-words" aria-label="Word count">
+                    <option value="12" selected>12 words (128-bit)</option>
+                    <option value="24">24 words (256-bit)</option>
+                  </select>
+                  <select class="control control-sm" id="wallet-network" aria-label="Network">
+                    <option value="testnet" selected>Testnet (tb1q / tb1p)</option>
+                    <option value="mainnet">Mainnet (bc1q / bc1p)</option>
+                  </select>
+                  <button class="btn btn-primary btn-sm" type="button" id="wallet-generate-btn">Generate wallet</button>
+                </div>
+              </div>
+
+              <div class="error-box is-hidden" id="wallet-error" role="alert"></div>
+
+              <div class="is-hidden" id="wallet-generated-view">
+                <div class="mnemonic-box">
+                  <div class="label-row">
+                    <span class="field-label">BIP39 mnemonic phrase <span class="mono muted-inline" id="wallet-fp-badge"></span></span>
+                    <div class="inline-actions">
+                      <button class="btn btn-secondary btn-sm" type="button" id="wallet-toggle-mnemonic">Reveal</button>
+                      <button class="btn btn-secondary btn-sm" type="button" id="wallet-copy-mnemonic">Copy phrase</button>
+                    </div>
+                  </div>
+                  <div class="mnemonic-words is-masked mono" id="wallet-mnemonic-words"></div>
+                </div>
+
+                <div class="section-divider"></div>
+
+                <div class="toolbar-row compact-toolbar">
+                  <div class="segmented" role="group" aria-label="Account standard">
+                    <button class="seg-btn is-active" type="button" data-wallet-account="segwit">BIP84 SegWit</button>
+                    <button class="seg-btn" type="button" data-wallet-account="taproot">BIP86 Taproot</button>
+                    <button class="seg-btn" type="button" data-wallet-account="legacy">BIP44 Legacy</button>
+                  </div>
+                  <span class="card-meta mono" id="wallet-account-path"></span>
+                </div>
+
+                <div class="kv-grid" id="wallet-account-kv"></div>
+
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Index</th>
+                        <th>Path</th>
+                        <th>Receive address</th>
+                        <th>Compressed pubkey</th>
+                      </tr>
+                    </thead>
+                    <tbody id="wallet-address-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Watch-only mode -->
+          <div class="is-hidden" id="wallet-watchonly-pane">
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">Watch-only xpub or BIP380 descriptor derivation</h2>
+                <span class="card-meta">Private keys never required</span>
+              </div>
+
+              <div class="form-stack">
+                <div class="field">
+                  <label class="field-label" for="watch-input">Account xpub/tpub or BIP380 output descriptor</label>
+                  <textarea class="control mono" id="watch-input" rows="3" spellcheck="false" placeholder="tr(xpub.../0/*) or raw xpub... / tpub..."></textarea>
+                </div>
+
+                <div class="form-row-3">
+                  <div class="field">
+                    <label class="field-label" for="watch-type">Address type (for bare xpub)</label>
+                    <select class="control" id="watch-type">
+                      <option value="taproot">Taproot (BIP86 P2TR)</option>
+                      <option value="segwit">Native SegWit (BIP84 P2WPKH)</option>
+                      <option value="legacy">Legacy (BIP44 P2PKH)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="watch-network">Network (for descriptors)</label>
+                    <select class="control" id="watch-network">
+                      <option value="mainnet">Mainnet</option>
+                      <option value="testnet">Testnet</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="watch-count">Address count (1–50)</label>
+                    <input class="control mono" id="watch-count" type="number" min="1" max="50" value="10">
+                  </div>
+                </div>
+
+                <div class="inline-actions">
+                  <button class="btn btn-primary btn-sm" type="button" id="watch-derive-btn">Derive range</button>
+                </div>
+
+                <div class="error-box is-hidden" id="watch-error" role="alert"></div>
+
+                <div class="is-hidden" id="watch-result">
+                  <div class="kv-grid" id="watch-kv"></div>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th>Index</th>
+                          <th>Address</th>
+                          <th>scriptPubKey / Pubkey</th>
+                        </tr>
+                      </thead>
+                      <tbody id="watch-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: CLI & MCP Quick-Config Generator -->
+        <section class="tab-panel" id="panel-mcp" role="tabpanel" aria-labelledby="tab-btn-mcp">
+          <div class="toolbar-row">
+            <div class="segmented" role="group" aria-label="MCP client target">
+              <button class="seg-btn is-active" type="button" data-mcp-client="claude">Claude Code</button>
+              <button class="seg-btn" type="button" data-mcp-client="cursor">Cursor</button>
+              <button class="seg-btn" type="button" data-mcp-client="antigravity">Antigravity</button>
+              <button class="seg-btn" type="button" data-mcp-client="cli">CLI Flags</button>
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn btn-secondary btn-sm" type="button" id="mcp-preset-safe">Testnet default</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="mcp-preset-treasury">Strict allowlist</button>
+            </div>
+          </div>
+
+          <div class="split-grid">
+            <div class="card">
+              <div class="card-head">
+                <h2 class="card-title">SpendingPolicy guardrails</h2>
+                <span class="card-meta">Non-custodial AI agent limits</span>
+              </div>
+
+              <div class="form-stack">
+                <label class="check-row" for="mcp-allow-mainnet">
+                  <input type="checkbox" id="mcp-allow-mainnet">
+                  <span>
+                    <strong>Permit mainnet transaction evaluation</strong>
+                    <span class="check-desc">Disabled by default so agents stay confined to testnet, signet, and regtest</span>
+                  </span>
+                </label>
+
+                <div class="form-row-2">
+                  <div class="field">
+                    <label class="field-label" for="mcp-max-tx">Max sats per TX</label>
+                    <input class="control mono" id="mcp-max-tx" type="number" min="0" step="1000" value="100000">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="mcp-daily">Rolling 24h limit (sats)</label>
+                    <input class="control mono" id="mcp-daily" type="number" min="0" step="1000" value="500000">
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="field">
+                    <label class="field-label" for="mcp-approval">Human approval above (sats, blank disables)</label>
+                    <input class="control mono" id="mcp-approval" type="number" min="0" step="1000" value="50000">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="mcp-policy-path">Policy JSON file path (absolute path)</label>
+                    <input class="control mono" id="mcp-policy-path" type="text" value="/path/to/spending-policy.json">
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="field">
+                    <label class="field-label" for="mcp-max-feerate">Max fee rate (sat/vB)</label>
+                    <input class="control mono" id="mcp-max-feerate" type="number" min="1" value="100">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="mcp-max-fee">Max absolute fee (sats)</label>
+                    <input class="control mono" id="mcp-max-fee" type="number" min="1" value="50000">
+                  </div>
+                </div>
+
+                <label class="check-row" for="mcp-require-allowlist">
+                  <input type="checkbox" id="mcp-require-allowlist">
+                  <span>
+                    <strong>Require allowlisted destinations</strong>
+                    <span class="check-desc">Blocks any output address (including change) absent from the list below</span>
+                  </span>
+                </label>
+
+                <div class="field">
+                  <label class="field-label" for="mcp-destinations">Allowed destinations (one Bitcoin address per line)</label>
+                  <textarea class="control mono" id="mcp-destinations" rows="3" spellcheck="false" placeholder="tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack-col">
+              <div class="card">
+                <div class="card-head">
+                  <h2 class="card-title" id="mcp-client-heading">Claude Code MCP configuration</h2>
+                  <button class="btn btn-primary btn-sm" type="button" data-copy-target="mcp-client-output">Copy config</button>
+                </div>
+                <pre class="code-block mono" id="mcp-client-output"></pre>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h2 class="card-title">spending-policy.json</h2>
+                  <button class="btn btn-secondary btn-sm" type="button" data-copy-target="mcp-policy-output">Copy JSON</button>
+                </div>
+                <pre class="code-block mono" id="mcp-policy-output"></pre>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h2 class="card-title">CLI launch command</h2>
+                  <button class="btn btn-secondary btn-sm" type="button" data-copy-target="mcp-cli-output">Copy command</button>
+                </div>
+                <pre class="code-block mono" id="mcp-cli-output"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Quiet toast for clipboard confirmations -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

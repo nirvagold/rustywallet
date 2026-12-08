@@ -1,0 +1,146 @@
+name: Deploy Bitcoin Playground (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/rustywallet-wasm/**"
+      - "playground/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build rustywallet-wasm & verify playground
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-playground
+
+      - name: Ensure clang and llvm-ar for secp256k1-sys wasm32 build
+        run: |
+          if ! command -v clang >/dev/null 2>&1 || ! command -v llvm-ar >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y clang llvm
+          fi
+          clang --version
+          llvm-ar --version
+
+      - name: Install wasm-pack
+        run: |
+          if ! command -v wasm-pack >/dev/null 2>&1; then
+            curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+          fi
+          wasm-pack --version
+
+      - name: Build rustywallet-wasm (--target web --release)
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: |
+          wasm-pack build crates/rustywallet-wasm \
+            --target web \
+            --release \
+            --out-dir ../../playground/pkg
+          rm -f playground/pkg/.gitignore
+          ls -lh playground/pkg/
+
+      - name: Verify generated WASM bundle in Node.js
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import assert from "node:assert/strict";
+            import * as wasm from "./playground/pkg/rustywallet_wasm.js";
+
+            const bytes = fs.readFileSync("./playground/pkg/rustywallet_wasm_bg.wasm");
+            wasm.initSync({ module: new WebAssembly.Module(bytes) });
+
+            const addr = JSON.parse(
+              wasm.inspect_address("bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr")
+            );
+            assert.equal(addr.valid, true);
+            assert.equal(addr.address_type, "P2TR");
+            assert.equal(addr.electrum_scripthash.length, 64);
+
+            const wallet = JSON.parse(wasm.generate_wallet(12, "testnet"));
+            assert.equal(wallet.ephemeral, true);
+            assert.equal(wallet.mnemonic.split(" ").length, 12);
+            assert.ok(wallet.segwit_address.startsWith("tb1q"));
+            assert.ok(wallet.taproot_address.startsWith("tb1p"));
+
+            const vault = JSON.parse(
+              wasm.compile_vault_policy(JSON.stringify({
+                type: "inheritance",
+                network: "mainnet",
+                owner_key: "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+                heir_key: "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+                csv_blocks: 52560
+              }))
+            );
+            assert.equal(vault.control_blocks_verified, true);
+            assert.ok(vault.address.startsWith("bc1p"));
+
+            const bbqr = JSON.parse(wasm.encode_bbqr_qr("air-gapped bitcoin custody", "U", "2", 8));
+            assert.ok(bbqr.frame_count >= 1);
+            assert.ok(bbqr.frames[0].svg.includes("<svg"));
+
+            const ln = JSON.parse(
+              wasm.decode_lightning("lnbc1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq8rkx3yf5tcsyz3d73gafnh3cax9rn449d9p5uxz9ezhhypd0elx87sjle52x86fux2ypatgddc6k63n7erqz25le42c4u4ecky03ylcqca784w")
+            );
+            assert.equal(ln.kind, "bolt11");
+            assert.equal(ln.signature_valid, true);
+
+            console.log("WASM sanity check passed:", {
+              wasmBytes: bytes.length,
+              vaultAddress: vault.address,
+              bbqrFrames: bbqr.frame_count
+            });
+          '
+
+      - name: Verify playground static syntax
+        run: |
+          test -f playground/index.html
+          test -f playground/styles.css
+          test -f playground/app.js
+          test -f playground/pkg/rustywallet_wasm.js
+          test -f playground/pkg/rustywallet_wasm_bg.wasm
+          node --check playground/app.js
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload playground artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: playground
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
