@@ -29,7 +29,7 @@ jobs:
 
       - name: Cache Bitcoin Core ${{ env.BITCOIN_CORE_VERSION }}
         id: cache-bitcoind
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/bitcoin-core-${{ env.BITCOIN_CORE_VERSION }}
           key: bitcoind-linux-x86_64-${{ env.BITCOIN_CORE_VERSION }}-${{ env.BITCOIN_CORE_SHA256 }}
