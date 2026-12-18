@@ -1,5 +1,7 @@
 # rustywallet-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-nirvagold-rustywallet-eebb6942/badge.svg)](https://www.tensorblock.co/mcp/servers/github-nirvagold-rustywallet-eebb6942)
+
 The first modular, **non-custodial, policy-guarded Bitcoin Model Context Protocol (MCP) server** in Rust.
 
 `rustywallet-mcp` lets AI agents (Claude Code, Cursor, Antigravity, Codex, OpenClaw, and any MCP client) safely inspect Bitcoin addresses, derive watch-only HD/BIP380 descriptors, decode transactions and Lightning invoices/offers, verify BIP-137/EIP-191/BIP340 signatures, orchestrate watch-only multi-party signing proposals (ECDSA / MuSig2 / FROST), and construct **policy-enforced unsigned PSBTs** over JSON-RPC 2.0 stdio — **without ever touching or exposing private keys**.
